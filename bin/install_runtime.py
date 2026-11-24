@@ -67,8 +67,8 @@ def build_runtime(runtime):
             else:
                 native = built.read_bytes()
     python = runtime / '.venv/bin/python'
-    subprocess.run(['uv', 'venv', '--allow-existing', '--python', '3.12', str(runtime / '.venv')], check=True)
-    subprocess.run(['uv', 'pip', 'sync', '--require-hashes', '--python', str(python), str(ROOT / 'requirements.lock')], check=True)
+    subprocess.run(['uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(runtime / '.venv')], check=True)
+    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python), str(ROOT / 'requirements.lock')], check=True)
     return native, note
 
 

@@ -44,11 +44,14 @@ if [[ "$MODE" == uninstall ]]; then
     exec python3 "$ROOT/bin/uninstall.py" ${DRY[@]+"${DRY[@]}"} ${LINKED[@]+"${LINKED[@]}"}
 fi
 
+UI=(python3 "$ROOT/bin/setup_ui.py")
+say() { "${UI[@]}" style "$@"; }
 ask() {  # ask "question" default(y|n) -> 0 for yes
     local reply hint="[y/N]"; [[ "$2" == y ]] && hint="[Y/n]"
-    read -r -p "$1 $hint " reply </dev/tty || reply=""
+    read -r -p "   $1 $hint " reply </dev/tty || reply=""
     reply="${reply:-$2}"; [[ "$reply" =~ ^[Yy] ]]
 }
+step() { echo; say header "Step $1 of 4 · $2"; }
 ram_gb() { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
 NOARGS=()
 for ARG in ${ARGS[@]+"${ARGS[@]}"}; do [[ "$ARG" == --check ]] || NOARGS+=("$ARG"); done
@@ -59,50 +62,106 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
         [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
         exit 0
     fi
-    echo "Tools and skills:"
-    python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || echo "  -> setup would stop here; resolve the conflict above first."
+    say header "What setup would do (preview only; nothing is changed)"
+    echo; echo "Tools and skills:"
+    python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} | "${UI[@]}" preflight \
+        || say note "Setup would stop here. The message above names the file that is in the way."
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
-    echo; echo "Rules files (preview; nothing written):"
-    python3 "$ROOT/bin/agent_setup.py" rules ${LINKED[@]+"${LINKED[@]}"}
-    echo; echo "Not done unless asked: --llm (this Mac: $(ram_gb) GB unified memory; see README RAM tiers),"
-    echo "--with-autorepair (login agent), tool profiles (agentic-tools install --profile NAME)."
+    echo; echo "Agent instructions files:"
+    python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+    echo; echo "Optional, only if you ask for them:"
+    echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
+    echo "   --with-autorepair   check and repair the tools every 4 hours"
     exit 0
 fi
 
 if [[ "$MODE" == interactive ]]; then
-    echo "local-agent-tools setup. Nothing is changed without a yes; your files are never overwritten."
-    ask "Install the core tools and skills (~/.local/bin, ~/.agents/skills)?" y || { echo "Nothing installed."; exit 0; }
+    echo
+    say header "local-agent-tools setup"
+    cat <<'INTRO'
+
+Your coding agents (Claude Code, Codex, Gemini and others) will hand bulky work,
+like reading PDFs, screenshots and long logs or searching code, to small tools that
+run here on your Mac. Less is sent to the cloud model, so sessions use fewer tokens
+and those files stay on this machine.
+
+Setup takes about a minute in 4 short steps. Press Return to accept the suggested
+answer (the capital letter). You can remove everything later with one command.
+INTRO
+    step 1 "Install the tools"
+    echo "   Adds the agentic-* commands to ~/.local/bin and their skills to ~/.agents/skills."
+    echo "   If a file you made is already at one of those paths, setup stops and keeps yours."
+    ask "Install the tools?" y || { echo; echo "No problem. Nothing was installed. Run this again any time."; exit 0; }
 fi
 
 # Preflight everything already requested before changing anything.
 python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
 [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"}
+[[ "$MODE" == interactive ]] || { echo; say header "Installing local-agent-tools"; }
+say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
+python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"} | "${UI[@]}" installed
 SETUP=(python3 "$ROOT/bin/agent_setup.py")
 
 if [[ "$MODE" == interactive ]]; then
-    echo; echo "Each agent's global rules file can get one short block pointing at these tools:"
-    "${SETUP[@]}" rules ${LINKED[@]+"${LINKED[@]}"}
-    if ask "Show the block text?" n; then cat "$ROOT/rules/local-agent-tools.md"; fi
-    if ask "Add it now (a backup of each file is kept)?" y; then RULES=1; else RULES=0; fi
-    if [[ "$RULES" == 1 && ${#LINKED[@]} -eq 0 ]] && "${SETUP[@]}" rules | grep -q '^ *preview-' && \
-            ask "Some rules files are symlinks or live in a git checkout. Change those too?" n; then
-        LINKED=(--include-linked)
+    step 2 "Let your agents know the tools exist"
+    echo "   Agents only use tools they are told about. Setup can add a short note (about"
+    echo "   20 lines, clearly marked) to each agent's instructions file. A backup of each"
+    echo "   file is saved first, and the rest of the file is untouched."
+    echo
+    PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
+    "${UI[@]}" rules <<<"$PLAN_JSON"
+    if [[ $("${UI[@]}" rules-count direct <<<"$PLAN_JSON") == 0 && $("${UI[@]}" rules-count linked <<<"$PLAN_JSON") == 0 ]]; then
+        RULES=0; echo; echo "   Nothing to add here."
+    else
+        if ask "Read the note first?" n; then
+            echo; sed 's/^/     │ /' "$ROOT/rules/local-agent-tools.md"; echo
+        fi
+        if ask "Add the note?" y; then RULES=1; else RULES=0; fi
+        if [[ "$RULES" == 1 && ${#LINKED[@]} -eq 0 && $("${UI[@]}" rules-count linked <<<"$PLAN_JSON") != 0 ]]; then
+            echo
+            echo "   Files marked 'shared' are links to another file or live in a git repository,"
+            echo "   so a change there may reach other machines or projects. They are left alone"
+            echo "   unless you say so."
+            if ask "Add the note to the shared files too?" n; then LINKED=(--include-linked); fi
+        fi
     fi
-    echo; echo "This Mac has $(ram_gb) GB unified memory. Local models need 16 GB+; see README RAM tiers."
-    if ask "Install the local LLM text runtime (Python packages only, no model download)?" n; then LLM=1; fi
-    if ask "Add a login agent that checks and repairs this install every 4 hours?" n; then AUTOREPAIR=1; fi
+
+    step 3 "On-device model for summaries (optional)"
+    RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
+    echo "   Lets agents summarize long text with a model running on this Mac instead of the"
+    echo "   cloud. This installs the Python packages only; you pick and download a model"
+    echo "   later, if you want one."
+    if [[ "$RAM" -ge 16 ]]; then
+        echo "   This Mac has $RAM GB of memory, which is enough."
+    else
+        echo "   This Mac has $RAM GB of memory; local models need 16 GB or more, so skipping is best."
+    fi
+    if ask "Install the on-device model runtime?" n; then LLM=1; fi
+
+    step 4 "Automatic health check (optional)"
+    echo "   Checks the tools every 4 hours and repairs them if an update breaks something."
+    echo "   It runs as a small macOS login item; ./install.sh --uninstall removes it."
+    if ask "Turn on the health check?" n; then AUTOREPAIR=1; fi
+    echo
 fi
 
-if [[ "$RULES" == 1 ]]; then "${SETUP[@]}" rules --apply ${LINKED[@]+"${LINKED[@]}"}; fi
+if [[ "$RULES" == 1 ]]; then
+    echo "Agent instructions files:"
+    "${SETUP[@]}" rules --apply --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+fi
 if [[ "$LLM" == 1 ]]; then
     python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-    python3 "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"}
+    python3 "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"} >/dev/null && say ok "On-device model runtime installed."
 fi
 if [[ "$AUTOREPAIR" == 1 ]]; then
-    "$HOME/.local/bin/agentic-ready" install-agent || echo 'login agent not loaded; run: agentic-ready install-agent' >&2
+    if "$HOME/.local/bin/agentic-ready" install-agent >/dev/null; then say ok "Health check turned on."
+    else say note "The health check could not start. Try again later with: agentic-ready install-agent" >&2; fi
 fi
+TILDE="~"
 STATE=$(python3 "$ROOT/bin/agentic_usage.py" state --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])')
 echo
-echo "Done. Your records (retros, field reports) live in: $STATE"
-echo "Status: agentic-ready    Undo: $ROOT/install.sh --uninstall    Restart agent sessions to load the skills."
+say ok "All set."
+echo "   Next: restart your agent sessions, then ask any of them \"Which local tools do you have?\""
+echo "   Check the tools any time:  agentic-ready"
+echo "   Remove everything:         ${ROOT/#$HOME/$TILDE}/install.sh --uninstall"
+echo "   Your session notes (retros, field reports) are kept in: ${STATE/#$HOME/$TILDE}"

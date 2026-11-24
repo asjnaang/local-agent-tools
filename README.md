@@ -52,8 +52,8 @@ cd local-agent-tools
 ./install.sh                 # one-click install with safe defaults (or double-click Setup.command)
 ```
 
-Prefer to approve each step? `./install.sh --interactive` asks before every step and shows
-each rules change first. Remove everything later with `./install.sh --uninstall`
+Prefer to approve each step? `./install.sh --interactive` walks through 4 short steps, says
+what each one is for and lists each file it would touch before asking. Remove everything later with `./install.sh --uninstall`
 (`--dry-run` to preview).
 
 **What the one-click install does:**

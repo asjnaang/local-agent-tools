@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Setup speaks plainly: `./install.sh --interactive` is a numbered 4-step walkthrough that
+  says what each step is for before asking, shows paths as `~/...`, and lists each agent
+  instructions file with what will happen to it. Installer output no longer prints raw JSON
+  (`--check` still does); `--plan` and the one-click install use the same summaries.
+
 ## 0.1.0 - first public release
 
 Earlier development happened privately; this release brings it together. In order of how it
