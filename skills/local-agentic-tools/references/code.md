@@ -1,0 +1,50 @@
+# Code and diagnostic evidence
+
+Start with project tests/configuration and scoped `git diff`. Use `rg --files`,
+`rg -n -F`, `rg -l` or `rg -q` for discovery. Exit 1 means no match; 2 means error.
+Read selected ranges. Keep complete failure logs and their command exit codes.
+
+Read definitions, not files. Each read stays in context for every later turn:
+
+```sh
+agentic-code outline src/app.py              # definitions with line ranges
+agentic-code symbol parse_config src         # one definition, numbered, capped
+agentic-code symbol Parser.parse src --max-lines 80
+agentic-run -- npm test                      # full log on disk, bounded summary
+agentic-run --shell './gradlew test 2>&1 | grep -v DEBUG'
+git status --short --untracked-files=no      # count untracked separately if needed
+```
+
+`agentic-code` uses Python's parser for `.py`, installed ast-grep syntax trees
+for JS/TS, Kotlin, Swift, Go, Rust, Java, shell, Ruby and C/C++, and a labelled
+approximate heuristic otherwise. Exit 0 found, 1 no match, 2 error. Use `rg -n`
+for usages; `symbol` finds definitions. `agentic-run` returns the command's exit
+status (124 on `--timeout`); read more of the log with `sed -n` or `rg` on the
+printed path rather than rerunning the command. On failure it prints a failure
+digest first (Gradle "What went wrong", pytest/xcodebuild/Maven summaries, failed
+cases from JUnit XML written by the run), so a separate XML search is unnecessary.
+
+When text matching cannot express a code shape, use structural search:
+
+```sh
+ast-grep run --lang python --pattern 'subprocess.run($$$ARGS)' bin
+ruff check --no-cache --isolated --select F821,F822,F823 bin/changed.py
+shellcheck --severity=error path/to/changed.sh
+actionlint path/to/workflow.yml
+```
+
+Respect project lint settings; the isolated Ruff invocation is an ad hoc fallback.
+AST matching is not type-aware reference analysis. Review all matches before
+any rewrite; a language server can resolve types when the project provides one.
+Static diagnostics supplement behavior tests. Run actionlint on actual GitHub
+Actions workflows; it can also invoke installed ShellCheck/Python diagnostics.
+
+For an authorized secrets audit, use Gitleaks with `--redact`, selected paths,
+and a local JSON report. Confirm `gitleaks dir --help` for this installed version.
+Exit 1 indicates findings, not a successful clean scan. Return locations and
+rule IDs rather than matching secret values. Never send complete reports or
+credential stores to a cloud agent. False positives require review; a clean scan
+is not proof of no secrets. No hooks or external uploads are set up by this pack.
+
+Use the catalog's `install --profile code` preview only when this task needs a
+missing capability. Tools on PATH are reused without upgrading them.

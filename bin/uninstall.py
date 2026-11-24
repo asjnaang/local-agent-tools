@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Remove what local-agent-tools installed, and nothing else.
+
+Deletes only files listed in an installation manifest whose bytes are unchanged, removes the
+rules block from agents' rules files (unedited blocks only), and unloads the optional login
+agent. Caches, the state folder (retros, field reports) and anything you edited are kept and
+listed. --dry-run shows the plan without changing anything.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = Path.home()
+AGENT = 'com.local.agentic-ready'
+CACHES = ('extracted', 'pages.sqlite3', 'rendered', 'vision', 'answers', 'ocr')
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def runtimes():
+    media = Path(os.environ.get('AGENTIC_MEDIA_HOME') or HOME / '.local/share/agentic-media')
+    llm = Path(os.environ.get('AGENTIC_LLM_HOME') or HOME / '.local/share/agentic-llm')
+    journals = ('installed-files.json', 'pending-files.json')
+    return [r.expanduser() for r in (media, llm) if any((r.expanduser() / j).is_file() for j in journals)]
+
+
+def plan(include_linked=False):
+    steps = {'delete': [], 'keep_edited': [], 'remove_dirs': [], 'keep_data': [], 'rules': [], 'journals': []}
+    owned = {}  # path -> hashes any installer recorded (a skill can be owned by two installers)
+    for runtime in runtimes():
+        # An interrupted install leaves its intended hashes in pending-files.json: honour both.
+        for journal in ('installed-files.json', 'pending-files.json'):
+            if (runtime / journal).is_file():
+                steps['journals'].append(str(runtime / journal))
+                for name, digest in json.loads((runtime / journal).read_text()).items():
+                    owned.setdefault(name, set()).add(digest)
+        if (runtime / '.venv').is_dir() and not (runtime / '.venv').is_symlink():
+            steps['remove_dirs'].append(str(runtime / '.venv'))
+        steps['keep_data'] += [str(runtime / c) for c in CACHES if (runtime / c).exists()]
+    for name, digests in owned.items():
+        path = Path(name)
+        if path.name == '.venv' or not path.is_file() or path.is_symlink():
+            continue
+        (steps['delete'] if sha(path) in digests else steps['keep_edited']).append(str(path))
+    sys.path.insert(0, str(ROOT / 'bin'))
+    import agent_setup
+    steps['rules'] = [i for i in agent_setup.plan_rules(HOME, remove=True, include_linked=include_linked)
+                      if i['action'] != 'none']
+    plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
+    import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
+    steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
+    try:
+        import agentic_usage
+        steps['keep_data'].append(agentic_usage.state_dir().as_posix())
+    except ImportError:
+        pass
+    return steps
+
+
+def apply(steps):
+    import agent_setup
+    agent_setup.apply_rules(steps['rules'])
+    for name in steps['delete']:
+        Path(name).unlink(missing_ok=True)
+        for parent in Path(name).parents:  # tidy now-empty skill/runtime folders, never home itself
+            if parent in (HOME, HOME / '.local', HOME / '.local/bin', HOME / '.local/share') or \
+                    not parent.is_dir() or any(parent.iterdir()):
+                break
+            parent.rmdir()
+    for name in steps['remove_dirs']:
+        shutil.rmtree(name)
+    if steps['login_agent']:
+        subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{AGENT}'], capture_output=True)
+        Path(steps['login_agent']).unlink(missing_ok=True)
+    # Journals go last: if anything above failed, a rerun still knows what this tool owns.
+    for name in steps['journals']:
+        Path(name).unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--include-linked', action='store_true',
+                        help='also remove the block from symlinked rules files or files in git checkouts')
+    args = parser.parse_args()
+    steps = plan(args.include_linked)
+    if not args.dry_run:
+        apply(steps)
+    summary = {'applied': not args.dry_run,
+               'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
+               'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],
+               'rules': [{k: v for k, v in i.items() if k != 'new'} for i in steps['rules']],
+               'login_agent_removed': steps['login_agent']}
+    print(json.dumps(summary, indent=2))
+    if args.dry_run:
+        print('Dry run: nothing changed. Run without --dry-run to uninstall.', file=sys.stderr)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

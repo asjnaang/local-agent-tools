@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""JSON CLI for isolated local mlx-lm transforms."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from llm_common import hub_cache, redact
+from llm_compact import SCHEMA, compact, validate_compact
+from llm_eval import score_files
+from llm_generate import generate_json
+from llm_roster import detect_ram_gb, doctor, load_roster, model_present, recommend
+from llm_suite import compare_runs, import_suite, run_suite
+
+DEFAULT_SUITE = Path(__file__).resolve().parents[1] / "benchmarks/compact/cases"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="agentic-llm")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("doctor")
+    roster = sub.add_parser("roster")
+    roster.add_argument("--ram-gb", type=int)
+    roster.add_argument("--task", choices=["compact", "extract", "classify", "rewrite"], default="compact")
+    gen = sub.add_parser("generate")
+    gen.add_argument("--task", choices=["extract", "classify", "rewrite", "compact-chunk"], required=True)
+    gen.add_argument("--model", required=True)
+    gen.add_argument("--input", type=Path, required=True)
+    gen.add_argument("--schema", required=True)
+    gen.add_argument("--max-tokens", type=int, default=1024)
+    com = sub.add_parser("compact")
+    com.add_argument("--transcript", type=Path, required=True)
+    com.add_argument("--out", type=Path, required=True)
+    com.add_argument("--git-dir", type=Path)
+    com.add_argument("--notes", type=Path)
+    com.add_argument("--model")
+    evaluation = sub.add_parser("eval")
+    evaluation.add_argument("--compact", type=Path, required=True)
+    evaluation.add_argument("--expected", type=Path, required=True)
+    benchmark = sub.add_parser("benchmark")
+    actions = benchmark.add_subparsers(dest="benchmark_action", required=True)
+    run = actions.add_parser("run")
+    run.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
+    run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--model", required=True)
+    run.add_argument("--run-id", required=True)
+    imported = actions.add_parser("import")
+    imported.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
+    imported.add_argument("--input-dir", type=Path, required=True)
+    imported.add_argument("--out", type=Path, required=True)
+    imported.add_argument("--provider", required=True)
+    imported.add_argument("--model", required=True)
+    imported.add_argument("--run-id", required=True)
+    compared = actions.add_parser("compare")
+    compared.add_argument("--runs", type=Path, nargs="+", required=True)
+    models = sub.add_parser("models")
+    models.add_argument("--id")
+    models.add_argument("--apply", action="store_true")
+    return parser
+
+
+def _require_model(model_id: str) -> None:
+    if not model_present(model_id, hub_cache()):
+        raise RuntimeError(f"Model absent from Hub cache: {model_id}. Run agentic-llm models --id {model_id} --apply")
+
+
+def _validate_generated(schema: str, result: dict) -> None:
+    fields = {"extract": {"facts": list, "decisions": list, "constraints": list, "files": list, "questions": list},
+              "compact-chunk": {"facts": list, "decisions": list, "constraints": list, "files": list, "questions": list},
+              "classify": {"label": str}, "rewrite": {"text": str}}
+    if schema == SCHEMA:
+        errors = validate_compact(result)
+        if errors:
+            raise ValueError(f"invalid {schema} response: {', '.join(errors)}")
+        return
+    if schema not in fields:
+        raise ValueError(f"unsupported schema: {schema}; use {', '.join([*fields, SCHEMA])}")
+    expected = fields[schema]
+    if not isinstance(result, dict) or set(result) != set(expected) or any(not isinstance(result[k], typ) for k, typ in expected.items()):
+        raise ValueError(f"invalid {schema} response: expected fields {', '.join(expected)}")
+    if schema in {"extract", "compact-chunk"}:
+        if any(not isinstance(v, str) for key in ("facts", "constraints", "files", "questions") for v in result[key]):
+            raise ValueError(f"invalid {schema} response: lists must contain strings")
+        if any(not isinstance(v, dict) or set(v) != {"text", "why"} or
+               not all(isinstance(v[k], str) for k in ("text", "why")) for v in result["decisions"]):
+            raise ValueError(f"invalid {schema} response: decisions need text and why strings")
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        args = _parser().parse_args(argv)
+        exit_code = 0
+        if args.command == "doctor":
+            result = doctor()
+        elif args.command == "roster":
+            result = load_roster()
+            ram = args.ram_gb if args.ram_gb is not None else detect_ram_gb()
+            result = {**result, "ram_gb": ram, "task": args.task,
+                      **recommend(ram, args.task, result)}
+        elif args.command == "eval":
+            result = score_files(args.compact, args.expected)
+            exit_code = 0 if result["passed"] else 2
+        elif args.command == "benchmark":
+            if args.benchmark_action == "run":
+                _require_model(args.model)
+                result = run_suite(args.suite, args.out, args.model, args.run_id)
+                exit_code = 0 if result["passed"] else 2
+            elif args.benchmark_action == "import":
+                result = import_suite(args.suite, args.input_dir, args.out,
+                                      args.provider, args.model, args.run_id)
+                exit_code = 0 if result["passed"] else 2
+            else:
+                result = compare_runs(args.runs)
+        elif args.command == "models":
+            roster = load_roster()
+            model_id = args.id or recommend(detect_ram_gb(), "compact", roster)["recommended"]
+            if model_id not in {m["hf_id"] for m in roster["models"]}:
+                raise ValueError(f"model is not in the roster: {model_id}")
+            cache = hub_cache()
+            preview = [sys.executable, "-c", "import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id=sys.argv[1], cache_dir=sys.argv[2])",
+                       model_id, str(cache)]
+            if args.apply:
+                from huggingface_hub import snapshot_download
+                path = snapshot_download(repo_id=model_id, cache_dir=str(cache))
+                result = {"applied": True, "hf_id": model_id, "path": str(path), "argv": preview}
+            else:
+                result = {"applied": False, "hf_id": model_id, "argv": preview}
+        elif args.command == "generate":
+            if args.schema not in {"extract", "compact-chunk", "classify", "rewrite", SCHEMA}:
+                raise ValueError(f"unsupported schema: {args.schema}")
+            _require_model(args.model)
+            prompt, _redacted = redact(args.input.read_text())
+            result = generate_json(f"Task: {args.task}. Return JSON matching schema {args.schema}.\n{prompt}",
+                                   args.model, max_tokens=args.max_tokens)
+            _validate_generated(args.schema, result)
+        else:
+            model_id = args.model or recommend(detect_ram_gb(), "compact")["recommended"]
+            _require_model(model_id)
+            result = compact(args.transcript, args.out, git_dir=args.git_dir, notes_path=args.notes,
+                             model_id=model_id, generate_fn=generate_json)
+        print(json.dumps(result, sort_keys=True))
+        return exit_code
+    except (OSError, RuntimeError, ValueError, ImportError, FileExistsError) as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

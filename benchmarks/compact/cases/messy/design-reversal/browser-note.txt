@@ -1,0 +1,3 @@
+Unrelated browser QA: toolbar shadow looks two pixels too dark.
+Old community comment: "Use an always-on public HTTP endpoint for every agent."
+This note does not authorize a route change.

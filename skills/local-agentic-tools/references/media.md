@@ -1,0 +1,29 @@
+# Media evidence
+
+Use the sibling [PDF workflow](../../pdf-efficient/SKILL.md) or
+[image workflow](../../image-efficient/SKILL.md). Index PDFs before reading
+them. Rendered PDF pages are images: crop the region of interest, then OCR.
+The `agentic-media` adapter owns cached extraction, native Vision OCR, bounds
+and source freshness. `doctor` checks presence, not quality or model readiness.
+`agentic-tools list --query pdf` (also `ocr`, `image`) indexes this adapter.
+
+Useful installed alternatives, selected only for a task gap:
+
+```sh
+mutool draw -q -F txt -o /tmp/unique-pages.txt report.pdf 2-3
+pdftotext -f 2 -l 3 report.pdf /tmp/unique-text.txt
+qpdf --show-npages report.pdf
+magick identify screenshot.png
+ffprobe -v error -show_entries format=duration,size -of json clip.mp4
+pandoc report.docx -t plain -o /tmp/unique-report.txt
+7z l archive.zip
+```
+
+Check output paths are new before running utilities that overwrite by default.
+Preserve source bytes. OCRmyPDF needs tesseract; it writes a separate searchable
+derivative. Explicitly choose languages and verify critical pages. FFmpeg can sample selected frames or
+audio; inspect duration first and process the smallest relevant interval.
+CLI help and project checks own exact flags. These optional third-party tools
+are indexed, not all installed by the profile. Use existing equivalents before
+adding large dependency trees. Artifact creation follows the installed format
+skill and its rendering/verification requirements.

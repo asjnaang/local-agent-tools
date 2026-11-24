@@ -1,0 +1,6 @@
+diff --git a/src/cache.py b/src/cache.py
+@@ -5,2 +5,3 @@
+ def hub_cache():
+-    return Path(os.environ.get("HF_HUB_CACHE", "~/.cache/huggingface/hub")).expanduser()
++    base = os.environ.get("HF_HUB_CACHE") or os.environ.get("HF_HOME", "~/.cache/huggingface")
++    return Path(base).expanduser()

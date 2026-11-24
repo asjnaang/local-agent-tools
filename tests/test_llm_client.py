@@ -1,0 +1,131 @@
+"""Shared local-model client: robust parsing, loopback boundary, no proxy/redirect, model choice."""
+import http.server
+import json
+import os
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bin'))
+import llm_client  # noqa: E402
+
+
+class ParseTests(unittest.TestCase):
+    def test_nested_objects_fences_think_and_prose(self):
+        cases = {
+            '{"action": "fill", "ref": "e3", "text": "{x}"}': {'action': 'fill', 'ref': 'e3', 'text': '{x}'},
+            '<think>plan {not json}</think>\nSure! {"a": {"b": [1, {"c": 2}]}} done': {'a': {'b': [1, {'c': 2}]}},
+            '```json\n{"ok": true}\n```': {'ok': True},
+            'Here: {"s": "brace } in \\"string\\""}': {'s': 'brace } in "string"'},
+            '\x1b[32m{"color": 1}\x1b[0m': {'color': 1},
+        }
+        for text, expected in cases.items():
+            self.assertEqual(llm_client.parse_json_reply(text), expected, text)
+
+    def test_cut_off_thinking_and_garbage_raise(self):
+        for text in ('<think>still thinking {"a": 1', 'no json here', '{"unterminated": ', ''):
+            with self.assertRaises(ValueError):
+                llm_client.parse_json_reply(text)
+
+    def test_arrays_on_request_and_never_executes(self):
+        self.assertEqual(llm_client.parse_json_reply('x [1, 2] y', want=list), [1, 2])
+        marker = Path(os.environ.get('TMPDIR', '/tmp')) / 'llm-client-exec-marker'
+        marker.unlink(missing_ok=True)
+        with self.assertRaises(ValueError):
+            llm_client.parse_json_reply(f'```python\nopen("{marker}", "w")\n```')
+        self.assertFalse(marker.exists())
+
+
+class Server(http.server.BaseHTTPRequestHandler):
+    models, seen = ['m-small', 'm-large:no-think'], []
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, body, headers=()):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        Server.seen.append({'path': self.path, 'auth': self.headers.get('Authorization')})
+        self.reply(200, {'data': [{'id': m} for m in self.models]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        Server.seen.append({'path': self.path, 'body': body, 'auth': self.headers.get('Authorization')})
+        if self.path.startswith('/redirect'):
+            return self.reply(302, {}, [('Location', 'http://example.com/v1/chat/completions')])
+        self.reply(200, {'choices': [{'message': {'content': '{"ok": 1}'}, 'finish_reason': 'stop'}],
+                         'usage': {'completion_tokens': 3}})
+
+
+class TransportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = http.server.HTTPServer(('127.0.0.1', 0), Server)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.url = f'http://127.0.0.1:{cls.httpd.server_port}/v1'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def setUp(self):
+        Server.seen.clear()
+        clean = {k: v for k, v in os.environ.items() if k not in ('ASK_MODEL', 'LOCAL_LLM_URL', 'LOCAL_LLM_KEY',
+                                                                  'LOCAL_LLM_ALLOW_REMOTE')}
+        patcher = patch.dict(os.environ, clean, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_chat_ignores_proxy_settings_and_sends_key_only_locally(self):
+        with patch.dict(os.environ, {'HTTP_PROXY': 'http://127.0.0.1:9', 'http_proxy': 'http://127.0.0.1:9',
+                                     'NO_PROXY': '', 'LOCAL_LLM_KEY': 'k'}):
+            out = llm_client.chat([{'role': 'user', 'content': 'hi'}], 'm-small', url=self.url)
+        self.assertEqual(out['text'], '{"ok": 1}')
+        self.assertEqual(Server.seen[0]['auth'], 'Bearer k')
+        self.assertFalse(Server.seen[0]['body']['chat_template_kwargs']['enable_thinking'])
+
+    def test_remote_url_refused_unless_explicitly_allowed(self):
+        with self.assertRaisesRegex(ValueError, 'non-local'):
+            llm_client.chat([], 'm', url='http://example.com/v1')
+        with self.assertRaisesRegex(ValueError, 'unsupported'):
+            llm_client.chat([], 'm', url='http://user:pw@127.0.0.1:1/v1')
+        self.assertEqual(Server.seen, [])
+
+    def test_redirect_is_refused(self):
+        with self.assertRaises(OSError):
+            llm_client.chat([], 'm', url=self.url.replace('/v1', '/redirect/v1'))
+
+    def test_pick_model_prefers_ram_choice_then_server_then_env(self):
+        with patch('llm_roster.detect_ram_gb', return_value=64), \
+             patch('llm_roster.recommend', return_value={'recommended': 'm-large'}):
+            self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-large:no-think')
+        with patch('llm_roster.detect_ram_gb', return_value=16), \
+             patch('llm_roster.recommend', return_value={'recommended': 'not-served'}):
+            self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-small')
+        with patch.dict(os.environ, {'ASK_MODEL': 'mine'}):
+            self.assertEqual(llm_client.pick_model('agent', url=self.url), 'mine')
+
+    def test_discovery_probes_never_carry_the_key(self):
+        with patch.dict(os.environ, {'LOCAL_LLM_KEY': 'k'}):
+            self.assertEqual(llm_client.served_models(self.url), ['m-small', 'm-large:no-think'])
+        self.assertIsNone(Server.seen[-1]['auth'])
+
+    def test_loopback_detection(self):
+        for url, local in (('http://127.0.0.1:1/v1', True), ('http://[::1]:1/v1', True),
+                           ('http://localhost:1', True), ('http://10.0.0.2/v1', False),
+                           ('http://127.0.0.1.example.com/v1', False)):
+            self.assertEqual(llm_client.is_loopback(url), local, url)
+
+
+if __name__ == '__main__':
+    unittest.main()

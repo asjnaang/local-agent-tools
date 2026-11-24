@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local UI verification fixture</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f1f4f8; color: #152235; font: 16px Arial, sans-serif; }
+main { width: 760px; margin: 48px auto; padding: 32px; border: 1px solid #d3dbe6; border-radius: 16px; background: #fff; }
+h1 { margin: 12px 0; font-size: 28px; }
+p { line-height: 1.5; color: #4d5c70; }
+.badge { color: #175c45; background: #e5f4ed; padding: 6px 10px; border-radius: 6px; display: inline-block; font-size: 13px; }
+label { display: block; margin: 22px 0 8px; font-weight: bold; }
+select,input { display: block; width: 100%; padding: 12px; border: 1px solid #a9b7c8; border-radius: 6px; background: white; font: inherit; }
+.bundle { margin-top: 20px; padding: 14px; border-radius: 6px; background: #f0f4fa; }
+small { display: block; margin-top: 24px; color: #5b6a7c; }
+</style>
+<main>
+<span class="badge">LOCAL TEST FIXTURE</span>
+<h1>Catalog source</h1>
+<p>Repeatable checks for source-specific controls.<br>This fixture does not scan your applications or projects.</p>
+<label for="mode">Source mode</label>
+<select id="mode"><option value="project">Source project</option><option value="installed">Installed app</option></select>
+<section id="project"><label for="folder">Project folder</label><input id="folder" value="/example/project" readonly></section>
+<section id="installed"><label for="application">Installed application</label><select id="application"><option value="org.example.notes">Example Notes</option><option value="org.example.reader">Example Reader</option></select><div class="bundle"><strong>Bundle ID</strong><div data-testid="bundle-value">org.example.notes</div></div></section>
+<small>All options are synthetic. No network API or device access.</small>
+</main>
+<script>
+const mode = document.querySelector('#mode');
+const project = document.querySelector('#project');
+const installed = document.querySelector('#installed');
+const application = document.querySelector('#application');
+function update() { project.hidden = mode.value !== 'project'; installed.hidden = mode.value !== 'installed'; }
+mode.addEventListener('change', update);
+application.addEventListener('change', () => document.querySelector('[data-testid="bundle-value"]').textContent = application.value);
+update();
+</script>
+</html>

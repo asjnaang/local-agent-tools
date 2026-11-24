@@ -1,0 +1,772 @@
+#!/usr/bin/env python3
+"""Summarize local Claude Code, Codex and Grok session token usage without dependencies.
+
+`summary` aggregates token totals per harness. `retro` reviews one session (default:
+the latest) for avoidable cost and names the local tool that would have avoided it.
+`tools` estimates which commands and tools cost the most input: every tool output is re-sent on each later model request
+until compaction, so it ranks outputs by size x remaining requests. Estimates use
+chars/4 and about 1,500 tokens per image. Only counts, ids, command names, times and
+working directories are printed, never message content.
+"""
+import argparse
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import sys
+import tempfile
+from urllib.parse import unquote
+
+METRICS = ("turns", "input", "cache_read", "cache_write", "output")
+
+
+def records(path):
+    """Yield JSON objects from a JSONL file, skipping malformed lines."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    yield item
+    except OSError:
+        return
+
+
+def claude_sessions(directory):
+    sessions = {}
+    for path in sorted(directory.rglob("*.jsonl")):
+        for item in records(path):
+            message = item.get("message")
+            if item.get("type") != "assistant" or not isinstance(message, dict):
+                continue
+            usage = message.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            key = item.get("sessionId") or path.stem
+            session = sessions.setdefault(key, {
+                "harness": "claude", "id": key, "start": item.get("timestamp", ""),
+                "cwd": item.get("cwd", ""), "models": set(), "messages": {}})
+            stamp = item.get("timestamp") or ""
+            if stamp and (not session["start"] or stamp < session["start"]):
+                session["start"] = stamp
+            if message.get("model"):
+                session["models"].add(message["model"])
+            # Streaming writes several lines per message; keep the last usage per id.
+            messages = session["messages"]
+            messages[message.get("id") or len(messages)] = usage
+    for session in sessions.values():
+        usages = session.pop("messages").values()
+        session.update(turns=len(usages),
+                       input=sum(u.get("input_tokens") or 0 for u in usages),
+                       cache_read=sum(u.get("cache_read_input_tokens") or 0 for u in usages),
+                       cache_write=sum(u.get("cache_creation_input_tokens") or 0 for u in usages),
+                       output=sum(u.get("output_tokens") or 0 for u in usages))
+        yield session
+
+
+def codex_sessions(directory):
+    for path in sorted(directory.rglob("*.jsonl")):
+        session = {"harness": "codex", "id": path.stem, "start": "", "cwd": "",
+                   "models": set(), "turns": 0}
+        total = None
+        for item in records(path):
+            payload = item.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if item.get("type") == "session_meta":
+                session["id"] = payload.get("id") or session["id"]
+                session["start"] = payload.get("timestamp") or item.get("timestamp", "")
+                session["cwd"] = payload.get("cwd", "")
+            elif item.get("type") == "turn_context":
+                session["turns"] += 1
+                if payload.get("model"):
+                    effort = payload.get("effort")
+                    session["models"].add(payload["model"] + (f"/{effort}" if effort else ""))
+            elif payload.get("type") == "token_count":
+                info = payload.get("info")
+                if isinstance(info, dict) and isinstance(info.get("total_token_usage"), dict):
+                    total = info["total_token_usage"]
+        if total is None:
+            continue
+        cached = total.get("cached_input_tokens") or 0
+        session.update(input=max((total.get("input_tokens") or 0) - cached, 0),
+                       cache_read=cached,
+                       cache_write=total.get("cache_write_input_tokens") or 0,
+                       output=total.get("output_tokens") or 0)
+        yield session
+
+
+def grok_sessions(directory):
+    for usage_path in sorted(directory.glob("*/*/usage.json")):
+        try:
+            totals = json.loads(usage_path.read_text())["session"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        meta = {}
+        try:
+            meta = json.loads((usage_path.parent / "summary.json").read_text())
+        except (OSError, ValueError):
+            pass
+        cached = totals.get("cachedReadTokens") or 0
+        yield {"harness": "grok", "id": usage_path.parent.name, "start": meta.get("created_at") or "",
+               "cwd": unquote(usage_path.parent.parent.name), "models": set(filter(None, [
+                   totals.get("primaryModelId")])), "turns": totals.get("modelCalls") or 0,
+               "input": max((totals.get("inputTokens") or 0) - cached, 0), "cache_read": cached,
+               "cache_write": totals.get("cacheCreationTokens") or 0,
+               "output": totals.get("outputTokens") or 0}
+
+
+# ---- per-tool attribution -------------------------------------------------------------
+
+IMAGE_TOKENS = 1500
+SHELL_TOOLS = {"exec", "exec_command", "shell", "local_shell", "bash", "Bash", "run_terminal_cmd",
+               "run_command", "terminal"}
+SHELL_PREFIX = re.compile(r"^\s*(?:(?:cd|export|source|set)\b[^;&|]*(?:&&|;)\s*|[A-Z_][A-Z0-9_]*=\S*\s+)*")
+LOCAL_TOOLS = re.compile(r"(?:^|[\s;&|(\'\"/])(agentic-(?:run|code|media|llm|tools|changelog|usage)|agent-browser|"
+                         r"cua-driver)(?=\s|$)")
+
+
+def output_tokens(value):
+    text = value if isinstance(value, str) else json.dumps(value)
+    images = text.count("data:image") + text.count('"type": "image"') + text.count('"type":"image"')
+    text = re.sub(r"data:image[^\"\']+", "", text)
+    return len(text) // 4 + images * IMAGE_TOKENS
+
+
+def describe(tool, arguments):
+    """Return (kind, command): the tool name, or for shell tools the command actually run."""
+    text = arguments if isinstance(arguments, str) else json.dumps(arguments or {})
+    # Codex code mode calls tools.view_image(...) from JavaScript; a shell command that merely
+    # contains that text (a script, a test fixture) is not an image view.
+    if tool == "view_image" or (tool not in SHELL_TOOLS and re.search(r"\btools\.view_image\(", text)):
+        return "view_image", ""
+    command = None
+    if isinstance(arguments, dict):
+        command = arguments.get("command") or arguments.get("cmd")
+    if command is None and isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+            if isinstance(parsed, dict):
+                command = parsed.get("command") or parsed.get("cmd")
+        except ValueError:
+            # Codex wraps calls in JavaScript: tools.exec_command({cmd:"sed -n ..."}).
+            match = re.search(r"\b(?:cmd|command)\s*[:=]\s*[\"'`]([^\"'`]+)", arguments)
+            if match:
+                command = match.group(1)
+            else:
+                wrapped = re.search(r"tools\.(\w+)\(", arguments)
+                if wrapped:
+                    return wrapped.group(1), ""
+                command = arguments if tool in SHELL_TOOLS else None
+    if isinstance(command, list):
+        command = " ".join(map(str, command[2:] if command[:2] in (["bash", "-lc"], ["sh", "-c"],
+                                                                    ["zsh", "-lc"]) else command))
+    if not command:
+        return tool or "unknown", ""
+    command = str(command)
+    local = LOCAL_TOOLS.search(command)
+    if local:
+        return local.group(1), command
+    inner = re.sub(r"^\s*\w+=\$\((.*)", r"\1", command)
+    loop = re.match(r"^\s*(?:for|while)\b.*?;\s*do\s+(.*)", inner, re.S)
+    if loop:
+        inner = loop.group(1)
+    words = SHELL_PREFIX.sub("", inner).split()
+    if not words:
+        return tool or "unknown", command
+    head = os.path.basename(words[0])
+    if head in ("git", "npm", "pnpm", "yarn", "cargo", "go", "docker", "gh") and len(words) > 1:
+        return f"{head} {words[1]}", command
+    return head, command
+
+
+def command_kind(tool, arguments):
+    return describe(tool, arguments)[0]
+
+
+def event(index, tool, arguments, output):
+    kind, command = describe(tool, arguments)
+    text = output if isinstance(output, str) else json.dumps(output)
+    args = arguments if isinstance(arguments, dict) else {}
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+            args = parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            args = {}
+    return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
+            "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000]}
+
+
+def finish(session):
+    """Each output is re-sent on every later request until the next compaction."""
+    compactions = sorted(session["compactions"])
+    for item in session["events"]:
+        end = next((c for c in compactions if c > item["i"]), session["requests"])
+        item["reread"] = item["tokens"] * max(end - item["i"], 1)
+    return session
+
+
+def codex_tool_sessions(directory):
+    for path in sorted(directory.rglob("*.jsonl")):
+        session = {"harness": "codex", "path": str(path), "id": path.stem, "start": "", "cwd": "",
+                   "events": [], "compactions": [], "requests": 0, "peak": 0}
+        calls = {}
+        for item in records(path):
+            payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            kind = payload.get("type")
+            if item.get("type") == "session_meta":
+                session.update(start=payload.get("timestamp") or "", cwd=payload.get("cwd") or "",
+                               id=payload.get("id") or session["id"])
+            elif item.get("type") == "compacted":
+                session["compactions"].append(session["requests"])
+            elif kind == "token_count":
+                session["requests"] += 1
+                info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+                last = info.get("last_token_usage") if isinstance(info.get("last_token_usage"), dict) else {}
+                session["peak"] = max(session["peak"], last.get("input_tokens") or 0)
+            elif kind in ("custom_tool_call", "function_call", "local_shell_call"):
+                calls[payload.get("call_id")] = (payload.get("name") or "shell", payload.get("input")
+                                                 or payload.get("arguments") or payload.get("action"))
+            elif kind in ("custom_tool_call_output", "function_call_output"):
+                tool, arguments = calls.get(payload.get("call_id"), ("unknown", None))
+                session["events"].append(event(session["requests"], tool, arguments,
+                                               payload.get("output") or ""))
+        if session["events"]:
+            yield finish(session)
+
+
+def claude_tool_sessions(directory):
+    for path in sorted(directory.rglob("*.jsonl")):
+        session = {"harness": "claude", "path": str(path), "id": path.stem, "start": "", "cwd": "",
+                   "events": [], "compactions": [], "requests": 0, "peak": 0}
+        calls, seen = {}, set()
+        for item in records(path):
+            if not session["cwd"] and item.get("cwd"):
+                session.update(start=item.get("timestamp") or "", cwd=item.get("cwd"))
+            if item.get("isCompactSummary") or item.get("subtype") == "compact_boundary":
+                session["compactions"].append(len(seen))
+            message = item.get("message") if isinstance(item.get("message"), dict) else {}
+            content = message.get("content") if isinstance(message.get("content"), list) else []
+            if item.get("type") == "assistant":
+                seen.add(message.get("id") or len(seen))
+                usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+                size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
+                                                       "cache_creation_input_tokens"))
+                session["peak"] = max(session["peak"], size)
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        calls[block.get("id")] = (block.get("name"), block.get("input"))
+            elif item.get("type") == "user":
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_result":
+                        tool, arguments = calls.get(block.get("tool_use_id"), ("unknown", None))
+                        session["events"].append(event(len(seen), tool, arguments,
+                                                       block.get("content") or ""))
+        session["requests"] = len(seen)
+        if session["events"]:
+            yield finish(session)
+
+
+def grok_tool_sessions(directory):
+    for path in sorted(directory.glob("*/*/chat_history.jsonl")):
+        session = {"harness": "grok", "path": str(path), "id": path.parent.name, "start": "",
+                   "cwd": unquote(path.parent.parent.name), "events": [], "compactions": [],
+                   "requests": 0, "peak": 0}
+        try:
+            session["start"] = json.loads((path.parent / "summary.json").read_text()).get("created_at") or ""
+        except (OSError, ValueError):
+            pass
+        calls = {}
+        for item in records(path):
+            if item.get("type") == "assistant":
+                session["requests"] += 1
+                for call in item.get("tool_calls") or []:
+                    function = call.get("function") if isinstance(call.get("function"), dict) else call
+                    calls[call.get("id")] = (function.get("name"), function.get("arguments"))
+            elif item.get("type") == "tool_result":
+                tool, arguments = calls.get(item.get("tool_call_id"), ("unknown", None))
+                session["events"].append(event(session["requests"], tool, arguments,
+                                               item.get("content") or ""))
+        if session["events"]:
+            yield finish(session)
+
+
+def tool_sessions(args, cwd=None):
+    def keep(session):
+        if getattr(args, "since", None) and (session["start"] or "")[:10] < args.since:
+            return False
+        if cwd:
+            return session["cwd"] == cwd or session["cwd"].startswith(cwd.rstrip("/") + "/")
+        return True
+
+    sources = (("claude", args.claude_dir, claude_tool_sessions),
+               ("codex", args.codex_dir, codex_tool_sessions),
+               ("grok", args.grok_dir, grok_tool_sessions))
+    for name, directory, parse in sources:
+        if args.harness in (name, "all") and directory.is_dir():
+            yield from (s for s in parse(directory) if keep(s))
+
+
+def tools_report(args, cwd):
+    sessions = list(tool_sessions(args, cwd))
+    merged = {}
+    for session in sessions:
+        for item in session["events"]:
+            row = merged.setdefault(item["kind"], [0, 0, 0])
+            row[0] += 1
+            row[1] += item["tokens"]
+            row[2] += item["reread"]
+    total = sum(r[2] for r in merged.values()) or 1
+    rows = [{"kind": k, "calls": c, "avg_tokens": e // c, "emitted": e, "reread": r,
+             "share": round(r / total, 4)}
+            for k, (c, e, r) in sorted(merged.items(), key=lambda kv: -kv[1][2])]
+    return {"sessions": len(sessions), "reread_total": total if merged else 0, "rows": rows}
+
+
+# ---- retro: one session's avoidable cost --------------------------------------------------
+
+TEST_OR_BUILD = re.compile(r"\b(pytest|unittest|npm (?:run )?test|pnpm test|yarn test|gradlew?|"
+                           r"cargo (?:test|build)|go (?:test|build)|xcodebuild|make|mvn|"
+                           r"swift (?:test|build)|tsc|jest|vitest|ruff|mypy|eslint)\b")
+IMAGE_FILE = re.compile(r"\.(png|jpe?g|gif|webp|heic|tiff?)$", re.I)
+RANGED = ("offset", "limit", "start_line", "end_line", "line_start", "view_range", "lines")
+WEB_TOOLS = {"WebFetch", "web__run", "fetch", "web_fetch", "read_url", "browse"}
+ADVICE = {
+    "long_session": "Write the plan/handoff at each verified milestone and start a fresh session; "
+                    "every request re-sends the whole context.",
+    "whole_file_reads": "Use `agentic-code outline FILE` or `agentic-code symbol NAME PATH`, or "
+                        "`rg -n` then `sed -n 'a,bp'` on the hit.",
+    "repeated_reads": "Read a file once; keep a note of the lines that matter instead of re-reading.",
+    "raw_test_build": "Run through `agentic-run -- CMD`; read more of the saved log with `rg`.",
+    "large_outputs": "Bound output: `agentic-run`, `| head`, `rg -m`, `--json` plus `jq` projections.",
+    "web_pages": "Fetch the specific reference page or anchor, prefer installed docs, and ask the "
+                 "fetch for the exact keys only.",
+    "images": "Inspect with `agentic-media info`, crop, then `agentic-media text` before viewing pixels.",
+    "listings": "Use `rg --files -g PATTERN` or a scoped path instead of broad `ls -la`/`find`.",
+    "retries": "After a failure, read the error and change the hypothesis before rerunning.",
+    "sandbox_denials": "Recognize sandbox denials on the first occurrence and choose the "
+                       "sanctioned route (narrower path, approved escalation) once.",
+}
+
+
+def read_target(item):
+    """Path and whether a read was ranged, for shell reads and file-read tools."""
+    args, command = item["args"], item["command"]
+    if item["tool"] in ("Read", "read_file", "view", "open_file"):
+        path = args.get("file_path") or args.get("target_file") or args.get("path") or ""
+        return path, any(k in args for k in RANGED)
+    first = re.split(r"\s(?:\||&&|;|>|<)|;\s", SHELL_PREFIX.sub("", command), maxsplit=1)[0]
+    words = [w.strip("'\";") for w in first.split()]
+    if not words:
+        return "", True
+    head = os.path.basename(words[0])
+    if head == "cat":
+        files = [w for w in words[1:] if w and not w.startswith("-")]
+        return (files[0] if files else ""), False
+    if head == "sed" and "-n" in words:
+        span = re.search(r"(\d+),(\d+)p", command)
+        files = [w for w in words[1:] if not w.startswith("-") and not re.match(r"^'?\d", w)]
+        wide = bool(span) and int(span.group(2)) - int(span.group(1)) > 200
+        return (files[-1].strip("'\"") if files else ""), not wide
+    return "", True
+
+
+def retro(session, top=3):
+    events = session["events"]
+    findings = {}
+
+    def add(name, item, example):
+        entry = findings.setdefault(name, {"count": 0, "tokens": 0, "reread": 0, "examples": []})
+        entry["count"] += 1
+        entry["tokens"] += item["tokens"]
+        entry["reread"] += item["reread"]
+        if example and example not in entry["examples"] and len(entry["examples"]) < top:
+            entry["examples"].append(example)
+
+    reads = {}
+    commands = {}
+    for item in events:
+        if item["kind"].startswith("agentic-"):
+            continue
+        path, ranged = read_target(item)
+        if path:
+            reads.setdefault(path, []).append(item)
+            if not ranged and item["tokens"] >= 1500:
+                add("whole_file_reads", item, os.path.basename(path))
+        if item["command"] and TEST_OR_BUILD.search(item["command"]) and item["tokens"] >= 800:
+            add("raw_test_build", item, item["kind"])
+        if item["tokens"] >= 5000:
+            add("large_outputs", item, item["kind"])
+        if (item["tool"] in WEB_TOOLS or item["kind"] in WEB_TOOLS) and item["tokens"] >= 3000:
+            add("web_pages", item, item["kind"])
+        if item["kind"] == "view_image" or (path and IMAGE_FILE.search(path)):
+            add("images", item, os.path.basename(path) if path else "view_image")
+        if item["kind"] in ("ls", "find", "tree") and item["tokens"] >= 1500:
+            add("listings", item, item["kind"])
+        if item["denied"]:
+            add("sandbox_denials", item, item["kind"])
+        if item["command"]:
+            commands.setdefault(" ".join(item["command"].split()), []).append(item)
+    for path, items in reads.items():
+        if len(items) >= 3:
+            for item in items[1:]:
+                add("repeated_reads", item, f"{os.path.basename(path)} x{len(items)}")
+    for command, items in commands.items():
+        if len(items) >= 3:
+            for item in items[1:]:
+                add("retries", item, f"{items[0]['kind']} x{len(items)}")
+    for name in ("sandbox_denials",):
+        if name in findings and findings[name]["count"] < 2:
+            del findings[name]
+    total = sum(e["reread"] for e in events) or 1
+    long_session = session["requests"] >= 120 or session["peak"] >= 200000
+    rows = [{"finding": name, **data, "share": round(data["reread"] / total, 4), "advice": ADVICE[name]}
+            for name, data in sorted(findings.items(), key=lambda kv: -kv[1]["reread"])]
+    if long_session:
+        rows.insert(0, {"finding": "long_session", "count": session["requests"], "tokens": session["peak"],
+                        "reread": 0, "share": None, "examples": [f"peak context {session['peak']:,}"],
+                        "advice": ADVICE["long_session"]})
+    local = {}
+    for item in events:
+        if item["kind"].startswith("agentic-") or item["kind"] in ("agent-browser", "cua-driver"):
+            local[item["kind"]] = local.get(item["kind"], 0) + 1
+    raw_reads = sum(1 for items in reads.values() for _ in items)
+    return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
+            "tool_calls": len(events), "reread_total": total, "reread_per_request":
+            round(total / max(session["requests"], 1)), "findings": rows,
+            "local_tools": local, "raw_reads": raw_reads}
+
+
+FIELD_REPORT_TEMPLATE = """# Field reports
+
+What agents found when using local-agent-tools in real sessions: misses, gaps, broken tools
+and what would have helped. Written by the token-retro skill or by hand. Newest first.
+Private to this machine: share an item upstream only after reviewing and removing project
+details (`agentic-usage state` prints where this file lives). End a fixed `Broken:`/`Gap:`
+line with `fixed: <commit>`; `scripts/improve.sh` counts lines without it as open.
+
+Template (keep each entry under ~12 lines):
+
+```
+## YYYY-MM-DD — <harness> — <project basename>: <one-line task>
+Measured: requests N, peak context N, re-read/request N (agentic-usage retro).
+Missed: <rule or tool that applied but was not used, and why>.
+Broken: <tool, exact command, what it returned, what was expected>.
+Gap: <task with no local tool; concrete case; proposed command or recipe>.
+Process: <the question or check that would have saved the biggest cost>.
+Would have helped: <one line from the agent's perspective>.
+```
+"""
+IMPROVEMENTS_HEADER = "date\tcommit\tscore_tokens\tcorrect\tstatus\tdescription\n"
+
+
+def user_setting(key):
+    """KEY=VALUE from ~/.config/local-agent-tools/env (also sourced by the shell scripts)."""
+    path = Path(os.environ.get("LOCAL_AGENT_TOOLS_ENV") or Path.home() / ".config/local-agent-tools/env").expanduser()
+    try:
+        for line in path.read_text().splitlines():
+            name, sep, value = line.strip().removeprefix("export ").partition("=")
+            if sep and name.strip() == key:
+                return os.path.expandvars(value.strip().strip("'\""))
+    except OSError:
+        pass
+    return None
+
+
+def state_dir():
+    """One machine-local folder for everything these tools record about your sessions.
+    Never inside a Git checkout unless you point it there."""
+    base = os.environ.get("AGENTIC_STATE_DIR") or user_setting("AGENTIC_STATE_DIR")
+    if not base:
+        xdg = os.environ.get("XDG_STATE_HOME")
+        base = str(Path(xdg) / "local-agent-tools") if xdg else str(Path.home() / ".local/state/local-agent-tools")
+    return Path(base).expanduser()
+
+
+def state_paths(create=False):
+    root = state_dir()
+    paths = {"state_dir": root, "retros": retro_store(), "field_reports": root / "field-reports.md",
+             "improvements": root / "improvements.tsv"}
+    if create:
+        root.mkdir(parents=True, exist_ok=True)
+        if not paths["field_reports"].exists():
+            paths["field_reports"].write_text(FIELD_REPORT_TEMPLATE)
+        if not paths["improvements"].exists():
+            paths["improvements"].write_text(IMPROVEMENTS_HEADER)
+    return {k: str(v) for k, v in paths.items()}
+
+
+def retro_store():
+    override = os.environ.get("AGENTIC_USAGE_DIR") or user_setting("AGENTIC_USAGE_DIR")
+    return (Path(override).expanduser() if override else state_dir()) / "retros.jsonl"
+
+
+def print_retro(report, previous):
+    s = report["session"]
+    print(f"{s['harness']} session {s['id'][:12]} {s['start'][:16]} {s['cwd']}")
+    print(f"requests={s['requests']} peak_context={s['peak']:,} tool_calls={report['tool_calls']} "
+          f"re-read≈{report['reread_total'] / 1e6:.1f}M ({report['reread_per_request']:,}/request)")
+    if previous:
+        print(f"previous retro {previous['date'][:10]}: {previous['reread_per_request']:,}/request, "
+              f"{previous['findings']} findings")
+    if not report["findings"]:
+        print("No avoidable-cost patterns found.")
+    for row in report["findings"]:
+        share = f" {row['share']:.0%} of re-read" if row["share"] is not None else ""
+        examples = ", ".join(row["examples"])
+        print(f"- {row['finding']}: {row['count']}x{share} [{examples}]")
+        print(f"  fix: {row['advice']}")
+    used = ", ".join(f"{k} {v}" for k, v in sorted(report["local_tools"].items())) or "none"
+    print(f"local tools used: {used}; raw file reads: {report['raw_reads']}")
+
+
+def select(sessions, since=None, cwd=None):
+    for session in sessions:
+        if since and session["start"][:10] < since:
+            continue
+        if cwd and not (session["cwd"] == cwd or session["cwd"].startswith(cwd.rstrip("/") + "/")):
+            continue
+        yield session
+
+
+def summarize(sessions):
+    groups = {}
+    for session in sessions:
+        groups.setdefault(session["harness"], []).append(session)
+    result = {}
+    for harness, items in sorted(groups.items()):
+        result[harness] = {"sessions": len(items)}
+        for metric in METRICS:
+            values = [item[metric] for item in items]
+            result[harness][metric] = {"total": sum(values), "median": statistics.median(values)}
+    return result
+
+
+TRIVIAL = {"ls", "cat", "cd", "pwd", "echo", "true", "sleep", "which", "git status", "git diff",
+           "git log", "git add", "git commit", "rg", "grep", "sed", "head", "tail", "wc", "find",
+           "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "unknown", "read_file",
+           "search_replace", "list_dir", "write_file", "apply_patch", "edit_file", "update_plan",
+           "nl", "jq", "printf", "write_stdin", "ToolSearch", "send_message", "ps", "mkdir", "cp", "mv", "rm", "chmod", "touch", "diff", "sort"}
+# Inline one-off scripts (heredocs, -c) and interpreters are how agents edit and probe; not jobs.
+AD_HOC = re.compile(r"^\S*(?:python\d?(?:\.\d+)?|node|ruby|perl|bash|sh|zsh)$|<<|\s-c\s")
+
+
+def shape(command):
+    """A command with paths, quoted text and numbers abstracted, so repeats of one job match."""
+    text = re.sub(r"'[^']*'|\"[^\"]*\"", "S", " ".join(command.split()))
+    text = re.sub(r"(?:~|\.{0,2})?/[\w./@+-]+", "P", text)
+    text = re.sub(r"\b\d+(?:\.\d+)?\b", "N", text)
+    return " | ".join(" ".join(part.split()[:6]) for part in text.split("|"))[:160]
+
+
+def repeats_report(args, cwd, min_sessions=2, min_calls=4, limit=10):
+    """Shell jobs and 3-step tool sequences that keep recurring across sessions: script candidates."""
+    singles, triples = {}, {}
+    for session in tool_sessions(args, cwd):
+        sid = f"{session['harness']}:{session['id']}"
+        kinds = []
+        for item in session["events"]:
+            command = item["command"] or ""
+            if item["kind"] in TRIVIAL or LOCAL_TOOLS.search(command) or AD_HOC.search(item["kind"]) \
+                    or "<<" in command or re.search(r"\s-c\s", command):
+                continue
+            kinds.append(item["kind"])
+            if item["command"]:
+                row = singles.setdefault(shape(item["command"]), {"calls": 0, "sessions": set(),
+                                                                  "reread": 0, "example": item["command"]})
+                row["calls"] += 1
+                row["sessions"].add(sid)
+                row["reread"] += item["reread"]
+        for triple in {tuple(kinds[i:i + 3]) for i in range(len(kinds) - 2) if len(set(kinds[i:i + 3])) > 1}:
+            triples.setdefault(" -> ".join(triple), set()).add(sid)
+
+    def rows(table):
+        out = [{"pattern": k, "calls": v["calls"], "sessions": len(v["sessions"]), "reread": v["reread"],
+                "example": v["example"][:200]} for k, v in table.items()
+               if v["calls"] >= min_calls and len(v["sessions"]) >= min_sessions]
+        return sorted(out, key=lambda r: (-r["sessions"], -r["reread"]))[:limit]
+    sequences = sorted(({"sequence": k, "sessions": len(v)} for k, v in triples.items()
+                        if len(v) >= max(3, min_sessions)), key=lambda r: -r["sessions"])[:limit]
+    return {"commands": rows(singles), "sequences": sequences,
+            "advice": "Each recurring job is a candidate for a project script or an agentic-* command; "
+                      "record the best one in your field reports (path: agentic-usage state)."}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    summary = commands.add_parser("summary", help="aggregate usage per harness")
+    summary.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
+    summary.add_argument("--cwd", help="only sessions started in this directory or below")
+    summary.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    summary.add_argument("--sessions", type=int, default=0, metavar="N",
+                         help="also list the N largest sessions by uncached input + output")
+    summary.add_argument("--json", action="store_true", help="print JSON")
+    tools = commands.add_parser("tools", help="rank tools and commands by estimated re-read input")
+    tools.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
+    tools.add_argument("--cwd", help="only sessions started in this directory or below")
+    tools.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    tools.add_argument("--limit", type=int, default=15, help="rows shown (default 15)")
+    tools.add_argument("--json", action="store_true", help="print JSON")
+    rep = commands.add_parser("repeats", help="find jobs agents keep redoing by hand: script candidates")
+    rep.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
+    rep.add_argument("--cwd", help="only sessions started in this directory or below")
+    rep.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    rep.add_argument("--json", action="store_true", help="print JSON")
+    state = commands.add_parser("state", help="print (and create) the local folder for retros, "
+                                "field reports and improvement logs")
+    state.add_argument("--json", action="store_true")
+    review = commands.add_parser("retro", help="review one session for avoidable token cost")
+    review.add_argument("--session", default="latest", help="latest (default), a session id or a log path")
+    review.add_argument("--cwd", help="pick the latest session started in this directory or below")
+    review.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    review.add_argument("--save", action="store_true",
+                        help="append this retro to the machine-local history for trend comparison")
+    review.add_argument("--json", action="store_true", help="print JSON")
+    home = Path.home()
+    for sub in (summary, tools, review, rep):
+        sub.add_argument("--claude-dir", type=Path, default=Path(
+            os.environ.get("CLAUDE_CONFIG_DIR", home / ".claude")).expanduser() / "projects")
+        sub.add_argument("--codex-dir", type=Path, default=Path(
+            os.environ.get("CODEX_HOME", home / ".codex")).expanduser() / "sessions")
+        sub.add_argument("--grok-dir", type=Path, default=Path(
+            os.environ.get("GROK_HOME", home / ".grok")).expanduser() / "sessions")
+    args = parser.parse_args(argv)
+    args.since = getattr(args, "since", None)
+    if args.since:
+        try:
+            datetime.strptime(args.since, "%Y-%m-%d")
+        except ValueError:
+            parser.error("--since must be YYYY-MM-DD")
+    cwd = str(Path(args.cwd).expanduser().resolve()) if getattr(args, "cwd", None) else None
+
+    if args.command == "state":
+        try:
+            paths = state_paths(create=True)
+        except OSError as error:
+            print(f"error: cannot create state folder {state_dir()}: {error}; "
+                  "set AGENTIC_STATE_DIR to a writable folder", file=sys.stderr)
+            return 1
+        print(json.dumps(paths, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in paths.items()))
+        return 0
+
+    if args.command == "retro":
+        sessions = list(tool_sessions(args, cwd))
+        if args.session != "latest":
+            sessions = [s for s in sessions if args.session in (s["id"], s["path"])
+                        or s["id"].startswith(args.session)]
+        if not sessions:
+            print("No matching session with tool calls.", file=sys.stderr)
+            return 1
+        chosen = max(sessions, key=lambda s: os.path.getmtime(s["path"]))
+        report = retro(chosen)
+        store = retro_store()
+        previous = None
+        try:
+            for line in store.read_text().splitlines():
+                item = json.loads(line)
+                if item.get("harness") == chosen["harness"] and item.get("cwd") == chosen["cwd"] \
+                        and item.get("id") != chosen["id"]:
+                    previous = item
+        except (OSError, ValueError):
+            pass
+        if args.json:
+            print(json.dumps({**report, "previous": previous}, indent=2))
+        else:
+            print_retro(report, previous)
+        if args.save:
+            record = json.dumps({"date": datetime.now().isoformat(timespec="seconds"),
+                                 "harness": chosen["harness"], "id": chosen["id"],
+                                 "cwd": chosen["cwd"], "requests": chosen["requests"],
+                                 "reread_per_request": report["reread_per_request"],
+                                 "findings": len(report["findings"]),
+                                 "names": [f["finding"] for f in report["findings"]]}) + "\n"
+            # Agent sandboxes often cannot write the state folder; fall back, and say where it went.
+            for target in (store, Path(tempfile.gettempdir()) / "agentic-usage/retros.jsonl"):
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("a") as stream:
+                        stream.write(record)
+                    note = "" if target == store else (f" (not writable: {store.parent}; "
+                                                       "set AGENTIC_STATE_DIR to a writable folder)")
+                    print(f"history saved to {target}{note}", file=sys.stderr)
+                    break
+                except OSError:
+                    continue
+            else:
+                print(f"error: retro history not saved; {store.parent} and the temp folder are not "
+                      "writable. The report above is complete.", file=sys.stderr)
+                return 1
+        return 0
+
+    if args.command == "repeats":
+        report = repeats_report(args, cwd)
+        if args.json:
+            print(json.dumps(report, indent=2))
+            return 0
+        for row in report["commands"]:
+            print(f"{row['sessions']:>3} sessions {row['calls']:>4} calls  {row['pattern']}")
+        for row in report["sequences"]:
+            print(f"{row['sessions']:>3} sessions  sequence: {row['sequence']}")
+        print(report["advice"] if report["commands"] or report["sequences"] else "No recurring jobs found.")
+        return 0
+    if args.command == "tools":
+        report = tools_report(args, cwd)
+        report["rows"] = report["rows"][:args.limit]
+        if args.json:
+            print(json.dumps(report, indent=2))
+            return 0
+        if not report["rows"]:
+            print("No tool calls matched.")
+            return 0
+        print(f"{report['sessions']} sessions, about {report['reread_total'] / 1e6:.1f}M tokens re-read "
+              "from tool output (estimate)")
+        print(f"{'tool/command':24} {'calls':>6} {'avg tok':>8} {'re-read':>9} {'share':>6}")
+        for row in report["rows"]:
+            print(f"{row['kind'][:24]:24} {row['calls']:>6} {row['avg_tokens']:>8,} "
+                  f"{row['reread'] / 1e6:>8.1f}M {row['share']:>6.1%}")
+        print("Estimate: chars/4, ~1,500 tokens per image, re-sent until the next compaction.",
+              file=sys.stderr)
+        return 0
+
+    found = []
+    if args.harness in ("claude", "all") and args.claude_dir.is_dir():
+        found += claude_sessions(args.claude_dir)
+    if args.harness in ("codex", "all") and args.codex_dir.is_dir():
+        found += codex_sessions(args.codex_dir)
+    if args.harness in ("grok", "all") and args.grok_dir.is_dir():
+        found += grok_sessions(args.grok_dir)
+    chosen = list(select(found, args.since, cwd))
+    result = {"filters": {"since": args.since, "cwd": cwd, "harness": args.harness},
+              "harnesses": summarize(chosen)}
+    largest = sorted(chosen, key=lambda s: s["input"] + s["output"], reverse=True)[:args.sessions]
+    if largest:
+        result["largest"] = [{**{k: s[k] for k in ("harness", "id", "start", "cwd", *METRICS)},
+                              "models": sorted(s["models"])} for s in largest]
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    if not chosen:
+        print("No sessions matched.")
+        return 0
+    print(f"{'harness':8} {'sessions':>8}  " + "  ".join(f"{m + ' tot/med':>22}" for m in METRICS))
+    for harness, data in result["harnesses"].items():
+        cells = "  ".join(f"{data[m]['total']:>12,}/{data[m]['median']:>9,.0f}" for m in METRICS)
+        print(f"{harness:8} {data['sessions']:>8}  {cells}")
+    for item in result.get("largest", []):
+        print(f"{item['harness']} {item['start'][:16]} in={item['input']:,} out={item['output']:,} "
+              f"turns={item['turns']} {','.join(item['models'])} {item['cwd']}")
+    print("Uncached input and output drive quota most; cached input mostly reflects prefix size.",
+          file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

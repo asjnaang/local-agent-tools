@@ -1,0 +1,12 @@
+{
+  "name": "agentic-media-ui-checks",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local-only browser fixture and repeatable UI checks",
+  "scripts": {
+    "test": "playwright test",
+    "check": "node check.cjs",
+    "baseline": "playwright test --update-snapshots"
+  },
+  "devDependencies": {"@playwright/test": "1.65.0"}
+}

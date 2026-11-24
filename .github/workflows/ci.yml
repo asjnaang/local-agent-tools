@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        run: python -m pip install "uv==0.13.5"
+      - name: Locked environment
+        run: |
+          uv venv --python "$(which python)" .venv
+          uv pip sync --require-hashes --python .venv/bin/python requirements.lock
+      - name: Unit tests
+        run: .venv/bin/python -m unittest discover -s tests
+      - name: Licences of default dependencies
+        run: .venv/bin/python scripts/check-licenses.py
+      - name: Efficiency benchmark (every case must run and pass)
+        run: .venv/bin/python benchmarks/efficiency/run.py --verbose --min-cases 9
+
+  fresh-install:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        run: python -m pip install "uv==0.13.5"
+      - name: Install, repeat, uninstall as a new Mac would (system Python 3.9, uv fetches 3.12)
+        run: scripts/check-fresh-install.sh --like-new-mac

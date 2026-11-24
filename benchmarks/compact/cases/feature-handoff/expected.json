@@ -1,0 +1,8 @@
+{
+  "goal": "make catalog search concise without hiding requested tools.",
+  "next_action": "review the saved result and run the catalog tests.",
+  "decisions": ["Keep full recipes behind the show command."],
+  "constraints": ["Preserve exact tool IDs in search results."],
+  "files_touched": ["src/catalog.py", "tests/test_catalog.py"],
+  "test_status": "pass"
+}

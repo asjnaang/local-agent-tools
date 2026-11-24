@@ -1,0 +1,36 @@
+# Third-party dependencies
+
+This project is MIT-licensed ([LICENSE](LICENSE)); that does not replace any third-party
+license. Every dependency installed by default is permissively licensed. Exact versions and
+hashes are in `requirements.lock`; CI checks them against an allowlist of licenses
+(`scripts/check-licenses.py`). A PR that adds a dependency must keep that check green.
+
+| Dependency | Role | License source |
+| --- | --- | --- |
+| pypdfium2 / PDFium (reviewed exception in `scripts/check-licenses.py`: no SPDX expression in its metadata) | PDF text extraction and page rendering | [Apache-2.0 or BSD-3-Clause](https://github.com/pypdfium2-team/pypdfium2#licensing); PDFium [BSD-3-Clause](https://pdfium.googlesource.com/pdfium/+/main/LICENSE) |
+| Pillow | Image handling | [Pillow license](https://github.com/python-pillow/Pillow/blob/main/LICENSE) |
+| Playwright (optional development dependency) | UI fixture tests | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
+| Playwright CLI / MCP (optional locked profiles) | Browser exploration / MCP | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE) |
+| agent-browser (optional locked browser profile) | Compact browser snapshots and interaction | [Apache-2.0](https://github.com/vercel-labs/agent-browser/blob/main/LICENSE) |
+| Chrome DevTools MCP (optional locked profile) | Browser debugging / performance | [Apache-2.0](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/LICENSE) |
+| ast-grep / actionlint / Gitleaks (optional Homebrew core tools) | Structural search / workflow checks / secrets audit | [ast-grep MIT](https://github.com/ast-grep/ast-grep/blob/main/LICENSE), [actionlint MIT](https://github.com/rhysd/actionlint/blob/main/LICENSE.txt), [Gitleaks MIT](https://github.com/gitleaks/gitleaks/blob/master/LICENSE) |
+| Hyperfine (optional Homebrew core tool) | Command timing | [MIT or Apache-2.0](https://github.com/sharkdp/hyperfine#license) |
+| mlx-optiq, mlx-mcp-server (optional sidekick, pinned) | Local model server and MCP bridge | See each project's license before enabling |
+| mlx-lm (optional isolated text runtime) | Local text inference | [MIT](https://github.com/ml-explore/mlx-lm/blob/main/LICENSE) |
+| Qwen3 MLX model weights (optional download) | Text compact and bounded transforms | [Apache-2.0](https://huggingface.co/Qwen/Qwen3-14B/blob/main/LICENSE) |
+
+Optional Node distributions include transitive dependencies with their own
+licenses. Their exact versions/integrity are recorded in the two profile
+`package-lock.json` files under `skills/local-agentic-tools/references/`.
+Homebrew formula metadata records its dependency/license information separately;
+formula resolution is not a reproducible dependency lock. These tools are not
+vendored or enabled as services by this repository. The catalog's wider index
+includes optional installed utilities, not a promise to bundle or redistribute them.
+
+Python, uv, Xcode/Swift, Apple frameworks, Chrome, OCRmyPDF and local model
+runtimes/weights have their own terms. They are not bundled by setup. Optional
+model terms must be accepted by the user, never by the agent. This list is an
+inventory, not legal advice.
+Gemma 3 has [separate terms](https://ai.google.dev/gemma/terms). Google's
+[Gemma 4 base models use Apache-2.0](https://ai.google.dev/gemma/apache_2).
+Review each third-party fork's metadata before adding it to a public roster.

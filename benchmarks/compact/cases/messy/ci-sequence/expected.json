@@ -1,0 +1,14 @@
+{
+  "goal": "release the cache resolver only after both cache precedence tests pass.",
+  "next_action": "prepare the release note and ask for the normal release review.",
+  "decisions": [
+    "Honor HF_HUB_CACHE first, then HF_HOME/hub, then XDG_CACHE_HOME/huggingface/hub.",
+    "Treat the first failing CI run as superseded by the later passing rerun."
+  ],
+  "constraints": [
+    "Do not delete or move shared model weights.",
+    "Keep cache checks read-only."
+  ],
+  "files_touched": ["src/cache.py", "tests/test_cache.py"],
+  "test_status": "pass"
+}

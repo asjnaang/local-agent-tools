@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Connect agents to local-agent-tools without overwriting their rules, and initialize projects.
+
+`rules` adds one marked, versioned block to each agent's existing global rules file (preview by
+default). `install --source DIR` is the alternative for people who keep their own rules folder:
+it links that folder's AGENTS.md into every harness. Standard library only.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = Path("templates/project")
+SOURCE_RECORD = Path(".config/agent-setup/source")
+PROJECT_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+SHARED_CONNECTION = """## Shared personal rules
+
+If the rules titled "Shared agent instructions" are not already in context and
+`~/AGENTS.md` exists, read it once. Otherwise continue with this file and the
+harness defaults. Rules in this file take precedence for this repository.
+"""
+LEGACY_INIT_NOTE = """This repository is already initialized. Keep its project-specific `AGENTS.md`;
+`agent-setup init` deliberately refuses to replace it with a generic template.
+Merge future template improvements selectively. `CLAUDE.md` and `GEMINI.md` are
+thin imports of this file, not separate owners of project rules.
+"""
+INIT_NOTE = """`agent-setup init` adds missing shared connections without replacing project
+rules. `CLAUDE.md` and `GEMINI.md` import this file; keep project rules here.
+"""
+
+
+def resolve_source(explicit, home, environ=os.environ):
+    """Find the personal rules folder: --source, $AGENT_SETUP_SOURCE, then the record."""
+    record = home / SOURCE_RECORD
+    if explicit is not None:
+        source, origin = Path(explicit), "--source"
+    elif environ.get("AGENT_SETUP_SOURCE"):
+        source, origin = Path(environ["AGENT_SETUP_SOURCE"]), "AGENT_SETUP_SOURCE"
+    elif record.is_file():
+        source, origin = Path(record.read_text().splitlines()[0].strip()), str(record)
+    else:
+        raise ValueError("no rules source; run `agent-setup install --source DIR` with the folder "
+                         "holding your shared AGENTS.md")
+    source = source.expanduser().resolve()
+    if not (source / "AGENTS.md").is_file():
+        raise ValueError(f"missing source: {source / 'AGENTS.md'} (from {origin})")
+    return source
+
+
+def recorded_link_dirs(home):
+    """Extra folders linked into home, listed after the source path in the record."""
+    record = home / SOURCE_RECORD
+    return record.read_text().split("\n")[1:] if record.is_file() else []
+
+
+def record_source(home, source, link_dirs=()):
+    record = home / SOURCE_RECORD
+    text = "\n".join([str(source), *[d for d in link_dirs if d]]) + "\n"
+    if record.is_file() and record.read_text() == text:
+        return
+    record.parent.mkdir(parents=True, exist_ok=True)
+    temporary = record.with_name(record.name + ".agent-setup-" + uuid.uuid4().hex)
+    try:
+        temporary.write_text(text)
+        temporary.replace(record)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    print(f"recorded source {source} in {record}")
+
+
+def links(source, home, codex_home=None, grok_home=None, link_dirs=()):
+    core = source / "AGENTS.md"
+    targets = {
+        home / "AGENTS.md": core,
+        (codex_home or home / ".codex") / "AGENTS.md": core,
+        home / ".claude/CLAUDE.md": core,
+        (grok_home or home / ".grok") / "rules/global-agents.md": core,
+        home / ".gemini/GEMINI.md": core,
+    }
+    for name in link_dirs:  # optional folders the rules refer to, e.g. ~/my-notes -> source/my-notes
+        if name and "/" not in name and (source / name).is_dir():
+            targets[home / name] = source / name
+    return targets
+
+
+def install(source, home, codex_home=None, grok_home=None, link_dirs=()):
+    targets = links(source, home, codex_home, grok_home, link_dirs)
+    migrations = {home / ".claude/CLAUDE.md"}
+    wrapper = source / "CLAUDE.md"
+    # Detect conflicts for the whole operation before creating any files.
+    for alias, target in targets.items():
+        for parent in alias.parents:
+            if (parent.exists() or parent.is_symlink()) and not parent.is_dir():
+                raise ValueError(f"conflict: parent path is not a directory: {parent}")
+        if not target.exists():
+            raise ValueError(f"missing source: {target}")
+        if alias.is_symlink():
+            resolved = alias.resolve()
+            if resolved == target.resolve():
+                continue
+            if alias in migrations and resolved == wrapper.resolve():
+                continue
+        if alias.exists() or alias.is_symlink():
+            raise ValueError(f"conflict: {alias}; inspect and reconcile it manually")
+    failures = []
+    for alias, target in targets.items():
+        if alias.is_symlink() and alias.resolve() == target.resolve():
+            continue
+        temporary = None
+        try:
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            # Resolve macOS /var aliases before computing relative links.
+            relative = os.path.relpath(target.resolve(), alias.parent.resolve())
+            if alias.is_symlink():  # Migrate recognized wrappers atomically.
+                temporary = alias.with_name(alias.name + ".agent-setup-" + uuid.uuid4().hex)
+                temporary.symlink_to(relative)
+                temporary.replace(alias)
+            else:
+                alias.symlink_to(relative)
+            print(f"linked {alias}")
+        except OSError as error:
+            message = f"cannot install {alias}: {error}"
+            failures.append(message)
+            print(message, file=sys.stderr)
+        finally:
+            if temporary is not None and temporary.is_symlink():
+                temporary.unlink()
+    return failures
+
+
+def active_markdown(text):
+    """Ignore examples and comments when detecting existing connections."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    lines = []
+    fence = None
+    for line in text.splitlines():
+        match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if match:
+            token = match.group(1)
+            if fence is None:
+                fence = token
+            elif (token[0] == fence[0] and len(token) >= len(fence)
+                  and not line[match.end():].strip()):
+                fence = None
+            continue
+        if fence is None:
+            lines.append(line)
+    if fence is not None:
+        raise ValueError("conflict: unclosed Markdown fence; review instruction file before connecting")
+    active = "\n".join(lines)
+    if "<!--" in active:
+        raise ValueError("conflict: unclosed Markdown comment; review instruction file before connecting")
+    return active
+
+
+def connect_existing(name, content):
+    text = content.decode("utf-8-sig")
+    newline = "\r\n" if b"\r\n" in content else "\n"
+    active = active_markdown(text)
+    if name == "AGENTS.md":
+        # Migrate only the exact obsolete note from the initial manual setup.
+        old_note = LEGACY_INIT_NOTE.replace("\n", newline).encode()
+        content = content.replace(old_note, INIT_NOTE.replace("\n", newline).encode())
+        for paragraph in re.split(r"\n\s*\n", active):
+            if (re.search(r"(?:~/|\$HOME/)AGENTS\.md", paragraph) and
+                    re.search(r"\b(read|follow|load|apply|consult|import)\b", paragraph, re.I)):
+                if re.search(r"\b(?:never|do not|don't|must not)\s+"
+                             r"(?:read|follow|load|apply|consult|import)\b", paragraph, re.I):
+                    raise ValueError("conflict: existing global-rule prohibition requires manual review")
+                return content
+        separator = newline if content.endswith(newline.encode()) else newline * 2
+        return content + separator.encode() + SHARED_CONNECTION.replace("\n", newline).encode()
+    if re.search(r"^\s*@(?:\./)?AGENTS\.md\s*$", active, re.M):
+        return content
+    directive = "@AGENTS.md" if name == "CLAUDE.md" else "@./AGENTS.md"
+    prefix = (directive + newline * 2).encode()
+    if content.startswith(b"\xef\xbb\xbf"):
+        return content[:3] + prefix + content[3:]
+    return prefix + content
+
+
+def init_project(root, project):
+    if not project.is_dir():
+        raise ValueError(f"project directory does not exist: {project}")
+    sources = {name: (root / TEMPLATES / name).read_bytes()
+               for name in PROJECT_FILES}
+    planned = []
+    for name, content in sources.items():
+        destination = project / name
+        if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+            raise ValueError(f"conflict: {destination}; inspect non-regular instruction file manually")
+        original = destination.read_bytes() if destination.exists() else None
+        updated = connect_existing(name, original) if original is not None else content
+        if original != updated and original is not None and not destination.stat().st_mode & 0o222:
+            raise ValueError(f"conflict: instruction file is read-only: {destination}")
+        planned.append((destination, original, updated))
+    for destination, original, content in planned:
+        if original == content:
+            print(f"unchanged {destination}")
+        elif original is None:
+            with destination.open("xb") as stream:
+                stream.write(content)
+            print(f"created {destination}")
+        else:
+            # Preserve permission bits and replace complete contents atomically.
+            temporary = destination.with_name(destination.name + ".agent-setup-" + uuid.uuid4().hex)
+            try:
+                with temporary.open("xb") as stream:
+                    stream.write(content)
+                    os.fchmod(stream.fileno(), destination.stat().st_mode & 0o777)
+                if destination.is_symlink() or destination.read_bytes() != original:
+                    raise ValueError(f"conflict: {destination} changed during initialization; retry after review")
+                temporary.replace(destination)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+            print(f"connected {destination}")
+
+
+# ---- rules: one marked block in each agent's global rules file ------------------------------
+BLOCK_VERSION = 1
+BEGIN = re.compile(r"<!-- local-agent-tools:begin v(\d+) sha=([0-9a-f]{12})(?: gap=(\d))? -->\r?\n")
+END = "<!-- local-agent-tools:end -->"
+ROUTER = "local-agentic-tools/SKILL.md"
+
+
+def block_text(root=ROOT, gap=0):
+    """The block; gap = blank-line separators added before it, so removal restores exact bytes."""
+    body = (root / "rules/local-agent-tools.md").read_text().strip() + "\n"
+    digest = hashlib.sha256(body.encode()).hexdigest()[:12]
+    mark = f" gap={gap}" if gap else ""
+    return f"<!-- local-agent-tools:begin v{BLOCK_VERSION} sha={digest}{mark} -->\n{body}{END}\n"
+
+
+def find_block(text):
+    """(start, end, version, edited) of our block, or None. start includes the recorded gap."""
+    match = BEGIN.search(text)
+    if not match:
+        return None
+    end = text.find(END, match.end())
+    if end < 0:
+        raise ValueError("conflict: unterminated local-agent-tools block; fix it by hand")
+    end += len(END)
+    if text[end:end + 2] == "\r\n":
+        end += 2
+    elif text[end:end + 1] == "\n":
+        end += 1
+    body = text[match.end():text.find(END, match.end())].replace("\r\n", "\n")
+    edited = hashlib.sha256(body.encode()).hexdigest()[:12] != match.group(2)
+    start = match.start()
+    for _ in range(int(match.group(3) or 0)):
+        for nl in ("\r\n", "\n"):
+            if text[:start].endswith(nl):
+                start -= len(nl)
+                break
+    return start, end, int(match.group(1)), edited
+
+
+def in_git_checkout(path):
+    try:
+        out = subprocess.run(["git", "-C", str(path.parent), "rev-parse", "--is-inside-work-tree"],
+                             capture_output=True, text=True, timeout=10)
+        return out.returncode == 0 and out.stdout.strip() == "true"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def rules_targets(home, names=None):
+    """Global rules files of present harnesses, deduplicated by their real path."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import harnesses
+    seen, targets = {}, []
+    for entry in harnesses.present(home):
+        if not entry.get("rules") or (names and entry["name"] not in names):
+            continue
+        path = harnesses.harness_home(entry, home) / entry["rules"]
+        real = path.resolve() if path.exists() or path.is_symlink() else path
+        if real in seen:
+            seen[real]["harnesses"].append(entry["name"])
+            continue
+        seen[real] = {"path": path, "real": real, "harnesses": [entry["name"]]}
+        targets.append(seen[real])
+    return targets
+
+
+def plan_rules(home, names=None, include_linked=False, remove=False, root=ROOT):
+    wanted = block_text(root)
+    plans = []
+    for target in rules_targets(home, names):
+        path, real = target["path"], target["real"]
+        item = {"file": str(path), "harnesses": target["harnesses"]}
+        if real != path:
+            item["resolves_to"] = str(real)
+        exists = real.is_file()
+        raw = real.read_bytes() if exists else None
+        item["digest"] = hashlib.sha256(raw).hexdigest() if exists else None  # apply refuses if this changes
+        text = raw.decode("utf-8-sig") if exists else ""
+        newline = "\r\n" if "\r\n" in text else "\n"
+        found = find_block(text) if exists else None
+        guarded = path.is_symlink() or (exists and in_git_checkout(real))
+        if remove:
+            if not found:
+                item["action"] = "none"
+            elif found[3]:
+                item["action"], item["reason"] = "skip", "block edited by hand; remove it yourself"
+            else:
+                item["action"], item["new"] = "remove", text[:found[0]] + text[found[1]:]
+        elif found and found[2] == BLOCK_VERSION and not found[3] and \
+                text[found[0]:found[1]].replace("\r\n", "\n").strip("\n") == \
+                block_text(root, int(BEGIN.search(text).group(3) or 0)).strip("\n"):
+            item["action"] = "unchanged"
+        elif found and found[3]:
+            item["action"], item["reason"] = "skip", "block edited by hand; left as is"
+        elif found:
+            gap = BEGIN.search(text).group(3) or "0"
+            block = block_text(root, int(gap))
+            sep = newline * int(gap)
+            item["action"] = "update"
+            item["new"] = text[:found[0]] + sep + block.replace("\n", newline) + text[found[1]:]
+        elif ROUTER in active_markdown(text):
+            item["action"], item["reason"] = "skip", "already points at the router skill"
+        elif not exists:
+            item["action"], item["new"] = "create", wanted
+        else:
+            sep = "" if not text or text.endswith(newline * 2) else newline if text.endswith(newline) else newline * 2
+            block = block_text(root, sep.count("\n"))
+            item["action"], item["new"] = "append", text + sep + block.replace("\n", newline)
+        if item["action"] in ("append", "update", "remove", "create") and guarded and not include_linked:
+            item["reason"] = ("symlink or file in a git checkout: preview only; rerun with "
+                              "--include-linked to change it (review the diff in that repo)")
+            item["action"] = "preview-" + item["action"]
+        plans.append(item)
+    return plans
+
+
+def apply_rules(plans, stamp=None):
+    """Write planned changes. Every target must still be byte-identical to what was planned (or
+    still absent); otherwise nothing is written and the caller is told to preview again."""
+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    todo = [i for i in plans if i["action"] in ("append", "update", "remove", "create")]
+    for item in todo:
+        real = Path(item.get("resolves_to") or item["file"])
+        now = hashlib.sha256(real.read_bytes()).hexdigest() if real.is_file() else None
+        if now != item.get("digest"):
+            raise ValueError(f"conflict: {real} changed since it was previewed; nothing written, run again")
+    done = []
+    for item in todo:
+        real = Path(item.get("resolves_to") or item["file"])
+        real.parent.mkdir(parents=True, exist_ok=True)
+        data = item["new"].encode()
+        if real.exists():
+            original = real.read_bytes()
+            if hashlib.sha256(original).hexdigest() != item.get("digest"):
+                raise ValueError(f"conflict: {real} changed while updating; it was left as is, run again")
+            backup, n = real.with_name(f"{real.name}.bak-{stamp}"), 1
+            while backup.exists():
+                n += 1
+                backup = real.with_name(f"{real.name}.bak-{stamp}-{n}")
+            with backup.open("xb") as stream:
+                stream.write(original)
+            item["backup"] = str(backup)
+            if original.startswith(b"\xef\xbb\xbf"):
+                data = b"\xef\xbb\xbf" + data
+            temporary = real.with_name(real.name + ".agent-setup-" + uuid.uuid4().hex)
+            try:
+                with temporary.open("xb") as stream:
+                    stream.write(data)
+                    os.fchmod(stream.fileno(), real.stat().st_mode & 0o777)
+                if real.read_bytes() != original:
+                    raise ValueError(f"conflict: {real} changed while updating; retry")
+                temporary.replace(real)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+        else:
+            with real.open("xb") as stream:
+                stream.write(data)
+        done.append(item)
+    return done
+
+
+def rules_command(args, home):
+    plans = plan_rules(home, args.harness, args.include_linked, args.remove)
+    if args.apply:
+        apply_rules(plans)
+    for item in plans:
+        item.pop("new", None)
+        item.pop("digest", None)
+    if args.json:
+        print(json.dumps({"applied": bool(args.apply), "files": plans}, indent=2))
+    else:
+        if not plans:
+            print("No agent rules files found (no supported agent folder in your home).")
+        for item in plans:
+            where = f" -> {item['resolves_to']}" if "resolves_to" in item else ""
+            note = f" ({item['reason']})" if "reason" in item else ""
+            saved = f" backup {item['backup']}" if "backup" in item else ""
+            print(f"{item['action']:>16}  {item['file']}{where} [{', '.join(item['harnesses'])}]{note}{saved}")
+        pending = [i["action"] for i in plans if i["action"].removeprefix("preview-") in ("append", "update", "remove", "create")]
+        if pending and not args.apply:
+            linked = " --include-linked" if any(a.startswith("preview-") for a in pending) else ""
+            print("Preview only. Apply with: agent-setup rules" + (" --remove" if args.remove else "")
+                  + linked + " --apply")
+        if args.apply and not args.remove:
+            print("Undo with: agent-setup rules --remove --apply (backups are kept next to each file).")
+    return 0
+
+
+def check(source, home, codex_home=None, grok_home=None, link_dirs=()):
+    failures = []
+    for alias, target in links(source, home, codex_home, grok_home, link_dirs).items():
+        if not alias.is_symlink() or not target.exists() or alias.resolve() != target.resolve():
+            failures.append(f"missing or conflicting link: {alias}")
+    for name in ("rg", "jq", "git", "python3"):
+        executable = shutil.which(name)
+        if executable:
+            print(f"tool {name}: {executable}")
+        else:
+            failures.append(f"missing tool on this process's PATH: {name}")
+    # Claude Code also loads ~/CLAUDE.md for sessions under home, duplicating the core.
+    duplicate = home / "CLAUDE.md"
+    if duplicate.exists() or duplicate.is_symlink():
+        try:
+            duplicate.read_bytes().decode("utf-8")
+            print(f"warning: {duplicate} duplicates ~/.claude/CLAUDE.md for sessions under home; "
+                  "remove it unless intended", file=sys.stderr)
+        except (OSError, UnicodeDecodeError):
+            failures.append(f"not a readable text file (Finder alias?): {duplicate}; "
+                            "Claude Code cannot follow it, remove it")
+    # Rules reach every agent through these links; skills must also sit in a folder each harness reads.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import harnesses
+    except ImportError:
+        print("warning: harnesses.py missing next to agent_setup.py; skill visibility not checked", file=sys.stderr)
+    else:
+        lines, missing = harnesses.report(home)
+        for line in lines:
+            print(line)
+        failures += missing
+    # Claude Code loads ~/AGENTS.md for sessions under home as well as ~/.claude/CLAUDE.md.
+    settings = home / ".claude/settings.json"
+    if (home / "AGENTS.md").exists() and (home / ".claude/CLAUDE.md").exists() and settings.is_file():
+        try:
+            excludes = json.loads(settings.read_text()).get("claudeMdExcludes") or []
+        except (OSError, ValueError):
+            excludes = []
+        if str(home / "AGENTS.md") not in excludes:
+            print(f"warning: Claude Code loads the shared rules twice; add {home / 'AGENTS.md'} "
+                  f"to claudeMdExcludes in {settings}", file=sys.stderr)
+    for directory in (codex_home or home / ".codex",):
+        if (directory / "AGENTS.override.md").exists():
+            failures.append(f"override may shadow shared rules: {directory / 'AGENTS.override.md'}")
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    print("Configuration check failed." if failures else
+          "Global links and required tools verified; runtime instruction loading is not tested.")
+    return 1 if failures else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in (("install", "create missing global aliases; preserve unknown content"),
+                       ("check", "check aliases, overrides and local tool availability")):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--source", type=Path, help="folder with your shared AGENTS.md "
+                             "(default: $AGENT_SETUP_SOURCE, then ~/.config/agent-setup/source)")
+        command.add_argument("--link-dir", action="append", default=None, metavar="NAME",
+                             help="also link ~/NAME to DIR/NAME (repeatable; remembered)")
+    rules = commands.add_parser("rules", help="add (or with --remove, take out) the local-agent-tools "
+                                "block in each agent's global rules file; preview unless --apply")
+    rules.add_argument("--apply", action="store_true", help="write the changes (backups kept)")
+    rules.add_argument("--remove", action="store_true", help="remove an unedited block")
+    rules.add_argument("--harness", action="append", help="limit to these agents (codex, claude, ...)")
+    rules.add_argument("--include-linked", action="store_true",
+                       help="also change symlinked rules files and files inside git checkouts")
+    rules.add_argument("--json", action="store_true")
+    init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
+    init.add_argument("project", type=Path, nargs="?", default=Path("."))
+    args = parser.parse_args()
+    home = Path.home()
+    codex_home = Path(os.environ.get("CODEX_HOME", str(home / ".codex"))).expanduser().resolve()
+    grok_home = Path(os.environ.get("GROK_HOME", str(home / ".grok"))).expanduser().resolve()
+    try:
+        if args.command == "rules":
+            return rules_command(args, home)
+        link_dirs = args.link_dir if getattr(args, "link_dir", None) is not None else recorded_link_dirs(home)
+        if args.command == "install":
+            source = resolve_source(args.source, home)
+            failures = install(source, home, codex_home, grok_home, link_dirs)
+            record_source(home, source, link_dirs)
+            return 1 if failures else 0
+        elif args.command == "check":
+            return check(resolve_source(args.source, home), home, codex_home, grok_home, link_dirs)
+        else:
+            init_project(ROOT, args.project.expanduser().resolve())
+    except (OSError, ValueError) as error:
+        print(f"agent-setup: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

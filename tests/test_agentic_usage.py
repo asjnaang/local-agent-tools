@@ -1,0 +1,278 @@
+"""Check usage aggregation from fixture Claude and Codex logs."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "bin/agentic_usage.py"
+SECRET = "private prompt text"
+
+
+def write_jsonl(path, items):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(i) if isinstance(i, dict) else i for i in items) + "\n")
+
+
+class UsageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.claude, self.codex, self.grok = base / "claude", base / "codex", base / "grok"
+        session = self.grok / "%2Fw%2Fgrok" / "g1"
+        session.mkdir(parents=True)
+        (session / "usage.json").write_text(json.dumps({"session": {
+            "inputTokens": 500, "cachedReadTokens": 200, "outputTokens": 40, "modelCalls": 3,
+            "primaryModelId": "grok-x"}}))
+        (session / "summary.json").write_text(json.dumps({"created_at": "2026-11-18T00:00:00Z"}))
+        write_jsonl(session / "chat_history.jsonl", [
+            {"type": "assistant", "content": SECRET, "tool_calls": [
+                {"id": "t1", "function": {"name": "read_file", "arguments": "{\"target_file\": \"a\"}"}}]},
+            {"type": "tool_result", "tool_call_id": "t1", "content": "x" * 400},
+            {"type": "assistant", "content": "done"}])
+
+        def assistant(mid, out, stamp="2026-11-19T10:00:00Z", cwd="/w/app"):
+            return {"type": "assistant", "sessionId": "s1", "timestamp": stamp, "cwd": cwd,
+                    "message": {"id": mid, "model": "claude-x", "content": SECRET,
+                                "usage": {"input_tokens": 10, "cache_read_input_tokens": 100,
+                                          "cache_creation_input_tokens": 5, "output_tokens": out}}}
+        write_jsonl(self.claude / "proj/s1.jsonl", [
+            {"type": "user", "message": {"content": SECRET}},
+            assistant("m1", 1), assistant("m1", 7),  # streamed duplicate; last wins
+            "not json", assistant("m2", 3)])
+        write_jsonl(self.claude / "proj/s1/subagents/a.jsonl", [assistant("m3", 2)])
+        write_jsonl(self.codex / "2026/11/01/rollout.jsonl", [
+            {"type": "session_meta", "payload": {"id": "c1", "cwd": "/w/other",
+                                                 "timestamp": "2026-11-01T09:00:00Z"}},
+            {"type": "turn_context", "payload": {"model": "gpt-x", "effort": "low"}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
+                "input_tokens": 50, "cached_input_tokens": 20, "output_tokens": 4}}}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
+                "input_tokens": 90, "cached_input_tokens": 60, "output_tokens": 9}}}}])
+
+    def run_usage(self, *extra, command="summary"):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), command, "--claude-dir", str(self.claude),
+             "--codex-dir", str(self.codex), "--grok-dir", str(self.grok), *extra],
+            capture_output=True, text=True, check=True)
+        self.assertNotIn(SECRET, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_aggregates_dedupes_streamed_messages_and_includes_subagents(self):
+        data = json.loads(self.run_usage("--json", "--sessions", "5"))["harnesses"]
+        self.assertEqual(data["claude"]["sessions"], 1)
+        self.assertEqual(data["claude"]["turns"]["total"], 3)
+        self.assertEqual(data["claude"]["output"]["total"], 12)
+        self.assertEqual(data["claude"]["input"]["total"], 30)
+        self.assertEqual(data["codex"]["input"]["total"], 30)  # uncached = 90 - 60
+        self.assertEqual(data["codex"]["cache_read"]["total"], 60)
+        self.assertEqual(data["codex"]["output"]["total"], 9)
+
+    def test_filters_by_date_and_directory(self):
+        since = json.loads(self.run_usage("--json", "--since", "2026-11-10"))["harnesses"]
+        self.assertEqual(list(since), ["claude", "grok"])
+        scoped = json.loads(self.run_usage("--json", "--cwd", "/w/other"))["harnesses"]
+        self.assertEqual(list(scoped), ["codex"])
+
+    def test_text_output_and_empty_match(self):
+        self.assertIn("claude", self.run_usage())
+        self.assertIn("No sessions matched", self.run_usage("--since", "2027-01-01"))
+
+
+class ToolAttributionTests(unittest.TestCase):
+    def setUp(self):
+        UsageTests.setUp(self)
+        wrapped = 'text(await tools.exec_command({cmd:"cd /w && sed -n 1,80p big.py"}))'
+        write_jsonl(self.codex / "2026/11/02/rollout-tools.jsonl", [
+            {"type": "session_meta", "payload": {"cwd": "/w/tools", "timestamp": "2026-11-02T00:00:00Z"}},
+            {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "c1",
+                                                  "name": "exec", "input": wrapped}},
+            {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c1",
+                                                  "output": "y" * 4000}},
+            *[{"type": "event_msg", "payload": {"type": "token_count"}}] * 3,
+            {"type": "compacted", "payload": {}},
+            *[{"type": "event_msg", "payload": {"type": "token_count"}}] * 5,
+            {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "c2",
+                                                  "name": "exec",
+                                                  "input": 'tools.view_image({path:"/tmp/a.png"})'}},
+            {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c2",
+                                                  "output": "data:image/png;base64,AAAA"}},
+            {"type": "event_msg", "payload": {"type": "token_count"}}])
+        write_jsonl(self.claude / "proj/tools.jsonl", [
+            {"type": "assistant", "cwd": "/w/app", "timestamp": "2026-11-19T00:00:00Z",
+             "message": {"id": "a1", "content": [{"type": "tool_use", "id": "u1", "name": "Bash",
+                                                  "input": {"command": "git status --short"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u1",
+                                                      "content": "z" * 800}]}},
+            {"type": "assistant", "message": {"id": "a2", "content": []}}])
+
+    run_usage = UsageTests.run_usage
+
+    def test_ranks_commands_and_stops_rereads_at_compaction(self):
+        rows = {r["kind"]: r for r in json.loads(self.run_usage("--json", command="tools"))["rows"]}
+        self.assertEqual(rows["sed"]["emitted"], 1000)           # 4000 chars / 4
+        self.assertEqual(rows["sed"]["reread"], 1000 * 3)         # re-sent until compaction
+        self.assertEqual(rows["view_image"]["emitted"], 1500)     # images use a fixed estimate
+        self.assertEqual(rows["git status"]["reread"], 200 * 1)   # re-sent in the one later request
+        self.assertEqual(rows["read_file"]["calls"], 1)           # Grok tool calls
+
+    def test_repeats_finds_jobs_redone_across_sessions_and_skips_ad_hoc(self):
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("agent_usage_r", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        def session(n):
+            cmds = [f"adb -s emulator-{n} shell dumpsys activity | rg Resumed",
+                    f"adb -s emulator-{n} shell dumpsys activity | rg Resumed",
+                    "python3 - <<'EOF'\nprint(1)\nEOF", "agentic-run -- make"]
+            events = [module.event(i, "Bash", {"command": c}, "out") for i, c in enumerate(cmds)]
+            for e in events:
+                e["reread"] = e["tokens"]
+            return {"harness": "claude", "id": str(n), "events": events}
+        with patch.object(module, "tool_sessions", lambda args, cwd: [session(5554), session(5556)]):
+            report = module.repeats_report(None, None)
+        self.assertEqual([r["pattern"] for r in report["commands"]],
+                         ["adb -s emulator-N shell dumpsys activity | rg Resumed"])
+        self.assertEqual(report["commands"][0]["sessions"], 2)
+
+    def test_command_names_ignore_wrappers_and_mentions(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agent_usage", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        kind = module.command_kind
+        self.assertEqual(kind("Bash", {"command": "f=$(ls -t x | head -1); jq . $f"}), "ls")
+        self.assertEqual(kind("Bash", {"command": "for f in a b; do cat $f; done"}), "cat")
+        self.assertEqual(kind("Bash", {"command": "python3 - <<'EOF'\n# view_image\nEOF"}), "python3")
+
+    def test_grok_summary_and_filters(self):
+        data = json.loads(self.run_usage("--json", "--harness", "grok"))["harnesses"]["grok"]
+        self.assertEqual((data["input"]["total"], data["cache_read"]["total"]), (300, 200))
+        tools = json.loads(self.run_usage("--json", "--cwd", "/w/tools", command="tools"))
+        self.assertEqual({r["kind"] for r in tools["rows"]}, {"sed", "view_image"})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RetroTests(unittest.TestCase):
+    """retro must name avoidable patterns without leaking content, and compare runs."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.claude = self.base / "claude"
+        self.store = self.base / "store"
+
+    def session(self, name, cwd="/w/retro"):
+        calls = [("Bash", {"command": "cat big_module.py"}, "x" * 8000),
+                 ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
+                 ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
+                 ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
+                 ("Bash", {"command": "python3 -m pytest tests"}, "t" * 4000),
+                 ("WebFetch", {"url": "https://example.invalid/docs"}, "w" * 24000),
+                 ("Bash", {"command": "ls -la /private"}, "Operation not permitted"),
+                 ("Bash", {"command": "ls -la /private"}, "Operation not permitted"),
+                 ("Bash", {"command": "ls -la /private"}, "Operation not permitted"),
+                 ("Bash", {"command": "agentic-code symbol parse src"}, "y" * 24000)]
+        items = []
+        for number, (tool, arguments, output) in enumerate(calls):
+            items.append({"type": "assistant", "cwd": cwd, "timestamp": "2026-11-20T00:00:00Z",
+                          "message": {"id": f"{name}-{number}", "usage": {"input_tokens": 10},
+                                      "content": [{"type": "text", "text": SECRET},
+                                                  {"type": "tool_use", "id": f"{name}{number}",
+                                                   "name": tool, "input": arguments}]}})
+            items.append({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"{name}{number}", "content": output}]}})
+        items.append({"type": "assistant", "message": {"id": f"{name}-end", "content": []}})
+        write_jsonl(self.claude / f"proj/{name}.jsonl", items)
+
+    def retro(self, *extra):
+        env = {**os.environ, "AGENTIC_USAGE_DIR": str(self.store)}
+        result = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude",
+                                 "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
+                                 "--grok-dir", str(self.base / "y"), *extra],
+                                capture_output=True, text=True, env=env)
+        self.assertNotIn(SECRET, result.stdout + result.stderr)
+        return result
+
+    def test_names_avoidable_patterns_and_ignores_local_tools(self):
+        self.session("s1")
+        data = json.loads(self.retro("--json").stdout)
+        names = {f["finding"] for f in data["findings"]}
+        self.assertTrue({"whole_file_reads", "repeated_reads", "raw_test_build", "web_pages",
+                         "large_outputs", "retries", "sandbox_denials"} <= names, names)
+        whole = next(f for f in data["findings"] if f["finding"] == "whole_file_reads")
+        self.assertEqual(whole["examples"], ["big_module.py"])
+        large = next(f for f in data["findings"] if f["finding"] == "large_outputs")
+        self.assertNotIn("agentic-code", large["examples"])  # local tool output is not a mistake
+        self.assertEqual(data["local_tools"], {"agentic-code": 1})
+
+    def test_save_records_history_and_next_retro_compares(self):
+        self.session("s1")
+        self.assertEqual(self.retro("--save").returncode, 0)
+        os.utime(self.claude / "proj/s1.jsonl", (1, 1))  # make the next session the latest
+        self.session("s2")
+        text = self.retro().stdout
+        self.assertIn("previous retro", text)
+        self.assertIn("fix:", text)
+        self.assertEqual(len((self.store / "retros.jsonl").read_text().splitlines()), 1)
+
+    def test_unwritable_history_still_prints_report(self):
+        self.session("s1")
+        self.store.mkdir()
+        self.store.chmod(0o500)  # like a sandbox that cannot write the history folder
+        self.addCleanup(self.store.chmod, 0o700)
+        result = self.retro("--save")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fix:", result.stdout)
+
+    def test_missing_session_fails_clearly(self):
+        result = self.retro("--session", "nope")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No matching session", result.stderr)
+
+
+class StateTests(unittest.TestCase):
+    def run_state(self, **env):
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("AGENTIC_STATE_DIR", "AGENTIC_USAGE_DIR", "XDG_STATE_HOME", "LOCAL_AGENT_TOOLS_ENV")}
+        base.update(env)
+        return subprocess.run([sys.executable, str(SCRIPT), "state", "--json"], env=base,
+                              capture_output=True, text=True)
+
+    def test_state_creates_reports_outside_checkout_with_template(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = self.run_state(HOME=temp, LOCAL_AGENT_TOOLS_ENV=str(Path(temp) / "none"))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            paths = json.loads(result.stdout)
+            self.assertEqual(paths["state_dir"], str(Path(temp) / ".local/state/local-agent-tools"))
+            self.assertIn("Template", Path(paths["field_reports"]).read_text())
+            self.assertTrue(Path(paths["improvements"]).read_text().startswith("date\t"))
+
+    def test_settings_file_and_env_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            settings = Path(temp) / "env"
+            settings.write_text(f"export AGENTIC_STATE_DIR='{temp}/from-file'\n")
+            paths = json.loads(self.run_state(HOME=temp, LOCAL_AGENT_TOOLS_ENV=str(settings)).stdout)
+            self.assertEqual(paths["state_dir"], f"{temp}/from-file")
+            paths = json.loads(self.run_state(HOME=temp, LOCAL_AGENT_TOOLS_ENV=str(settings),
+                                              AGENTIC_STATE_DIR=f"{temp}/from-env").stdout)
+            self.assertEqual(paths["state_dir"], f"{temp}/from-env")
+
+    def test_unwritable_state_fails_loudly(self):
+        with tempfile.TemporaryDirectory() as temp:
+            blocker = Path(temp) / "file"
+            blocker.write_text("not a folder")
+            result = self.run_state(HOME=temp, AGENTIC_STATE_DIR=str(blocker / "sub"),
+                                    LOCAL_AGENT_TOOLS_ENV=str(Path(temp) / "none"))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("AGENTIC_STATE_DIR", result.stderr)

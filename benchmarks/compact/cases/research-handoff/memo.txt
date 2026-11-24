@@ -1,0 +1,2 @@
+Research note: compare startup time, peak RAM, exact fact recovery and JSON validity.
+No benchmark result has been recorded yet.

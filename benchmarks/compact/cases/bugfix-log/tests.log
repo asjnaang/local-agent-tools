@@ -1,0 +1,4 @@
+$ python -m unittest tests.test_cache -q
+test_hf_home ... passed
+test_xdg_fallback ... failed
+FAIL: expected /shared/huggingface/hub, got /home/user/.cache/huggingface/hub

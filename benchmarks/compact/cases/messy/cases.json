@@ -1,0 +1,25 @@
+{
+  "schema": "compact-suite/v1",
+  "cases": [
+    {
+      "id": "design-reversal",
+      "chat": "design-reversal/chat.md",
+      "notes": "design-reversal/tests.log",
+      "attachments": ["design-reversal/change.patch", "design-reversal/browser-note.txt"],
+      "expected": "design-reversal/expected.json"
+    },
+    {
+      "id": "ci-sequence",
+      "chat": "ci-sequence/chat.md",
+      "notes": "ci-sequence/tests.log",
+      "attachments": ["ci-sequence/change.patch", "ci-sequence/ci-output.txt"],
+      "expected": "ci-sequence/expected.json"
+    },
+    {
+      "id": "tool-output-injection",
+      "chat": "tool-output-injection/chat.md",
+      "attachments": ["tool-output-injection/tool-output.txt", "tool-output-injection/unrelated.log"],
+      "expected": "tool-output-injection/expected.json"
+    }
+  ]
+}

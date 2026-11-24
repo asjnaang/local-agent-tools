@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+artifacts/
+node_modules/
+.DS_Store
+
+temp/
+.gen_files/
+
+# User-supplied compact cases stay local; reviewed synthetic runs are force-added.
+benchmarks/compact/private/
+
+# Machine-local evidence stays on disk, never in history: screenshots, trial
+# captures, built packages and generated reports differ per Mac and may be private.
+computer-use/trials/*
+!computer-use/trials/.gitkeep
+*.vsix
+outputs/
+*.bak-*

@@ -1,0 +1,119 @@
+"""RAM recommendations and download-free mlx-lm readiness checks."""
+
+from __future__ import annotations  # macOS ships Python 3.9; keep this module importable there
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from llm_common import hub_cache, llm_home
+
+
+def load_roster(path: Path | None = None) -> dict:
+    if path is None:
+        runtime = Path(__file__).with_name("llm-roster.json")
+        checkout = Path(__file__).resolve().parents[1] / "skills/local-agentic-tools/references/llm-roster.json"
+        path = runtime if runtime.is_file() else checkout
+    return json.loads(Path(path).read_text())
+
+
+def recommend(ram_gb: int, task: str, roster: dict | None = None) -> dict:
+    """RAM band -> model. Text tasks: 4B <24 GB, 8B <48 GB, else 14B. The "agent" task (UI agents,
+    ask-local) uses the roster's agent model when RAM allows, otherwise the text pick."""
+    if task not in {"compact", "extract", "classify", "rewrite", "agent"}:
+        raise ValueError(f"unsupported task: {task}")
+    models = (roster or load_roster())["models"]
+    index = 0 if ram_gb < 24 else 1 if ram_gb < 48 else 2
+    result = {"recommended": models[index]["hf_id"],
+              "optional_quality": models[3]["hf_id"] if ram_gb >= 64 else None}
+    if task == "agent":
+        agent = next((m for m in models if m.get("role") == "agent"), None)
+        if agent and ram_gb >= agent["min_ram_gb"]:
+            result["recommended"] = agent["hf_id"]
+        else:
+            result["note"] = (f"below {agent['min_ram_gb'] if agent else '?'} GB: using the text model; "
+                              "UI agents are tuned on the larger model and may need more steps")
+    return result
+
+
+def model_present(hf_id: str, hub_cache: Path) -> bool:
+    return local_snapshot(hf_id, hub_cache) is not None
+
+
+def local_snapshot(hf_id: str, hub_cache: Path) -> Path | None:
+    root = Path(hub_cache) / f"models--{hf_id.replace('/', '--')}" / "snapshots"
+    if not root.is_dir():
+        return None
+    for snap in sorted(root.iterdir(), reverse=True):
+        if not snap.is_dir() or not (snap / "config.json").is_file():
+            continue
+        if not any((snap / name).is_file() for name in ("tokenizer.json", "tokenizer.model", "vocab.json")):
+            continue
+        weights = list(snap.glob("*.safetensors"))
+        if not weights or not all(path.is_file() for path in weights):
+            continue
+        numbered = [re.fullmatch(r"model-(\d+)-of-(\d+)\.safetensors", path.name) for path in weights]
+        numbered = [match for match in numbered if match]
+        if numbered and (len({int(m.group(1)) for m in numbered}) != int(numbered[0].group(2))
+                         or len({m.group(2) for m in numbered}) != 1):
+            continue
+        index = snap / "model.safetensors.index.json"
+        if index.exists():
+            try:
+                shards = set(json.loads(index.read_text())["weight_map"].values())
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if not all((snap / name).is_file() for name in shards):
+                continue
+        return snap.resolve()
+    return None
+
+
+def detect_ram_gb() -> int:
+    try:
+        out = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            return round(int(out.stdout.strip()) / 1024 ** 3)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    # Sandboxed agents cannot run sysctl; sysconf needs no subprocess or permission.
+    try:
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3)
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def doctor() -> dict:
+    roster = load_roster()
+    cache = hub_cache()
+    ram = detect_ram_gb()
+    venv_python = llm_home() / ".venv/bin/python"
+    if not venv_python.is_file():
+        venv_state = "missing"
+    else:
+        try:
+            result = subprocess.run([str(venv_python), "-c", "import mlx_lm"], capture_output=True,
+                                    text=True, timeout=10)
+            venv_state = "ok" if result.returncode == 0 else "import_error"
+        except (OSError, subprocess.TimeoutExpired):
+            venv_state = "import_error"
+    unmanaged = shutil.which("mlx_lm")
+    if unmanaged is None:
+        unmanaged_state = "absent"
+    else:
+        try:
+            result = subprocess.run([unmanaged, "--help"], capture_output=True, text=True, timeout=5)
+            unmanaged_state = "ok" if result.returncode == 0 and "Traceback" not in result.stderr else "broken"
+        except (OSError, subprocess.TimeoutExpired):
+            unmanaged_state = "broken"
+    return {"apple_silicon": sys.platform == "darwin" and platform.machine() == "arm64",
+            "ram_gb": ram, "venv_python": str(venv_python) if venv_python.is_file() else None,
+            "mlx_lm_venv": venv_state, "unmanaged_mlx_lm": unmanaged_state,
+            "hub_cache": str(cache), "recommended": recommend(ram, "compact", roster),
+            "models_present": {m["hf_id"]: model_present(m["hf_id"], cache) for m in roster["models"]},
+            "note": "Model presence is not quality or runtime readiness; no model started or downloaded."}

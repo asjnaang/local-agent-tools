@@ -1,0 +1,8 @@
+{
+  "goal": "resolve the shared Hugging Face cache consistently.",
+  "next_action": "fix the remaining failing XDG case before release.",
+  "decisions": ["Follow HF_HUB_CACHE before HF_HOME and XDG_CACHE_HOME."],
+  "constraints": ["Do not create or delete model directories during doctor."],
+  "files_touched": ["src/cache.py", "tests/test_cache.py"],
+  "test_status": "fail"
+}

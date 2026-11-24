@@ -1,0 +1,8 @@
+{
+  "goal": "choose a local inference route for bounded agent handoffs.",
+  "next_action": "run the local fixture suite and inspect missing facts.",
+  "decisions": ["Benchmark with the same handoff inputs before changing the default."],
+  "constraints": ["Keep all model downloads explicit."],
+  "files_touched": [],
+  "test_status": "unknown"
+}

@@ -1,0 +1,18 @@
+# local-agent-tools needs no configuration. Optional per-user settings go in a shell-style file:
+#   ~/.config/local-agent-tools/env      (or set LOCAL_AGENT_TOOLS_ENV to another path)
+# It is read by agentic-usage and sourced by scripts/local-sidekick.sh. Example contents:
+#
+#   AGENTIC_STATE_DIR="$HOME/notes/agent-records"    # where retros and field reports go
+#   HF_HUB_CACHE="/path/to/shared/huggingface/hub"   # reuse an existing model cache
+#
+# Environment variables (they win over the file):
+#   AGENTIC_MEDIA_HOME    media runtime and caches (default ~/.local/share/agentic-media)
+#   AGENTIC_MEDIA_NATIVE  path to a reviewed native OCR binary
+#   AGENTIC_MEDIA_CHROME  Chrome for the UI fixture tests
+#   AGENTIC_LLM_HOME      local LLM runtime (default ~/.local/share/agentic-llm)
+#   AGENTIC_STATE_DIR     retros, field reports, improvements log (default ~/.local/state/local-agent-tools)
+#   LOCAL_LLM_URL         local model server (default http://127.0.0.1:8080/v1; loopback only)
+#   LOCAL_LLM_ALLOW_REMOTE=1  allow a non-loopback model server (prompts may hold private data)
+#   ASK_MODEL             model name to request (default: chosen by RAM from what the server serves)
+#   AGENTIC_GUARD=off     disable the large-read guard hook for one session
+# This file is documentation only; nothing loads it.

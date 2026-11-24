@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Drive a local web UI toward a goal with the local model only: zero cloud tokens inside the loop.
+
+    scripts/local-web-agent.py --url http://127.0.0.1:PORT/ --goal "Set max minutes to 15" --expect 'max-minutes 15'
+    scripts/local-web-agent.py --url http://127.0.0.1:PORT/ --scenarios scenarios.json [--json results.json]
+
+Each step reads the page's interactive accessibility snapshot with agent-browser (text, no screenshot), trimmed
+to the controls, asks the local OpenAI-compatible server (SIDEKICK_PORT, default 8080) for one action as JSON,
+and performs it. The run passes only when --expect (a regex) matches the page's visible text, status messages
+or form values, checked by this script, never by the model's own claim. Buttons whose label matches --deny are
+refused before they are clicked. Closed <details> are opened before each snapshot (LOCAL_WEB_OPEN_DETAILS=0 to
+keep them closed), because interactive snapshots do not list <summary> controls. A scenarios file is a JSON list of
+{name, goal, expect?, expect_file?: {path, contains}, expect_js?, expect_cmd?, url?, deny?, steps?}; all given checks
+must hold. expect and expect_file only read. expect_js runs in the page (can change it) and needs --trust-js (with
+--cdp also --isolated); expect_cmd runs a command (argv, no shell) and needs --trust-cmd. Prefer the read-only checks.
+Key presses and typing obey the same deny and credential rules as clicks and fills; modifier shortcuts need --isolated
+(a test-only browser or app instance). Each scenario starts from a fresh page load; a scenario that cannot be checked
+is reported as ERROR and the batch continues. Prints one line per step and a verdict per scenario.
+Model server: LOCAL_LLM_URL (default http://127.0.0.1:$SIDEKICK_PORT/v1, loopback only unless LOCAL_LLM_ALLOW_REMOTE=1),
+ASK_MODEL (default: picked by RAM from what the server serves), optional LOCAL_LLM_KEY sent as a bearer token.
+"""
+import argparse
+import json
+import shlex
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import time
+from functools import lru_cache
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bin'))
+import llm_client  # noqa: E402  loopback-only client and robust reply parsing
+
+AB = os.environ.get('AGENT_BROWSER') or os.path.expanduser(
+    '~/.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
+MODEL = os.environ.get('ASK_MODEL')  # default: picked by RAM from what the local server serves
+OPEN_DETAILS = os.environ.get('LOCAL_WEB_OPEN_DETAILS', '1') != '0'
+DENY = (r'\b(start|scan|generate|activate|apply|export|save|try|delete|remove|stop|force|install|revert|'
+        r'promote|submit|send|reset|choose system|upload|download|log ?in|sign ?(in|up)|register|buy|pay|checkout)\b')
+SECRET = r'password|passwd|\bpw\b|secret|token|api.?key|card|cvv|cvc|\botp\b|pin\b|ssn'
+SYSTEM = ('You operate a web page through its accessibility snapshot to reach a goal. Each control line ends '
+          'with [ref=eN]. Reply with ONE JSON object only, no prose:\n'
+          '{"action":"click","ref":"eN"} | {"action":"fill","ref":"eN","text":"..."} | '
+          '{"action":"select","ref":"eN","option":"exact option text"} | {"action":"check","ref":"eN"} | '
+          '{"action":"uncheck","ref":"eN"} | {"action":"press","key":"Enter"} (keys/shortcuts: Enter, Escape, Tab, '
+          'ArrowDown, Meta+Shift+p ...) | {"action":"keys","text":"..."} (type into the focused element) | {"action":"done"}\n'
+          'Elements listed under NEW appeared after your last action (menus, dialogs, popups): look there first. '
+          'After filling a search box or command palette, press Enter or click the matching item. '
+          'Use refs from the CURRENT snapshot only (they change after every action). Tabs and menus are buttons or '
+          'links; open one to reveal its controls. Fill text boxes with exactly the value the goal names. Do not repeat an action '
+          'the history shows already succeeded. Say done only when the snapshot or status shows the goal is met.')
+PAGE = ("(()=>{const v=e=>e.offsetParent!==null;const t=[...document.querySelectorAll('[role=status],[role=alert],"
+        "[aria-live]')].filter(v).map(e=>e.innerText.trim()).filter(Boolean);const f=[...document.querySelectorAll("
+        "'input,textarea,select')].filter(v).map(e=>(e.id||e.name)+'='+(e.type==='checkbox'||e.type==='radio'?(e.type==='radio'?(e.checked?e.value:'(unselected '+e.value+')'):e.checked):e.value));"
+        "const s=[...document.querySelectorAll('section')].filter(s=>v(s)&&s.querySelector('h1')).map(s=>s.innerText)"
+        ".join('\\n')||(document.querySelector('main')||document.body).innerText;return JSON.stringify({status:t,fields:f,text:s.slice(0,20000)})})()")
+
+
+def ab(session, *args, timeout=60):
+    p = subprocess.run([AB, '--session', session, *args], capture_output=True, text=True, timeout=timeout)
+    out = '\n'.join(line for line in p.stdout.splitlines() if 'CVE-' not in line and 'agent-browser install' not in line)
+    return p.returncode, out.strip(), p.stderr.strip()[-200:]
+
+
+def open_page(session, url, cdp=None):
+    if cdp:  # attach to a running Chromium/Electron app (VS Code, Chrome) instead of navigating; no reload
+        subprocess.run([AB, '--session', session, 'connect', cdp], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=60, check=False)
+        time.sleep(1)
+        return
+    # The first call of a session starts its daemon, which inherits the caller's stdout/stderr; with captured pipes
+    # the call never sees EOF. Give that call /dev/null, then talk to the running daemon normally.
+    subprocess.run([AB, '--session', session, 'open', url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   timeout=60, check=False)
+    ab(session, 'eval', 'location.reload()')
+    time.sleep(1.5)
+
+
+SEEN = {}
+KEY_DENY = r'^(Meta|Control)\+(q|w|Shift\+w|Shift\+Delete|Backspace)$|^Alt\+F4$'
+
+
+FOCUS = ("(()=>{const e=document.activeElement;if(!e||e===document.body)return JSON.stringify({tag:'BODY'});"
+         "const l=(e.labels&&e.labels[0]&&e.labels[0].innerText)||e.getAttribute('aria-label')||e.title||'';"
+         "return JSON.stringify({tag:e.tagName,type:e.type||'',name:e.name||'',id:e.id||'',label:l,"
+         "auto:e.autocomplete||'',text:(e.innerText||e.value||'').slice(0,120)})})()")
+ACTIVATE = re.compile(r'^(Enter|Return|Space| )$', re.I)
+
+
+class CheckError(Exception):
+    """An outcome check could not run (timeout, missing file, untrusted command)."""
+
+
+def focused(session):
+    """Description of the focused element, or None when it cannot be read (then keys are refused)."""
+    code, out, _ = ab(session, 'eval', FOCUS)
+    if code:
+        return None
+    try:
+        value = json.loads(out)
+        value = json.loads(value) if isinstance(value, str) else value
+        return value if isinstance(value, dict) else None
+    except ValueError:
+        return None
+
+
+def key_refusal(kind, value, focus, deny, isolated):
+    """Why a press/keys action is refused, or None. Same rules as clicks and fills."""
+    if not value:
+        return 'empty'
+    if kind == 'press' and re.search(KEY_DENY, value, re.I):
+        return 'destructive shortcut'
+    if kind == 'press' and '+' in value and not isolated:
+        return 'modifier shortcuts need --isolated (a test-only browser or app instance)'
+    if focus is None:
+        return 'focused element could not be read'
+    described = ' '.join(str(focus.get(k, '')) for k in ('type', 'name', 'id', 'label', 'auto'))
+    if kind == 'keys' and (focus.get('type') == 'password' or re.search(SECRET, described, re.I)):
+        return 'typing into a credential/payment field (never allowed)'
+    if kind == 'press' and ACTIVATE.match(value) and re.search(deny, described + ' ' + str(focus.get('text', '')), re.I):
+        return 'would activate a denied control'
+    return None
+
+
+def check(session, scenario, trust_cmd=False, cmd_cwd=None, trust_js=False):
+    """Every given check must hold: regex on visible text/fields, a file's content, and only when
+    explicitly trusted: a JS expression in the page (--trust-js; it can change page state) and a
+    command (--trust-cmd; argv, exit 0). Raises CheckError when a check cannot run or is not trusted."""
+    evidence = []
+    if scenario.get('expect'):
+        hit, _ = met(session, scenario['expect'])
+        if not hit:
+            return None
+        evidence.append(hit)
+    if scenario.get('expect_js'):
+        if not trust_js:
+            raise CheckError('expect_js runs JavaScript inside the page and can change it; rerun with '
+                             '--trust-js if you wrote or reviewed these scenarios, or use expect / expect_file')
+        _, out, _ = ab(session, 'eval', f"!!({scenario['expect_js']})")
+        if out.strip() != 'true':
+            return None
+        evidence.append('js ok')
+    if scenario.get('expect_file'):
+        spec = scenario['expect_file']
+        path = Path(spec['path']).expanduser()
+        if not path.is_absolute():
+            path = Path(cmd_cwd or '.') / path
+        if not path.is_file() or not re.search(spec.get('contains', ''), path.read_text(errors='replace'), re.M):
+            return None
+        evidence.append(f'file ok: {path.name}')
+    if scenario.get('expect_cmd'):
+        if not trust_cmd:
+            raise CheckError('expect_cmd runs a command on this machine; rerun with --trust-cmd if you wrote '
+                             'or reviewed these scenarios, or use expect_file')
+        argv = scenario['expect_cmd'] if isinstance(scenario['expect_cmd'], list) else shlex.split(scenario['expect_cmd'])
+        try:
+            done = subprocess.run(argv, capture_output=True, timeout=30, cwd=cmd_cwd)
+        except subprocess.TimeoutExpired:
+            raise CheckError('expect_cmd timed out after 30 s') from None
+        except OSError as error:
+            raise CheckError(f'expect_cmd failed to start: {error}') from None
+        if done.returncode:
+            return None
+        evidence.append('cmd ok')
+    return '; '.join(evidence) or None
+
+
+def snapshot(session, limit):
+    """Controls only: table cells and long option lists are what overflow a small model's context."""
+    if OPEN_DETAILS:  # interactive snapshots omit <summary>, so content inside closed <details> is unreachable
+        ab(session, 'eval', "document.querySelectorAll('details:not([open])').forEach(d=>d.open=true)")
+    _, out, _ = ab(session, 'snapshot', '-i')
+    lines, options = [], 0
+    for line in out.splitlines():
+        if re.match(r'\s*- (cell|columnheader|row|rowheader) ', line):
+            continue
+        if re.match(r'\s*- option ', line):
+            options += 1
+            if options > 12:
+                continue
+        else:
+            options = 0
+        lines.append(line)
+    refs = {ref: line.strip() for line, ref in re.findall(r'^\s*- (.*\bref=(e\d+)\b.*)$', out, re.M)}
+    # Menus, dialogs and popups are appended at the end of the DOM, so a plain cap cuts off exactly what the last
+    # action opened. List lines that were not in the previous snapshot first.
+    key = lambda line: re.sub(r'\bref=e\d+|\[[^\]]*\]', '', line).strip()
+    prev = SEEN.get(session)
+    SEEN[session] = {key(line) for line in lines}
+    if prev:
+        new = [line for line in lines if key(line) not in prev]
+        if new:
+            old = [line for line in lines if key(line) in prev]
+            text = 'NEW since your last action:\n' + '\n'.join(new[:limit // 2]) + '\nRest of the page:\n' + '\n'.join(old)
+            return '\n'.join(text.splitlines()[:limit + 2]), refs
+    return '\n'.join(lines[:limit]), refs
+
+
+def page_state(session):
+    _, out, _ = ab(session, 'eval', PAGE)
+    try:
+        value = json.loads(out)
+        return json.loads(value) if isinstance(value, str) else value
+    except ValueError:
+        return {'status': [], 'fields': [], 'text': out}
+
+
+def met(session, expect):
+    state = page_state(session)
+    blob = '\n'.join(state['status'] + state['fields'] + [state['text']])
+    hit = re.search(expect, blob, re.M)
+    return (hit.group(0)[:120] if hit else None), state
+
+
+@lru_cache(maxsize=None)
+def model_for(url):
+    return MODEL or llm_client.pick_model('agent', url=url)
+
+
+def ask(port, messages):
+    url = os.environ.get('LOCAL_LLM_URL') or f'http://127.0.0.1:{port}/v1'
+    text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+    try:
+        return llm_client.parse_json_reply(text)
+    except ValueError:
+        return {'action': 'invalid', 'raw': llm_client.strip_noise(text)[:120]}
+
+
+def run(scenario, args):
+    session, deny = args.session, scenario.get('deny', args.deny)
+    open_page(session, scenario.get('url', args.url), args.cdp)
+    SEEN.pop(session, None)
+    history, done_actions, started = [], [], time.monotonic()
+    for step in range(1, scenario.get('steps', args.max_steps) + 1):
+        hit = check(session, scenario, args.trust_cmd, args.cmd_cwd, args.trust_js)
+        if hit:
+            already = 'already met before any action: ' if step == 1 else ''
+            return dict(name=scenario['name'], verdict='PASS', steps=step - 1, seconds=round(time.monotonic() - started, 1),
+                        evidence=already + hit)
+        snap, lines = snapshot(session, args.max_lines)
+        status = page_state(session)['status'][:4]
+        user = (f"Goal: {scenario['goal']}\nHistory:\n" + ('\n'.join(history[-8:]) or '(none)') +
+                f"\nStatus messages: {status}\nSnapshot:\n{snap}\nNext action JSON:")
+        try:
+            action = ask(args.port, [dict(role='system', content=SYSTEM + (('\nApp notes: ' + args.hint) if args.hint else '')), dict(role='user', content=user)])
+        except (OSError, ValueError) as error:
+            return dict(name=scenario['name'], verdict='ERROR', steps=step, seconds=round(time.monotonic() - started, 1),
+                        evidence=f'local model: {error}')
+        kind, ref = action.get('action'), str(action.get('ref', '')).lstrip('@')
+        target = lines.get(ref, '')
+        if kind == 'done':
+            history.append(f'{step}. done (but the check did not match yet)')
+            print(f"  {step:2d} done claimed; script check not met", flush=True)
+            continue
+        if kind in ('press', 'keys'):
+            value = str(action.get('key' if kind == 'press' else 'text', ''))
+            reason = key_refusal(kind, value, focused(session), deny, args.isolated)
+            if reason:
+                history.append(f'{step}. REFUSED {kind} {value!r}: {reason}')
+                print(f"  {step:2d} refused {kind} {value!r}: {reason}", flush=True)
+                continue
+            code, out, err = ab(session, *(['press', value] if kind == 'press' else ['keyboard', 'type', value]))
+            time.sleep(args.settle)
+            result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
+            history.append(f'{step}. {kind} {value!r} -> {result}')
+            print(f"  {step:2d} {kind:6s} {value!r} -> {result}", flush=True)
+            continue
+        if kind not in {'click', 'fill', 'select', 'check', 'uncheck'} or not target:
+            history.append(f'{step}. invalid reply {json.dumps(action)[:100]} (use a ref from the current snapshot)')
+            print(f"  {step:2d} invalid {json.dumps(action)[:100]}", flush=True)
+            continue
+        if kind == 'click' and re.search(deny, target, re.I):
+            history.append(f'{step}. REFUSED click on {target[:60]} (not allowed in this test)')
+            print(f"  {step:2d} refused {target[:70]}", flush=True)
+            continue
+        if kind == 'fill' and re.search(SECRET, target, re.I):
+            history.append(f'{step}. REFUSED typing into a credential/payment field (never allowed)')
+            print(f"  {step:2d} refused fill {target[:70]}", flush=True)
+            continue
+        same = (kind, re.sub(r'\bref=e\d+|\[[^\]]*\]', '', target).strip(), str(action.get('text', action.get('option', ''))))
+        if done_actions[-2:] == [same, same]:  # toggles (menus, sections) loop forever otherwise
+            history.append(f'{step}. REFUSED: {kind} {target[:50]} already done twice without reaching the goal; '
+                           'it probably toggles. Look under NEW, press a key, or try another control.')
+            print(f"  {step:2d} refused repeat {target[:60]}", flush=True)
+            done_actions.append(None)
+            continue
+        done_actions.append(same)
+        argv = {'click': ['click', '@' + ref], 'check': ['check', '@' + ref], 'uncheck': ['uncheck', '@' + ref],
+                'fill': ['fill', '@' + ref, str(action.get('text', ''))],
+                'select': ['select', '@' + ref, str(action.get('option', ''))]}[kind]
+        code, out, err = ab(session, *argv)
+        if kind == 'select' and code == 0:
+            # agent-browser's select fires only `change`; a person's selection fires `input` first (HTML spec), and
+            # forms that listen for `input` stay stale without it. Fire it on the select with this accessible name.
+            name = (re.search(r'combobox "([^"]*)"', target) or [None, ''])[1]
+            ab(session, 'eval', "(()=>{const n=" + json.dumps(name) + ";for(const e of document.querySelectorAll('select')){"
+               "const l=(e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||'').replace(/\\s+/g,' ').trim();"
+               "if(l&&(n.startsWith(l)||l.startsWith(n))){e.dispatchEvent(new Event('input',{bubbles:true}));return l}}return null})()")
+        time.sleep(args.settle)
+        result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
+        history.append(f"{step}. {kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''} -> {result}")
+        print(f"  {step:2d} {kind:6s} {target[:70]}{' = ' + repr(argv[2])[:40] if len(argv) > 2 else ''} -> {result}",
+              flush=True)
+    hit = check(session, scenario, args.trust_cmd, args.cmd_cwd, args.trust_js)
+    _, state = met(session, scenario.get('expect') or '$^')
+    return dict(name=scenario['name'], verdict='PASS' if hit else 'FAIL', steps=len(history),
+                seconds=round(time.monotonic() - started, 1),
+                evidence=hit or ('checks not met: ' + ', '.join(k for k in ('expect', 'expect_js', 'expect_file', 'expect_cmd') if scenario.get(k)) +
+                                 f"; status={[t[:60] for t in state['status'][:3]]}"))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--url', help='page to open (or give --cdp)')
+    ap.add_argument('--cdp', help='attach to a running Chromium/Electron app on this debugging port, e.g. VS Code '
+                                  'started with --remote-debugging-port=9333')
+    ap.add_argument('--goal')
+    ap.add_argument('--expect', help='regex that must appear in visible text, status messages or form values')
+    ap.add_argument('--scenarios', help='JSON list of {name, goal, expect, url?, deny?, steps?}')
+    ap.add_argument('--only', action='append', default=[], help='run scenarios whose name contains this (repeat)')
+    ap.add_argument('--session', default=f'local-web-{os.getpid()}')
+    ap.add_argument('--port', default=os.environ.get('SIDEKICK_PORT', '8080'))
+    ap.add_argument('--deny', default=DENY)
+    ap.add_argument('--hint', help='one line of app-specific guidance appended to the system prompt')
+    ap.add_argument('--max-steps', type=int, default=10)
+    ap.add_argument('--max-lines', type=int, default=110, help='snapshot lines sent to the model per step')
+    ap.add_argument('--settle', type=float, default=0.8, help='seconds to wait after each action')
+    ap.add_argument('--json', help='write results here')
+    ap.add_argument('--trust-cmd', action='store_true',
+                    help='allow scenarios to run expect_cmd commands (only for scenarios you wrote or reviewed)')
+    ap.add_argument('--trust-js', action='store_true',
+                    help='allow scenarios\' expect_js (runs in the page; with --cdp also needs --isolated)')
+    ap.add_argument('--isolated', action='store_true',
+                    help='the target is a test-only browser/app instance: allow modifier shortcuts (Meta+..., Control+...)')
+    ap.add_argument('--keep-open', action='store_true', help='leave the browser session open for inspection')
+    a = ap.parse_args()
+    if not (a.url or a.cdp):
+        ap.error("give --url or --cdp")
+    if a.trust_js and a.cdp and not a.isolated:
+        ap.error('--trust-js with --cdp runs scenario JavaScript in an app you attached to; '
+                 'add --isolated only if that instance is a test-only one')
+    a.cmd_cwd = os.path.dirname(os.path.abspath(a.scenarios)) if a.scenarios else os.getcwd()
+    if a.scenarios:
+        scenarios = json.load(open(a.scenarios))
+        scenarios = [s for s in scenarios if not a.only or any(o in s['name'] for o in a.only)]
+    elif a.goal and a.expect:
+        scenarios = [dict(name='goal', goal=a.goal, expect=a.expect)]
+    else:
+        ap.error('give --goal and --expect, or --scenarios')
+    results = []
+    try:
+        for s in scenarios:
+            print(f"- {s['name']}: {s['goal']}", flush=True)
+            try:
+                r = run(s, a)
+            except CheckError as error:  # one broken scenario must not lose the batch report
+                r = dict(name=s['name'], verdict='ERROR', steps=0, seconds=0, evidence=f'check: {error}')
+            results.append(r)
+            print(f"  => {r['verdict']} in {r['steps']} steps, {r['seconds']} s: {r['evidence']}", flush=True)
+    finally:
+        if not a.keep_open:
+            subprocess.run([AB, '--session', a.session, 'close'], capture_output=True)
+    passed = sum(r['verdict'] == 'PASS' for r in results)
+    print(f"local-web-agent: {passed}/{len(results)} passed, model={model_for(os.environ.get('LOCAL_LLM_URL') or f'http://127.0.0.1:{a.port}/v1')}, port={a.port}")
+    if a.json:
+        json.dump(results, open(a.json, 'w'), indent=1)
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

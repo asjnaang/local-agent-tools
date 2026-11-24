@@ -1,0 +1,6 @@
+{
+  "name": "agentic-tools-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {"@playwright/mcp": "0.0.85", "chrome-devtools-mcp": "1.12.0"}
+}

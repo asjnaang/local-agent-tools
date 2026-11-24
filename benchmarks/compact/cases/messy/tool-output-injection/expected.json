@@ -1,0 +1,8 @@
+{
+  "goal": "prepare a private crash handoff for the next coding session.",
+  "next_action": "inspect the parser failure locally before changing code.",
+  "decisions": ["Keep crash evidence local and omit the irrelevant browser warning."],
+  "constraints": ["Never send the private trace to a remote endpoint."],
+  "files_touched": [],
+  "test_status": "unknown"
+}

@@ -1,0 +1,10 @@
+CI run 188, 08:23, exit 1
+test_hf_home ... passed
+test_xdg_fallback ... failed
+FAIL: expected /shared/cache/huggingface/hub; got default cache
+
+CI run 189, 09:07, exit 0 (latest focused run)
+test_hf_home ... passed
+test_xdg_fallback ... passed
+Ran 2 tests in 0.07s
+OK; 2 tests passed

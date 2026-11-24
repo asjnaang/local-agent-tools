@@ -1,0 +1,6 @@
+diff --git a/src/catalog.py b/src/catalog.py
+@@ -1,2 +1,2 @@
+-def list_tools(items):
+-    return items
++def list_tools(items, limit=5, offset=0):
++    return items[offset:offset + limit]

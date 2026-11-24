@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Local LLM sidekick for Claude Code / Codex on Apple Silicon (MLX).
+#
+#   scripts/local-sidekick.sh setup   # download models, install the server as a login agent, wire the MCP bridge
+#   scripts/local-sidekick.sh bench   # one timed request; paste the last line back to the agent
+#   scripts/local-sidekick.sh status | stop | start | bridge
+#
+# Design (tested on Apple Silicon with 64 GB unified memory; see README for RAM tiers):
+#  - Engine: `optiq serve` from mlx-optiq (pinned, own uv tool env), a drop-in for mlx_lm.server with
+#    OpenAI + Anthropic APIs and native MTP (multi-token prediction) on 127.0.0.1:8080; the model stays loaded.
+#  - Model: mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit (~23 GB): MoE with ~3B active parameters per token and a
+#    bundled MTP head (optiq/mtp.safetensors); its card reports ~1.4x decode with --mtp. ":no-think" disables
+#    reasoning tokens for low-latency summarize/extract/classify.
+#  - Bridge: mlx-mcp-server (pinned) gives the cloud agent a tool to hand bulk reading work to the local model.
+#  - Fallback: SIDEKICK_ENGINE=mlx_lm uses the existing mlx-lm 0.32 venv without MTP (upstream PR #990 unmerged),
+#    e.g. SIDEKICK_MODEL=mlx-community/Qwen3-14B-4bit
+#    SIDEKICK_EXTRA="--draft-model mlx-community/Qwen3-0.6B-4bit --num-draft-tokens 3".
+set -euo pipefail
+
+VENV="${SIDEKICK_VENV:-$HOME/.local/share/agentic-llm/.venv}"   # existing mlx-lm 0.32 venv
+ENGINE="${SIDEKICK_ENGINE:-optiq}"
+BIN="$(cd "$(dirname "$0")/../bin" && pwd)"
+# Default model by unified memory (bin/llm_roster.py): the agent model at 48 GB+, else a smaller text model.
+MODEL="${SIDEKICK_MODEL:-$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb, recommend; print(recommend(detect_ram_gb(), "agent")["recommended"])' "$BIN")}"
+case "$MODEL" in *OptiQ*) ;; *) ENGINE="${SIDEKICK_ENGINE:-mlx_lm}" ;; esac   # optiq serves OptiQ builds
+OPTIQ_VERSION="0.8.4"
+PORT="${SIDEKICK_PORT:-8080}"
+EXTRA="${SIDEKICK_EXTRA:-}"
+SERVED="$MODEL"; [ "$ENGINE" = optiq ] && SERVED="$MODEL:no-think"
+BRIDGE_VERSION="0.7.0"
+LABEL="com.local.sidekick"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/local-sidekick.log"
+# Optional per-user settings (e.g. HF_HUB_CACHE for a shared model folder); see config.example.toml.
+ENV_FILE="${LOCAL_AGENT_TOOLS_ENV:-$HOME/.config/local-agent-tools/env}"
+[ -f "$ENV_FILE" ] && . "$ENV_FILE"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}"
+
+download() {
+  "$VENV/bin/python" - "$@" <<'PY'
+import sys
+from huggingface_hub import snapshot_download
+for repo in sys.argv[1:]:
+    print("ready:", snapshot_download(repo))
+PY
+}
+
+write_agent() {
+  mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
+  # shellcheck disable=SC2086
+  if [ "$ENGINE" = optiq ]; then
+    OPTIQ="$(command -v optiq)"
+    MTP=""; "$OPTIQ" serve --help 2>&1 | grep -q -- '--mtp' && MTP="--mtp"
+    [ -n "$MTP" ] || echo "warning: this optiq build has no --mtp; serving without MTP" >&2
+    set -- "$OPTIQ" serve --model "$MODEL" --host 127.0.0.1 --port "$PORT" $MTP $EXTRA
+  else
+    set -- "$VENV/bin/python" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" $EXTRA
+  fi
+  {
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    echo "<plist version=\"1.0\"><dict><key>Label</key><string>$LABEL</string><key>ProgramArguments</key><array>"
+    for arg in "$@"; do echo "<string>$arg</string>"; done
+    echo "</array><key>EnvironmentVariables</key><dict><key>HF_HUB_CACHE</key><string>$HF_HUB_CACHE</string>"
+    echo "<key>HF_HUB_OFFLINE</key><string>1</string></dict>"
+    echo "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>"
+    echo "<key>StandardOutPath</key><string>$LOG</string><key>StandardErrorPath</key><string>$LOG</string></dict></plist>"
+  } > "$PLIST"
+}
+
+start() { launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL"; }
+stop() { launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; }
+
+wait_ready() {
+  for _ in $(seq 1 120); do
+    curl -sf "http://127.0.0.1:$PORT/v1/models" >/dev/null && return 0
+    sleep 2
+  done
+  echo "server not ready; see $LOG" >&2; return 1
+}
+
+bench() {
+  wait_ready
+  python3 - "$PORT" "$SERVED" <<'PY'
+import json, sys, time, urllib.request
+port, model = sys.argv[1], sys.argv[2]
+body = {"model": model, "max_tokens": 200, "temperature": 0,
+        "messages": [{"role": "user", "content": "List five facts about Apple Silicon unified memory, one line each."}]}
+req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(body).encode(),
+                             {"Content-Type": "application/json"})
+urllib.request.urlopen(req, timeout=600).read()   # warm-up: the first request compiles kernels
+t = time.time(); out = json.load(urllib.request.urlopen(req, timeout=600)); dt = time.time() - t
+n = out.get("usage", {}).get("completion_tokens", 0)
+print(f"SIDEKICK model={model} tokens={n} seconds={dt:.1f} tok_per_s={n/dt:.1f}")
+PY
+}
+
+bridge() {
+  # mlx-mcp-server 0.7.0 imports mcp.server.fastmcp, which mcp 2.x removed; keep it on mcp 1.x.
+  uv tool install --force "mlx-mcp-server==$BRIDGE_VERSION" --with "mcp[cli]<2"
+  mlx-mcp-server --help >/dev/null 2>&1 || { echo "mlx-mcp-server does not start; see: mlx-mcp-server --help" >&2; return 1; }
+  export MLX_BASE_URL="http://127.0.0.1:$PORT/v1" MLX_DEFAULT_MODEL="$SERVED" MLX_TIMEOUT=600
+  if ! mlx-mcp-server install --claude-code --with-commands; then
+    claude mcp remove --scope user local-llm >/dev/null 2>&1 || true   # rerunnable
+    claude mcp add --scope user local-llm -e MLX_BASE_URL="$MLX_BASE_URL" -e MLX_DEFAULT_MODEL="$SERVED" \
+      -e MLX_TIMEOUT=600 -- mlx-mcp-server
+  fi
+  claude mcp list 2>/dev/null | grep -i -E 'mlx|local-llm' || echo "check: claude mcp list"
+}
+
+case "${1:-}" in
+  setup)
+    [ "$ENGINE" = optiq ] && uv tool install --force "mlx-optiq==$OPTIQ_VERSION"
+    download "$MODEL"; stop; write_agent; start; bridge; bench ;;
+  start) write_agent; start; wait_ready && echo "up on :$PORT" ;;
+  bridge) bridge ;;
+  stop) stop; echo stopped ;;
+  status) curl -s "http://127.0.0.1:$PORT/v1/models" || echo "down (log: $LOG)" ;;
+  bench) bench ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

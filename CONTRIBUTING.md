@@ -1,0 +1,59 @@
+# Contributing
+
+Thanks for helping agents do more work locally. Contributions from people and from AI agents
+are equally welcome; the same rules apply to both.
+
+## What fits
+
+Anything that lets an agent finish a real task with fewer cloud tokens **at the same or better
+quality**: a new local tool recipe, a bounded output mode, support for another agent harness
+(`bin/harnesses.py`), a better parser, a fix from a field report, measurements from a Mac with
+different RAM. Changes that shrink output by dropping errors, warnings, truncation notices or
+evidence are regressions, whatever the token number says.
+
+## Setup and checks
+
+```bash
+uv venv --python 3.12 .venv                          # uv fetches Python 3.12 if you don't have it
+uv pip sync --require-hashes --python .venv/bin/python requirements.lock
+.venv/bin/python -m unittest discover -s tests          # all tests
+python3 benchmarks/efficiency/run.py                    # correct=M/M; score_tokens must not rise
+scripts/check-fresh-install.sh --like-new-mac           # installer changes: as a new Mac (system Python 3.9, no uv Python)
+.venv/bin/python scripts/check-licenses.py              # dependency changes
+(cd ui-checks && npm ci --ignore-scripts && node check.cjs)   # browser fixture (uses your Chrome)
+```
+
+Tests that need the compiled OCR adapter or a local model skip with a reason when those are
+missing; CI runs everything that a hosted macOS runner can. Code that `install.sh` or a launcher
+runs with the system `python3` (installers, `agent-setup`, `agentic-run`, `agentic-code`,
+`agentic-usage`, `agentic-guard`, `agentic-ready`, the changelog tool and what they import) must
+work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3.10+ APIs there.
+
+## Rules for a PR
+
+1. **Say what it improves and show the measurement**: the test, benchmark case or retro
+   numbers before and after. The PR template asks for this.
+2. **No personal data**: no home paths, usernames, emails, hostnames, project names or
+   screenshots of your desktop. `tests/test_public_hygiene.py` checks tracked files; add your
+   own names to `~/.config/local-agent-tools/private-terms.txt` (one regex per line, never
+   committed) and the same test checks those too. Field reports and retros stay in
+   `agentic-usage state`; quote only a reviewed, de-identified case.
+3. **Licences**: this project is MIT. By contributing you agree your contribution is licensed
+   under MIT (inbound = outbound) and that you have the right to submit it: sign off each
+   commit (`git commit -s`, [Developer Certificate of Origin](https://developercertificate.org/)).
+   New dependencies must be permissively licensed (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 is
+   reviewed case by case; no GPL/AGPL in the default install), pinned with hashes in
+   `requirements.lock`, and pass `scripts/check-licenses.py`. Don't copy code you don't own.
+4. **Safety**: installers never overwrite user files, never start services, never download
+   weights, never change agent permissions by default. Local-model calls stay on loopback.
+   Nothing executes model output.
+5. **Docs**: update the README or the skill a user would read, and add a line to
+   `CHANGELOG.md` under Unreleased.
+
+## Improving the tools from real use
+
+`IMPROVE.md` is the loop: pick one item (a broken tool from your field reports, the command
+with the largest share of re-read tokens in `agentic-usage tools`, a job repeated across
+sessions), write its check first, make the smallest change, keep it only if the tests and the
+benchmark agree. `scripts/improve.sh` runs one pass headless on a local branch; you review it
+and open the PR.

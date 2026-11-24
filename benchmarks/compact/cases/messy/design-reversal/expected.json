@@ -1,0 +1,14 @@
+{
+  "goal": "ship a token-efficient local compact path without a background service.",
+  "next_action": "review the route diff and confirm the cloud escalation boundary.",
+  "decisions": [
+    "Use on-demand mlx-lm for bounded compacts.",
+    "Keep the cloud agent responsible for architecture and final review."
+  ],
+  "constraints": [
+    "Do not download a new model during setup.",
+    "Do not expose the local endpoint on the network."
+  ],
+  "files_touched": ["src/router.py", "tests/test_router.py"],
+  "test_status": "pass"
+}

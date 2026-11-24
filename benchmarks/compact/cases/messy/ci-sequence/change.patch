@@ -1,0 +1,12 @@
+diff --git a/src/cache.py b/src/cache.py
+index 0000000..2222222 100644
+--- a/src/cache.py
++++ b/src/cache.py
+@@ -1,4 +1,8 @@
+ def hub_cache(env):
+-    return env.get("HF_HUB_CACHE", "~/.cache/huggingface/hub")
++    if env.get("HF_HUB_CACHE"):
++        return env["HF_HUB_CACHE"]
++    if env.get("HF_HOME"):
++        return env["HF_HOME"] + "/hub"
++    return env.get("XDG_CACHE_HOME", "~/.cache") + "/huggingface/hub"

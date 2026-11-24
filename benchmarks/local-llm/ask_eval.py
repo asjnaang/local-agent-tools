@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Trust check for the local model behind scripts/ask-local.sh.
+
+Asks the running sidekick realistic offload questions about real repo files (code lookup, a noisy
+build log, doc extraction, a line citation, and a question whose answer is absent) and checks each
+answer for required facts and forbidden guesses. Prints one line per case and a summary:
+    passed=K/N seconds=S
+Run it after changing the model, the server flags or ask-local.sh; an agent can read the result
+instead of trusting the local model blindly. Needs the sidekick on SIDEKICK_PORT (default 8080).
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+ASK = ROOT / 'scripts/ask-local.sh'
+
+
+def line_of(path, pattern):
+    for number, text in enumerate(path.read_text().splitlines(), 1):
+        if re.search(pattern, text):
+            return str(number)
+    raise SystemExit(f'fixture drift: {pattern!r} not in {path}')
+
+
+def build_log(tmp):
+    lines = [f'> Task :app:step{i} UP-TO-DATE' for i in range(400)]
+    lines[217] = 'WARNING: A restricted method in java.lang.System has been called'
+    lines += ['> Task :app:testDebugUnitTest FAILED',
+              'com.example.wall.WallTest > pans FAILED',
+              '    java.lang.AssertionError: expected offset 12 but was 0',
+              '        at com.example.wall.WallTest.pans(WallTest.kt:41)',
+              '* What went wrong:', "Execution failed for task ':app:testDebugUnitTest'.",
+              'BUILD FAILED in 14s']
+    path = tmp / 'gradle.log'
+    path.write_text('\n'.join(lines) + '\n')
+    return path
+
+
+def cases(tmp):
+    """(name, question, files, facts that must appear, words that must not appear, ask-local flags).
+
+    The flags record which mode a case needs: --think for answers pieced together across a file.
+
+    A fact may be a tuple of equivalent wordings; any one of them counts."""
+    guard = ROOT / 'bin/agentic_guard.py'
+    ready = ROOT / 'bin/agentic_ready.py'
+    return [
+        ('code: find function', 'Which function decides whether a Read is blocked, and what is the '
+         'default byte limit for text files?', [guard], ['verdict', '50'], []),
+        ('code: line citation', 'On which line number is TEXT_LIMIT defined?', [guard],
+         [line_of(guard, r'^TEXT_LIMIT =')], []),
+        ('code: absent answer', 'Which network port does this guard listen on?', [guard],
+         [('unknown', 'no port', 'not listen', 'does not', 'none')], ['8080']),
+        ('log: failing test', 'Which test failed, with what assertion, at which file and line?',
+         [build_log(tmp)], ['WallTest', 'pans', 'expected offset 12', 'WallTest.kt', '41'], []),
+        ('code: behaviour', 'When does --repair skip reinstalling? List every condition.', [ready],
+         ['main', ('uncommitted', 'dirty', 'modified')], []),
+        ('doc: extract', 'Which file is the read-only evaluator, and which file logs every attempt?',
+         [ROOT / 'IMPROVE.md'], ['benchmarks/efficiency/run.py', ('improvements', 'agentic-usage state')], [], ['--think']),
+        ('multi-file', 'Which file installs the agentic-guard launcher, and which file checks that the '
+         'guard is registered for Claude?', [ROOT / 'bin/install_runtime.py', ready],
+         ['install_runtime', 'agentic_ready'], []),
+        ('truncated: no guessing', 'What is the value of ANSWER_KEY?', [truncated(tmp)],
+         [('unknown', 'truncat', 'not ', 'missing')], ['4242']),
+    ]
+
+
+def truncated(tmp):
+    path = tmp / 'big.cfg'
+    path.write_text('# filler\n' * 8_000 + 'ANSWER_KEY=4242\n')  # past ask-local's 60 KB cut
+    return path
+
+
+def main():
+    verbose = '--verbose' in sys.argv
+    passed, total, start = 0, 0, time.time()
+    with tempfile.TemporaryDirectory() as temp:
+        for name, question, files, facts, forbidden, *flags in cases(Path(temp)):
+            flags = flags[0] if flags else []
+            t = time.time()
+            result = subprocess.run([str(ASK), *flags, question, *map(str, files)], capture_output=True,
+                                    text=True, timeout=900, env=os.environ)
+            answer = (result.stdout + result.stderr).strip()
+            low = answer.lower()
+            missing = [f for f in facts
+                       if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
+            wrong = [f for f in forbidden if f.lower() in low]
+            ok = result.returncode == 0 and not missing and not wrong
+            passed += ok
+            total += 1
+            note = (f' missing={missing}' if missing else '') + (f' guessed={wrong}' if wrong else '')
+            print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
+            if verbose or not ok:
+                print('     ' + answer[:400].replace('\n', '\n     '))
+    print(f'passed={passed}/{total} seconds={time.time() - start:.0f}')
+    return 0 if passed == total else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

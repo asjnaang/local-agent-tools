@@ -1,0 +1,44 @@
+---
+name: local-llm
+description: Use when choosing a local model for bounded text transforms, mlx-lm offload, RAM tiers, or Qwen models on a Mac.
+---
+# Local LLM
+
+Use deterministic tools first: `rg`, `jq`, tests, OCR and `git` answer many
+questions without inference. For session compact, read
+[local-compact](../local-compact/SKILL.md).
+
+The `local-llm` MCP (`iterate`, `chat`) works for any agent: its built-in text says
+"Codex" because the pinned upstream server is written for Codex. Read it as "you".
+
+Run `agentic-llm doctor` and `agentic-llm roster --task TASK` before generation.
+The roster at [llm-roster.json](../local-agentic-tools/references/llm-roster.json)
+discloses model IDs and RAM floors. Doctor reports availability, not answer
+quality. Use the task's recommended ID only when its snapshot is present.
+
+| RAM | Text model |
+| --- | --- |
+| 16–23 GB | `mlx-community/Qwen3-4B-4bit` |
+| 24–47 GB | `mlx-community/Qwen3-8B-4bit` |
+| 48 GB or more | `mlx-community/Qwen3-14B-4bit` |
+
+`mlx-community/Qwen3-32B-4bit` and `mlx-community/Qwen3.6-27B-OptiQ-4bit`
+are optional at 64 GB or more, never defaults. The OptiQ quant loads with
+mlx-lm, but its bundled MTP head requires `optiq serve --mtp`; this compact
+pipeline does not enable MTP. Qwen roster weights use Apache-2.0; mlx-lm
+uses MIT. Gemma 3 has separate terms; Gemma 4 base models use Apache-2.0.
+Check a third-party fork's own license metadata before selecting it.
+
+`agentic-llm models --id ID` previews a missing download; `--apply` downloads
+only when the user authorized weights. Honor `HF_HUB_CACHE`; preserve existing
+weights. Never select a remote backend for private inputs without authorization.
+
+| Route | Jobs |
+| --- | --- |
+| Local primary | Session compact, classify/route, schema extraction from a bounded log or diff, rewrite, dedupe, OCR cleanup, JSON repair, privacy first pass. |
+| Cloud primary | Architecture, product judgment, multi-file implementation, hard root-cause work, security review, ambiguous requirements, uncertain visual QA. |
+| Escalate | Review a compact with gaps, a failed JSON snippet, or a diff summary before acting on it. Send the smallest useful evidence. |
+
+Local output is a draft until checked against its source. The cloud session
+agent remains responsible for decisions and verification. Returning local
+evidence to that agent consumes context and shares that evidence.

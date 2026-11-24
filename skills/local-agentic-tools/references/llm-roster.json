@@ -1,0 +1,11 @@
+{
+  "schema": "agentic-llm-roster/v1",
+  "models": [
+    {"hf_id": "mlx-community/Qwen3-4B-4bit", "disk_gb": 2.5, "min_ram_gb": 16, "license": "Apache-2.0"},
+    {"hf_id": "mlx-community/Qwen3-8B-4bit", "disk_gb": 4.6, "min_ram_gb": 24, "license": "Apache-2.0"},
+    {"hf_id": "mlx-community/Qwen3-14B-4bit", "disk_gb": 8.3, "min_ram_gb": 48, "license": "Apache-2.0"},
+    {"hf_id": "mlx-community/Qwen3-32B-4bit", "disk_gb": 18.0, "min_ram_gb": 64, "license": "Apache-2.0"},
+    {"hf_id": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit", "disk_gb": 23.0, "min_ram_gb": 48, "license": "Apache-2.0", "role": "agent", "mtp_runtime": "optiq serve", "note": "UI agents and ask-local; MoE, ~3B active parameters"},
+    {"hf_id": "mlx-community/Qwen3.6-27B-OptiQ-4bit", "disk_gb": 20.0, "min_ram_gb": 64, "license": "Apache-2.0", "role": "optional", "mtp_runtime": "optiq serve"}
+  ]
+}

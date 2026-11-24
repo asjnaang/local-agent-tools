@@ -1,0 +1,25 @@
+{
+  "schema": "compact-suite/v1",
+  "cases": [
+    {
+      "id": "feature-handoff",
+      "chat": "feature-handoff/chat.md",
+      "notes": "feature-handoff/tests.log",
+      "attachments": ["feature-handoff/src/catalog.py", "feature-handoff/change.patch"],
+      "expected": "feature-handoff/expected.json"
+    },
+    {
+      "id": "bugfix-log",
+      "chat": "bugfix-log/chat.md",
+      "notes": "bugfix-log/tests.log",
+      "attachments": ["bugfix-log/src/cache.py", "bugfix-log/change.patch"],
+      "expected": "bugfix-log/expected.json"
+    },
+    {
+      "id": "research-handoff",
+      "chat": "research-handoff/chat.md",
+      "attachments": ["research-handoff/memo.txt"],
+      "expected": "research-handoff/expected.json"
+    }
+  ]
+}

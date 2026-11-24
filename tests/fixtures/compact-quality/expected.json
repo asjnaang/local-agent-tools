@@ -1,0 +1,8 @@
+{
+  "goal": "publish a reliable local browser and compact toolkit.",
+  "next_action": "compare the compact against the source transcript before publishing.",
+  "decisions": ["Use a pinned browser package because repeatable installs matter."],
+  "constraints": ["Never download model weights automatically."],
+  "files_touched": ["skills/local-agentic-tools/references/browser.md", "bin/llm_compact.py"],
+  "test_status": "fail"
+}

@@ -1,0 +1,11 @@
+diff --git a/src/router.py b/src/router.py
+index 0000000..1111111 100644
+--- a/src/router.py
++++ b/src/router.py
+@@ -1,4 +1,6 @@
+-def compact_route(task):
+-    return {"backend": "ollama", "keep_alive": True}
++def compact_route(task, cached_model):
++    if task in {"compact", "classify", "extract"} and cached_model:
++        return {"backend": "mlx-lm", "keep_alive": False}
++    return {"backend": "cloud-review"}

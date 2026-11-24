@@ -1,0 +1,264 @@
+"""Public catalog behavior and selective installation boundaries."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / 'bin/toolbox.py'
+
+
+class ToolboxCLITests(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(CLI), *args], capture_output=True, text=True)
+
+    def test_query_mlx_lists_local_llm_entries(self):
+        p = self.run_cli('list', '--query', 'mlx', '--limit', '50')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        ids = {row['id'] for row in json.loads(p.stdout)['tools']}
+        self.assertTrue({'mlx-lm', 'agentic-llm'} <= ids)
+
+    def test_agent_browser_is_pinned_in_browser_profile(self):
+        p = self.run_cli('show', 'agent-browser')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        shown = json.loads(p.stdout)
+        tool = shown['tool']
+        self.assertEqual(tool['node_profile'], 'browser')
+        self.assertNotIn('formula', tool)
+        self.assertIn('snapshot -i', shown['recipe'])
+        package = json.loads((ROOT / 'skills/local-agentic-tools/references/browser/package.json').read_text())
+        lock = json.loads((ROOT / 'skills/local-agentic-tools/references/browser/package-lock.json').read_text())
+        self.assertEqual(package['dependencies']['agent-browser'], '0.43.0')
+        self.assertEqual(lock['packages']['node_modules/agent-browser']['version'], '0.43.0')
+        self.assertIn('integrity', lock['packages']['node_modules/agent-browser'])
+
+    def test_show_mlx_lm_explains_presence_and_download_boundary(self):
+        p = self.run_cli('show', 'mlx-lm')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        shown = json.loads(p.stdout)
+        self.assertIn('presence is not readiness', shown['recipe'].casefold())
+        self.assertIn('--apply', shown['recipe'])
+        self.assertNotIn('formula', shown['tool'])
+
+    def test_bounded_search_and_continuation(self):
+        p = self.run_cli('list', '--profile', 'code', '--limit', '1')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d = json.loads(p.stdout)
+        self.assertEqual(len(d['tools']), 1)
+        self.assertTrue(d['truncated'])
+        self.assertEqual(d['next_offset'], 1)
+        p = self.run_cli('list', '--query', 'structural')
+        self.assertEqual([x['id'] for x in json.loads(p.stdout)['tools']], ['ast-grep'])
+
+    def test_list_defaults_to_five_summaries(self):
+        p = self.run_cli('list')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d = json.loads(p.stdout)
+        self.assertEqual(len(d['tools']), 5)
+        self.assertGreater(d['total'], 5)
+        self.assertTrue(d['truncated'])
+        self.assertEqual(d['next_offset'], 5)
+        for tool in d['tools']:
+            self.assertEqual(set(tool), {'id', 'purpose', 'profiles'})
+
+    def test_query_matches_capability_aliases(self):
+        cases = {
+            'json': {'jq', 'python', 'duckdb'},
+            'pdf': {'mutool', 'pdftotext', 'qpdf', 'ocrmypdf', 'agentic-media'},
+            'ocr': {'tesseract', 'ocrmypdf', 'agentic-media'},
+            'video': {'ffmpeg', 'ffprobe'},
+            'transcode': {'ffmpeg'},
+            'docx': {'pandoc'},
+            'archive': {'7z'},
+            'desktop': {'cua-driver'},
+            'computer use': {'cua-driver'},
+        }
+        for query, expected in cases.items():
+            with self.subTest(query=query):
+                p = self.run_cli('list', '--query', query, '--limit', '50')
+                self.assertEqual(p.returncode, 0, p.stderr)
+                found = {x['id'] for x in json.loads(p.stdout)['tools']}
+                self.assertTrue(expected <= found, f'{query}: missing {expected - found} in {found}')
+
+    def test_show_and_doctor_declare_requires(self):
+        shown = self.run_cli('show', 'ocrmypdf')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        tool = json.loads(shown.stdout)['tool']
+        self.assertEqual(tool['requires'], ['ocrmypdf', 'tesseract'])
+        self.assertIn('tesseract', tool['requires'])
+        checked = self.run_cli('doctor', '--profile', 'media')
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        rows = {t['id']: t for t in json.loads(checked.stdout)['tools']}
+        self.assertEqual(rows['ocrmypdf']['requires'], ['ocrmypdf', 'tesseract'])
+        self.assertEqual(rows['ffmpeg']['requires'], ['ffmpeg'])
+
+    def test_alternatives_index_pandoc_and_7z_without_installing(self):
+        p = self.run_cli('list', '--profile', 'alternatives', '--limit', '50')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        rows = {t['id']: t for t in json.loads(p.stdout)['tools']}
+        self.assertIn('pandoc', rows)
+        self.assertIn('7z', rows)
+        catalog = json.loads((ROOT / 'skills/local-agentic-tools/references/catalog.json').read_text())
+        indexed = {t['id']: t for t in catalog['tools']}
+        for tool_id in ('pandoc', '7z'):
+            tool = indexed[tool_id]
+            self.assertIn('alternatives', tool['profiles'])
+            self.assertNotIn('formula', tool)
+            self.assertNotIn('node_profile', tool)
+            preview = self.run_cli('install', '--profile', 'alternatives')
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertNotIn(tool_id, str(json.loads(preview.stdout)['steps']))
+
+    def test_desktop_profile_indexes_cua_driver_without_installing(self):
+        p = self.run_cli('list', '--profile', 'desktop', '--limit', '50')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        ids = {row['id'] for row in json.loads(p.stdout)['tools']}
+        self.assertEqual(ids, {'cua-driver'})
+        shown = self.run_cli('show', 'cua-driver')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        payload = json.loads(shown.stdout)
+        self.assertEqual(payload['tool']['recipe'], 'computer-use.md')
+        self.assertNotIn('formula', payload['tool'])
+        self.assertNotIn('node_profile', payload['tool'])
+        preview = self.run_cli('install', '--profile', 'desktop')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_data = json.loads(preview.stdout)
+        self.assertEqual(preview_data['steps'], [])
+
+    def test_unknown_and_invalid_bounds_fail(self):
+        for args in [('show', '../nope'), ('list', '--profile', 'nope'),
+                     ('list', '--limit', '0'), ('list', '--offset', '-1')]:
+            with self.subTest(args=args):
+                p = self.run_cli(*args)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertTrue(json.loads(p.stdout)['error'])
+
+    def test_single_recipe_and_optional_local_intelligence(self):
+        p = self.run_cli('show', 'fm')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d = json.loads(p.stdout)
+        self.assertIn('--model system', d['recipe'])
+        self.assertIn('modelNotReady', d['recipe'])
+        self.assertLess(len(d['recipe']), 10000)
+
+    def test_install_preview_does_not_create_destinations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'new data'
+            p = self.run_cli('install', '--profile', 'browser', '--state-dir', str(target))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            d = json.loads(p.stdout)
+            self.assertFalse(d['applied'])
+            self.assertIn('--ignore-scripts', str(d['steps']))
+            self.assertFalse(target.exists())
+
+    def test_catalog_links_and_exact_node_versions(self):
+        data = ROOT / 'skills/local-agentic-tools/references'
+        catalog = json.loads((data / 'catalog.json').read_text())
+        ids = [t['id'] for t in catalog['tools']]
+        self.assertEqual(len(ids), len(set(ids)))
+        for t in catalog['tools']:
+            self.assertTrue((data / t['recipe']).is_file(), t['id'])
+            self.assertTrue(t['source'].startswith('https://'))
+            self.assertTrue(t['requires'], t['id'])
+            self.assertIn(t['executables'][0], t['requires'], t['id'])
+            self.assertTrue(all(isinstance(name, str) and name for name in t['requires']), t['id'])
+            aliases = t.get('aliases', [])
+            self.assertIsInstance(aliases, list, t['id'])
+            self.assertTrue(all(isinstance(name, str) and name for name in aliases), t['id'])
+        for name in ('browser', 'mcp'):
+            package = json.loads((data / name / 'package.json').read_text())
+            lock = json.loads((data / name / 'package-lock.json').read_text())
+            for dep, version in package['dependencies'].items():
+                self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+                self.assertEqual(lock['packages']['node_modules/' + dep]['version'], version)
+                self.assertIn('integrity', lock['packages']['node_modules/' + dep])
+
+
+class ToolboxSafetyTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('toolbox', CLI)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def test_doctor_only_checks_paths(self):
+        with patch.object(self.module.subprocess, 'run', side_effect=AssertionError('executed')), \
+                patch.object(self.module.shutil, 'which', return_value=None):
+            d = self.module.doctor(self.module.load_catalog(), 'code', Path('/nonexistent'))
+        self.assertTrue(all(t['path'] is None for t in d['tools']))
+        self.assertIn('readiness', d['note'])
+
+    def test_missing_manager_fails_before_creating_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'not created'
+            with patch.object(self.module.shutil, 'which', return_value=None), \
+                    patch.object(sys, 'argv', ['toolbox', 'install', '--profile', 'browser',
+                                              '--apply', '--state-dir', str(state)]):
+                with self.assertRaisesRegex(ValueError, 'Missing npm'):
+                    self.module.main()
+            self.assertFalse(state.exists())
+
+    def test_node_install_refuses_unmanaged_and_symlink_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = root / 'browser'
+            profile.mkdir()
+            (profile / 'node_modules').mkdir()
+            with self.assertRaisesRegex(ValueError, 'unmanaged'):
+                self.module.prepare_node('browser', root)
+            (profile / 'node_modules').rmdir()
+            profile.rmdir()
+            profile.symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, 'symlink'):
+                self.module.prepare_node('browser', root)
+
+    def test_failed_install_preserves_exit_and_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(self.module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 7)):
+                result = self.module.apply_steps([{'argv': ['false'], 'kind': 'brew'}], Path(tmp))
+            self.assertEqual(result['exit_code'], 7)
+            self.assertTrue(Path(result['results'][0]['log']).exists())
+
+    def test_interrupted_node_preparation_is_retryable_and_preserves_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = self.module.write_atomic
+            def interrupt(path, content):
+                if path.name == 'package-lock.json':
+                    raise OSError('simulated interruption')
+                original(path, content)
+            with patch.object(self.module, 'write_atomic', side_effect=interrupt):
+                with self.assertRaisesRegex(OSError, 'simulated'):
+                    self.module.prepare_node('browser', root)
+            self.module.prepare_node('browser', root)
+            package = root / 'browser/package.json'
+            package.write_text('personal edit')
+            with self.assertRaisesRegex(ValueError, 'Preserve modified'):
+                self.module.prepare_node('browser', root)
+
+    def test_failed_npm_with_executable_links_still_requires_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def incomplete(*args, **kwargs):
+                command = root / 'browser/node_modules/.bin/playwright-cli'
+                command.parent.mkdir(parents=True)
+                command.write_text('#!/bin/sh\nexit 0\n')
+                command.chmod(0o755)
+                return subprocess.CompletedProcess([], 7)
+            step = {'argv': ['npm', 'ci'], 'kind': 'npm', 'profile': 'browser'}
+            with patch.object(self.module.subprocess, 'run', side_effect=incomplete):
+                result = self.module.apply_steps([step], root)
+            self.assertEqual(result['exit_code'], 7)
+            with patch.object(self.module.shutil, 'which', return_value=None):
+                steps, _ = self.module.install_steps(self.module.load_catalog(), 'browser', root)
+            self.assertEqual(len(steps), 1)
+            with patch.object(self.module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+                self.module.apply_steps(steps, root)
+            self.assertFalse((root / 'browser/.agentic-pending.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

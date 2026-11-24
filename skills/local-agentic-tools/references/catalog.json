@@ -1,0 +1,775 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    "core",
+    "code",
+    "data",
+    "browser",
+    "mcp",
+    "benchmark",
+    "media",
+    "intelligence",
+    "alternatives",
+    "desktop"
+  ],
+  "tools": [
+    {
+      "id": "git",
+      "purpose": "Inspect changes and repository history",
+      "profiles": [
+        "core"
+      ],
+      "executables": [
+        "git"
+      ],
+      "requires": [
+        "git"
+      ],
+      "recipe": "code.md",
+      "source": "https://git-scm.com/docs"
+    },
+    {
+      "id": "ripgrep",
+      "purpose": "Scoped text search and file discovery",
+      "profiles": [
+        "core"
+      ],
+      "executables": [
+        "rg"
+      ],
+      "requires": [
+        "rg"
+      ],
+      "aliases": [
+        "grep",
+        "search"
+      ],
+      "recipe": "code.md",
+      "source": "https://github.com/BurntSushi/ripgrep",
+      "formula": "ripgrep"
+    },
+    {
+      "id": "agentic-code",
+      "purpose": "Read one definition or a file outline instead of whole files",
+      "profiles": [
+        "core",
+        "code"
+      ],
+      "executables": [
+        "agentic-code"
+      ],
+      "requires": [
+        "agentic-code"
+      ],
+      "aliases": [
+        "outline",
+        "symbol",
+        "definition",
+        "read code"
+      ],
+      "recipe": "code.md",
+      "source": "https://docs.python.org/3/library/ast.html"
+    },
+    {
+      "id": "agentic-run",
+      "purpose": "Run tests builds or logs with full output on disk and a bounded summary",
+      "profiles": [
+        "core",
+        "code"
+      ],
+      "executables": [
+        "agentic-run"
+      ],
+      "requires": [
+        "agentic-run"
+      ],
+      "aliases": [
+        "log",
+        "test output",
+        "build output",
+        "run"
+      ],
+      "recipe": "code.md",
+      "source": "https://docs.python.org/3/library/subprocess.html"
+    },
+    {
+      "id": "agentic-usage",
+      "purpose": "Measure session token use and review a session for avoidable cost",
+      "profiles": [
+        "core",
+        "benchmark"
+      ],
+      "executables": [
+        "agentic-usage",
+        "agent-usage"
+      ],
+      "requires": [
+        "agentic-usage"
+      ],
+      "aliases": [
+        "tokens",
+        "usage",
+        "retro",
+        "token review",
+        "agent-usage"
+      ],
+      "recipe": "benchmark.md",
+      "source": "https://docs.python.org/3/library/json.html"
+    },
+    {
+      "id": "agent-setup",
+      "purpose": "Link shared agent rules into each harness and connect projects to them",
+      "profiles": [
+        "core"
+      ],
+      "executables": [
+        "agent-setup"
+      ],
+      "requires": [
+        "agent-setup"
+      ],
+      "aliases": [
+        "agents.md",
+        "instructions",
+        "project init",
+        "harness setup"
+      ],
+      "recipe": "code.md",
+      "source": "https://agents.md/"
+    },
+    {
+      "id": "jq",
+      "purpose": "Project JSON fields and filter diagnostics",
+      "profiles": [
+        "core",
+        "data"
+      ],
+      "executables": [
+        "jq"
+      ],
+      "requires": [
+        "jq"
+      ],
+      "aliases": [
+        "json"
+      ],
+      "recipe": "data.md",
+      "source": "https://jqlang.org/manual/",
+      "formula": "jq"
+    },
+    {
+      "id": "python",
+      "purpose": "Parse transform and validate local evidence",
+      "profiles": [
+        "core",
+        "data"
+      ],
+      "executables": [
+        "python3"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "aliases": [
+        "json",
+        "csv"
+      ],
+      "recipe": "data.md",
+      "source": "https://docs.python.org/3/library/"
+    },
+    {
+      "id": "ast-grep",
+      "purpose": "Structural code search across syntax trees",
+      "profiles": [
+        "code"
+      ],
+      "executables": [
+        "ast-grep"
+      ],
+      "requires": [
+        "ast-grep"
+      ],
+      "aliases": [
+        "search"
+      ],
+      "recipe": "code.md",
+      "source": "https://ast-grep.github.io/guide/quick-start",
+      "formula": "ast-grep"
+    },
+    {
+      "id": "ruff",
+      "purpose": "Focused Python static diagnostics",
+      "profiles": [
+        "code"
+      ],
+      "executables": [
+        "ruff"
+      ],
+      "requires": [
+        "ruff"
+      ],
+      "recipe": "code.md",
+      "source": "https://docs.astral.sh/ruff/",
+      "formula": "ruff"
+    },
+    {
+      "id": "shellcheck",
+      "purpose": "Check shell correctness before execution",
+      "profiles": [
+        "code"
+      ],
+      "executables": [
+        "shellcheck"
+      ],
+      "requires": [
+        "shellcheck"
+      ],
+      "recipe": "code.md",
+      "source": "https://www.shellcheck.net/",
+      "formula": "shellcheck"
+    },
+    {
+      "id": "actionlint",
+      "purpose": "Find GitHub Actions workflow errors locally",
+      "profiles": [
+        "code"
+      ],
+      "executables": [
+        "actionlint"
+      ],
+      "requires": [
+        "actionlint"
+      ],
+      "recipe": "code.md",
+      "source": "https://github.com/rhysd/actionlint",
+      "formula": "actionlint"
+    },
+    {
+      "id": "gitleaks",
+      "purpose": "Find potential secrets with redacted local reports",
+      "profiles": [
+        "code"
+      ],
+      "executables": [
+        "gitleaks"
+      ],
+      "requires": [
+        "gitleaks"
+      ],
+      "recipe": "code.md",
+      "source": "https://github.com/gitleaks/gitleaks",
+      "formula": "gitleaks"
+    },
+    {
+      "id": "duckdb",
+      "purpose": "Join aggregate and query CSV JSON and Parquet",
+      "profiles": [
+        "data"
+      ],
+      "executables": [
+        "duckdb"
+      ],
+      "requires": [
+        "duckdb"
+      ],
+      "aliases": [
+        "json",
+        "csv",
+        "parquet"
+      ],
+      "recipe": "data.md",
+      "source": "https://duckdb.org/docs/stable/data/overview",
+      "formula": "duckdb"
+    },
+    {
+      "id": "sqlite",
+      "purpose": "Query local SQLite snapshots read only",
+      "profiles": [
+        "data"
+      ],
+      "executables": [
+        "sqlite3"
+      ],
+      "requires": [
+        "sqlite3"
+      ],
+      "aliases": [
+        "sql"
+      ],
+      "recipe": "data.md",
+      "source": "https://sqlite.org/cli.html"
+    },
+    {
+      "id": "hyperfine",
+      "purpose": "Measure repeatable command timing",
+      "profiles": [
+        "benchmark"
+      ],
+      "executables": [
+        "hyperfine"
+      ],
+      "requires": [
+        "hyperfine"
+      ],
+      "recipe": "benchmark.md",
+      "source": "https://github.com/sharkdp/hyperfine",
+      "formula": "hyperfine"
+    },
+    {
+      "id": "playwright-cli",
+      "purpose": "Explore browser pages with saved snapshots",
+      "profiles": [
+        "browser"
+      ],
+      "executables": [
+        "playwright-cli"
+      ],
+      "requires": [
+        "playwright-cli"
+      ],
+      "aliases": [
+        "browser"
+      ],
+      "recipe": "browser.md",
+      "source": "https://github.com/microsoft/playwright-cli",
+      "node_profile": "browser"
+    },
+    {
+      "id": "agent-browser",
+      "purpose": "Compact accessibility snapshots and browser exploration",
+      "profiles": [
+        "browser"
+      ],
+      "executables": [
+        "agent-browser"
+      ],
+      "requires": [
+        "agent-browser"
+      ],
+      "aliases": [
+        "browser",
+        "snapshot",
+        "web UI"
+      ],
+      "recipe": "browser.md",
+      "source": "https://github.com/vercel-labs/agent-browser",
+      "node_profile": "browser"
+    },
+    {
+      "id": "playwright-test",
+      "purpose": "Reuse project UI assertions and reviewed baselines",
+      "profiles": [
+        "browser"
+      ],
+      "executables": [
+        "playwright"
+      ],
+      "requires": [
+        "playwright"
+      ],
+      "aliases": [
+        "browser"
+      ],
+      "recipe": "browser.md",
+      "source": "https://playwright.dev/docs/intro"
+    },
+    {
+      "id": "playwright-mcp",
+      "purpose": "Optional stateful browser tools for MCP-only agents",
+      "profiles": [
+        "mcp"
+      ],
+      "executables": [
+        "playwright-mcp"
+      ],
+      "requires": [
+        "playwright-mcp"
+      ],
+      "recipe": "mcp.md",
+      "source": "https://github.com/microsoft/playwright-mcp",
+      "node_profile": "mcp"
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "purpose": "Optional browser performance and network debugging",
+      "profiles": [
+        "mcp"
+      ],
+      "executables": [
+        "chrome-devtools-mcp"
+      ],
+      "requires": [
+        "chrome-devtools-mcp"
+      ],
+      "recipe": "mcp.md",
+      "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+      "node_profile": "mcp"
+    },
+    {
+      "id": "agentic-media",
+      "purpose": "Cached PDF/image OCR; skills pdf-efficient and image-efficient",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "agentic-media"
+      ],
+      "requires": [
+        "agentic-media"
+      ],
+      "aliases": [
+        "pdf",
+        "ocr",
+        "image",
+        "pdf-efficient",
+        "image-efficient",
+        "timeline"
+      ],
+      "recipe": "media.md",
+      "source": "https://developer.apple.com/documentation/vision"
+    },
+    {
+      "id": "mutool",
+      "purpose": "Inspect render or extract selected PDF pages",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "mutool"
+      ],
+      "requires": [
+        "mutool"
+      ],
+      "aliases": [
+        "pdf"
+      ],
+      "recipe": "media.md",
+      "source": "https://mupdf.readthedocs.io/en/latest/tools/"
+    },
+    {
+      "id": "pdftotext",
+      "purpose": "Extract text from selected PDF pages",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "pdftotext"
+      ],
+      "requires": [
+        "pdftotext"
+      ],
+      "aliases": [
+        "pdf"
+      ],
+      "recipe": "media.md",
+      "source": "https://poppler.freedesktop.org/"
+    },
+    {
+      "id": "qpdf",
+      "purpose": "Inspect PDF structure and page counts",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "qpdf"
+      ],
+      "requires": [
+        "qpdf"
+      ],
+      "aliases": [
+        "pdf"
+      ],
+      "recipe": "media.md",
+      "source": "https://qpdf.readthedocs.io/"
+    },
+    {
+      "id": "ocrmypdf",
+      "purpose": "Create a separate searchable scanned PDF",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "ocrmypdf"
+      ],
+      "requires": [
+        "ocrmypdf",
+        "tesseract"
+      ],
+      "aliases": [
+        "pdf",
+        "ocr"
+      ],
+      "recipe": "media.md",
+      "source": "https://ocrmypdf.readthedocs.io/"
+    },
+    {
+      "id": "tesseract",
+      "purpose": "OCR fallback with explicit language and evidence review",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "tesseract"
+      ],
+      "requires": [
+        "tesseract"
+      ],
+      "aliases": [
+        "ocr"
+      ],
+      "recipe": "media.md",
+      "source": "https://tesseract-ocr.github.io/"
+    },
+    {
+      "id": "imagemagick",
+      "purpose": "Inspect crop or transform image derivatives",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "magick"
+      ],
+      "requires": [
+        "magick"
+      ],
+      "aliases": [
+        "image"
+      ],
+      "recipe": "media.md",
+      "source": "https://imagemagick.org/script/command-line-processing.php"
+    },
+    {
+      "id": "ffmpeg",
+      "purpose": "Inspect or sample local audio and video",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "ffmpeg"
+      ],
+      "requires": [
+        "ffmpeg"
+      ],
+      "aliases": [
+        "video",
+        "audio",
+        "transcode"
+      ],
+      "recipe": "media.md",
+      "source": "https://ffmpeg.org/documentation.html"
+    },
+    {
+      "id": "ffprobe",
+      "purpose": "Project selected audio and video metadata",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "ffprobe"
+      ],
+      "requires": [
+        "ffprobe"
+      ],
+      "aliases": [
+        "video",
+        "audio"
+      ],
+      "recipe": "media.md",
+      "source": "https://ffmpeg.org/ffprobe.html"
+    },
+    {
+      "id": "sips",
+      "purpose": "Built-in macOS image metadata and conversion",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "sips"
+      ],
+      "requires": [
+        "sips"
+      ],
+      "aliases": [
+        "image"
+      ],
+      "recipe": "media.md",
+      "source": "https://support.apple.com/guide/terminal/welcome/mac"
+    },
+    {
+      "id": "xcodebuild",
+      "purpose": "Reuse native XCTest and XCUITest targets",
+      "profiles": [
+        "browser"
+      ],
+      "executables": [
+        "xcodebuild"
+      ],
+      "requires": [
+        "xcodebuild"
+      ],
+      "recipe": "browser.md",
+      "source": "https://developer.apple.com/documentation/xcode/testing"
+    },
+    {
+      "id": "fm",
+      "purpose": "Explicit on-device Apple semantic inference readiness",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "fm"
+      ],
+      "requires": [
+        "fm"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://developer.apple.com/foundation-models-framework/"
+    },
+    {
+      "id": "lms",
+      "purpose": "Existing loopback LM Studio worker lifecycle",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "lms"
+      ],
+      "requires": [
+        "lms"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://lmstudio.ai/docs/cli"
+    },
+    {
+      "id": "apfel",
+      "purpose": "Evaluated optional Foundation Models API and tool-calling adapter",
+      "profiles": [
+        "alternatives"
+      ],
+      "executables": [
+        "apfel"
+      ],
+      "requires": [
+        "apfel"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://github.com/Arthur-Ficial/apfel"
+    },
+    {
+      "id": "macvis",
+      "purpose": "Evaluated optional native OCR and UI targeting adapter",
+      "profiles": [
+        "alternatives"
+      ],
+      "executables": [
+        "macvis"
+      ],
+      "requires": [
+        "macvis"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://github.com/junmo-kim/mac-local-vision"
+    },
+    {
+      "id": "pandoc",
+      "purpose": "Convert local documents between markup formats",
+      "profiles": [
+        "alternatives"
+      ],
+      "executables": [
+        "pandoc"
+      ],
+      "requires": [
+        "pandoc"
+      ],
+      "aliases": [
+        "docx",
+        "markdown",
+        "document"
+      ],
+      "recipe": "media.md",
+      "source": "https://pandoc.org/"
+    },
+    {
+      "id": "7z",
+      "purpose": "Inspect or extract local archives without replacing sources",
+      "profiles": [
+        "alternatives"
+      ],
+      "executables": [
+        "7z",
+        "7zz"
+      ],
+      "requires": [
+        "7z"
+      ],
+      "aliases": [
+        "archive",
+        "zip"
+      ],
+      "recipe": "media.md",
+      "source": "https://www.7-zip.org/"
+    },
+    {
+      "id": "agentic-llm",
+      "purpose": "Optional local mlx-lm text transforms and compact artifacts",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "agentic-llm"
+      ],
+      "requires": [
+        "agentic-llm"
+      ],
+      "aliases": [
+        "mlx",
+        "compact",
+        "local llm"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://github.com/ml-explore/mlx-lm"
+    },
+    {
+      "id": "mlx-lm",
+      "purpose": "Apple MLX text model engine; PATH presence is not readiness",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "mlx_lm"
+      ],
+      "requires": [
+        "mlx_lm"
+      ],
+      "aliases": [
+        "mlx",
+        "local inference"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://github.com/ml-explore/mlx-lm"
+    },
+    {
+      "id": "cua-driver",
+      "purpose": "Background native GUI computer-use via accessibility snapshots and element clicks",
+      "profiles": [
+        "desktop"
+      ],
+      "executables": [
+        "cua-driver"
+      ],
+      "requires": [
+        "cua-driver"
+      ],
+      "aliases": [
+        "computer use",
+        "computer-use",
+        "desktop",
+        "native UI",
+        "codex computer use"
+      ],
+      "recipe": "computer-use.md",
+      "source": "https://cua.ai/docs/cua-driver"
+    }
+  ]
+}
