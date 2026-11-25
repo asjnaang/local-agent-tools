@@ -134,8 +134,11 @@ def read_pages(filename, pages, chars=12000, offset=0):
     return {'pages': out, 'unreturned_pages': pages[len(out):], 'character_budget': chars}
 
 
-def render_page(filename, page, output, dpi=144):
+def render_page(filename, page, output, dpi=144, preview_width=0):
+    """preview_width > 0 scales the page down to that many pixels wide: a whole-page look that stays under the image guard."""
     bounded(dpi, minimum=36, maximum=300)
+    if preview_width:
+        bounded(preview_width, minimum=200, maximum=2000)
     p = source(filename)
     target = output_path(output, [p])
     doc = open_pdf(p)
@@ -149,12 +152,16 @@ def render_page(filename, page, output, dpi=144):
         image = doc[page - 1].render(scale=dpi / 72, may_draw_forms=True).to_pil().convert('RGB')
         if image.width * image.height > 40000000:
             raise ValueError('Page render exceeds 40 megapixels; reduce DPI')
+        if preview_width and image.width > preview_width:
+            image = image.resize((preview_width, max(1, round(image.height * preview_width / image.width))))
+        if preview_width:
+            image = image.quantize(256)  # a 256-colour preview keeps text legible at a fraction of the bytes
         buffer = io.BytesIO()
-        image.save(buffer, 'PNG')
+        image.save(buffer, 'PNG', optimize=True)
         write_new(target, buffer.getvalue())
     finally:
         doc.close()
-    return {'path': str(target), 'source': str(p), 'page': page, 'dpi': dpi}
+    return {'path': str(target), 'source': str(p), 'page': page, 'dpi': dpi, 'width': image.width, 'bytes': target.stat().st_size}
 
 
 def ocr_pdf(filename, output=None):

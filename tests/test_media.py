@@ -73,6 +73,9 @@ class MediaCLI(unittest.TestCase):
         self.cli('render', p, '1', image)
         self.assertTrue(image.exists())
         self.cli('render', p, '1', p, ok=False)
+        small = self.cli('render', p, '1', self.folder / 'small.png', '--width', '200')
+        self.assertEqual(small['width'], 200)
+        self.cli('render', p, '1', self.folder / 'tiny.png', '--width', '20', ok=False)
 
     def test_crop_preserves_source_and_aliases(self):
         p = self.folder / 'source.png'
