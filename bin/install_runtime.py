@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install Local Agentic Tools without overwriting unrelated local files."""
+"""Install local-agent-tools without overwriting unrelated local files."""
 import argparse
 import hashlib
 import json
@@ -192,6 +192,21 @@ def main():
                + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
                + repr(str(runtime / 'bin/computer_use.py')) + '] + sys.argv[1:])\n').encode()
     assets[cu_launcher] = cu_body
+    # UI agents and the option sweep: recipes call these by command name from any project. They run
+    # in the media Python with the loopback-only local-model client they import (bin/ next to scripts/).
+    for module in ('llm_client.py', 'llm_roster.py', 'llm_common.py', 'install_lock.py'):
+        assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
+    assets[runtime / 'bin/llm-roster.json'] = \
+        (ROOT / 'skills/local-agentic-tools/references/llm-roster.json').read_bytes()
+    assets[runtime / 'scripts/ask-local.sh'] = (ROOT / 'scripts/ask-local.sh').read_bytes()  # web-sweep --triage
+    executables = [runtime / 'scripts/ask-local.sh']
+    for command, script in (('agentic-web-sweep', 'web-sweep.py'), ('agentic-web-agent', 'local-web-agent.py'),
+                            ('agentic-ui-agent', 'local-ui-agent.py')):
+        assets[runtime / 'scripts' / script] = (ROOT / 'scripts' / script).read_bytes()
+        assets[bindir / command] = ('#!/usr/bin/env python3\nimport os, sys\n'
+                                    + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
+                                    + repr(str(runtime / 'scripts' / script)) + '] + sys.argv[1:])\n').encode()
+        executables.append(bindir / command)
     for name in SKILLS:
         workflow = (ROOT / 'skills' / name / 'SKILL.md').read_text()
         if bindir != Path.home() / '.local/bin':
@@ -270,7 +285,7 @@ def main():
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(content)
             os.chmod(staged, 0o755 if target in (launcher, tools_launcher, changelog_launcher,
-                                                 cu_launcher, native, *context_launchers) else 0o644)
+                                                 cu_launcher, native, *context_launchers, *executables) else 0o644)
             os.replace(staged, target)
         finally:
             if os.path.exists(staged):
@@ -284,4 +299,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import install_lock  # one install, repair or uninstall at a time
+    install_lock.run_locked(main, sys.argv[1:])

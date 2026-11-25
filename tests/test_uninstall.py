@@ -49,5 +49,31 @@ class UninstallTests(unittest.TestCase):
             self.assertEqual((runtime / 'pages.sqlite3').read_bytes(), b'cache')
 
 
+    def test_file_edited_after_planning_is_kept(self):
+        import importlib.util
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            runtime = home / '.local/share/agentic-media'
+            runtime.mkdir(parents=True)
+            tool = home / '.local/bin/agentic-run'
+            tool.parent.mkdir(parents=True)
+            tool.write_bytes(b'installed bytes')
+            (runtime / 'installed-files.json').write_text(json.dumps({str(tool): digest(b'installed bytes')}))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('AGENTIC_', 'CODEX_HOME', 'GROK_HOME'))}
+            env['HOME'] = str(home)
+            with patch.dict(os.environ, env, clear=True):
+                spec = importlib.util.spec_from_file_location('uninstall_race', ROOT / 'bin/uninstall.py')
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                steps = module.plan()
+                self.assertIn(str(tool), steps['delete'])
+                tool.write_bytes(b'saved by an editor after the plan')
+                module.apply(steps)
+            self.assertEqual(tool.read_bytes(), b'saved by an editor after the plan')
+            self.assertIn(str(tool), steps['keep_edited'])
+            self.assertNotIn(str(tool), steps['delete'])
+
+
 if __name__ == '__main__':
     unittest.main()

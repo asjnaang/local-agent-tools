@@ -29,7 +29,8 @@ HOME = Path.home()
 STATE = HOME / '.local/state/agentic-tools/ready.json'
 BIN = HOME / '.local/bin'
 COMMANDS = ('agentic-media', 'agentic-tools', 'agentic-run', 'agentic-code', 'agentic-usage',
-            'agent-setup', 'agentic-guard', 'agentic-changelog', 'agentic-ready')
+            'agent-setup', 'agentic-guard', 'agentic-changelog', 'agentic-ready',
+            'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent')
 SIDEKICK = 'com.local.sidekick'
 AGENT = 'com.local.agentic-ready'
 UID = os.getuid()
@@ -73,7 +74,7 @@ def check():
         add('media runtime', code == 0, '' if code == 0 else out[-200:], 'install')
         add('native vision', os.access(rt / 'bin/native-vision', os.X_OK), '', 'install')
     else:
-        add('media runtime', False, 'not installed; run install.sh in local-agentic-tools', None)
+        add('media runtime', False, 'not installed; run install.sh in local-agent-tools', None)
     stale = []
     if src:
         canonical = HOME / '.agents/skills'
@@ -194,7 +195,7 @@ def main():
         print('repair: ' + action)
     if bad and args.notify:
         sh(['osascript', '-e', f'display notification "{len(bad)} problem(s); run agentic-ready" '
-            'with title "Local agentic tools"'])
+            'with title "local-agent-tools"'])
     return 1 if bad else 0
 
 

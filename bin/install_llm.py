@@ -167,4 +167,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import install_lock  # one install, repair or uninstall at a time
+    install_lock.run_locked(main, sys.argv[1:])

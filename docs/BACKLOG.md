@@ -25,6 +25,14 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   report "already routes to these tools" and skip unless forced. Check: unit test in
   `tests/test_agent_setup.py`.
 
+## From the 2026-11-25 Codex review (medium)
+
+- `--plan` always shows `~/.local/bin`, even with `--bin-dir`; render the effective command and
+  runtime folders from the preflight JSON. Check: plan output with custom destinations.
+- The efficiency benchmark measures fixture output size, not whether agents pick the local tools.
+  Add a routing check: the same text and UI tasks in fresh Claude, Codex and Grok sessions,
+  recording verified completion, fallback rate and cloud input tokens (paid runs: ask first).
+
 ## Setup experience
 
 - Name the RAM choice in plain words: "64 GB: text tasks use Qwen3-14B, the UI agents
@@ -36,6 +44,23 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 - One line saying which agents can see the skills ("Skills visible to: Codex, Claude, ...").
 - After an upgrade that changes the PDF engine, old `extracted/` caches stay on disk unused;
   offer to remove regenerable caches (`agentic-media doctor --clean`), never silently.
+
+## Local UI agents (carried over from the archived private repo)
+
+- Reliability before any trust claim: `scripts/local-ui-agent.py` on macOS Calculator failed
+  some runs (suspects, unverified: button labels changing All Clear/Clear, display not echoing
+  input). Target 5 varied tasks x 3 runs at >= 80% pass, with full step output, before
+  browser tasks.
+- `scripts/local-web-agent.py --cdp`: fix the stale CDP session in `open_page`, then rerun a
+  VS Code suite (new file, edit, setting, terminal, go to line, source control) on an
+  isolated profile. Likely fixes: Explorer "New File" needs `keys` + `press Enter`; appending
+  needs `press Meta+ArrowDown`, `keys`, `press Meta+s`.
+- Extend `tests/test_web_ui_tools.py` for press/keys refusals, the repeat guard, `expect_cmd`
+  and NEW-first ordering; then port those three to `scripts/local-ui-agent.py`.
+- Android Studio deep test on an isolated instance only (`STUDIO_PROPERTIES` pointing at
+  throwaway `idea.config.path` / `idea.system.path`), checks by `expect_cmd` on files.
+- Grow the local-model trust eval toward the real offload mix (`agentic-usage tools` shows
+  Read, sed and cat dominate) and report a pass rate per category.
 
 ## Reach
 

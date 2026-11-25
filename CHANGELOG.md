@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Safer setup and removal:
+  - `--interactive` stops when no answer is typed (no terminal, or Ctrl-D) instead of
+    treating silence as yes.
+  - It writes rules only to the files you reviewed: `agent-setup rules --expect-plan ID`
+    refuses if anything changed in the meantime.
+  - Rules-file backups are created readable by you only (0600).
+  - Uninstall rechecks each file just before deleting it and keeps anything edited since.
+  - Shared rules files show where they link.
+  - `--interactive --no-rules` now skips the rules step instead of asking it anyway.
+  - The reviewed plan also covers whether each file is shared, so a file that stops looking
+    shared (or a git check that fails or times out) needs a fresh review before it is written.
+  - Rules files are rewritten through a private (0600) temporary file.
+  - A failed on-device model runtime or health check is reported by name and setup exits 1
+    instead of printing "All set".
+  - Install, repair and uninstall take turns: uninstall stops the health check first, then
+    waits for any running install before it removes anything.
+
+- The UI agents install as commands that work from any project: `agentic-web-sweep`,
+  `agentic-web-agent` and `agentic-ui-agent` (previously `scripts/*.py`, which only worked
+  inside this checkout). `agentic-ready` checks them; uninstall removes them.
+
 - Session notes (field reports, instincts, improvements log, retros) now default to the visible
   folder `~/local-agent-tools-notes`, with a README and an `instincts.md` for habits agents learn.
 

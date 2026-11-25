@@ -62,18 +62,18 @@ only short results. Point them at a sandboxed server (copied data, stub device t
 start real work.
 
 ```sh
-scripts/web-sweep.py URL [--tabs 'nav button'] [--watch '#preview'] \
+agentic-web-sweep URL [--tabs 'nav button'] [--watch '#preview'] \
   [--fake '**/api/list={"items":[]}'] [--block '**/api/start*'] --out sweep.json [--triage]
-scripts/local-web-agent.py --url URL --scenarios scenarios.json --json results.json [--hint 'app notes']
-scripts/local-web-agent.py --cdp 9333 --scenarios s.json   # attach to Chrome/Electron (VS Code) started with --remote-debugging-port=9333
+agentic-web-agent --url URL --scenarios scenarios.json --json results.json [--hint 'app notes']
+agentic-web-agent --cdp 9333 --scenarios s.json   # attach to Chrome/Electron (VS Code) started with --remote-debugging-port=9333
 scripts/ui-web.sh SESSION open URL | snap [REGEX] | text [CSS] | status | wait REGEX | ask "question" | close
 ```
 
-- `web-sweep.py` (no model): every select option, checkbox, radio, empty/invalid text value and
+- `agentic-web-sweep` (no model): every select option, checkbox, radio, empty/invalid text value and
   non-destructive button on every tab. It reports JS errors, 5xx and network failures, 4xx rejections
   (and which ones showed the user nothing), blocked requests and unlabelled controls. `--deny` skips buttons
   by label. `--block`/`--fake` abort or answer requests inside the browser.
-- `local-web-agent.py` (local model on the sidekick, or any OpenAI-compatible URL via `LOCAL_LLM_URL` and
+- `agentic-web-agent` (local model on the sidekick, or any OpenAI-compatible URL via `LOCAL_LLM_URL` and
   `LOCAL_LLM_KEY`): one goal per scenario, one JSON action per step from a trimmed snapshot. The script, not
   the model, decides PASS from a regex over visible text, status messages and form values. Deny-listed
   clicks are refused before they happen.
@@ -84,7 +84,7 @@ Gotchas measured on agent-browser 0.43.0:
   stdout/stderr. A caller reading those pipes (`| grep`, Python `capture_output`) then never sees EOF and
   hangs. Run the first `open` with output to /dev/null, then use `get url`. All three scripts do this.
 - `select @ref` fires `change` but not `input`. A person's selection fires both (HTML spec), so forms that
-  update on `input` stay stale. `local-web-agent.py` fires the missing `input` event.
+  update on `input` stay stale. `agentic-web-agent` fires the missing `input` event.
 - `snapshot -i` omits `<summary>`, so closed `<details>` content is unreachable. The agent opens closed
   `<details>` before each snapshot (`LOCAL_WEB_OPEN_DETAILS=0` keeps them closed).
 - Network routing is `agent-browser network route GLOB --abort|--body JSON`, not `route`.

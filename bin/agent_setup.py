@@ -266,12 +266,18 @@ def find_block(text):
 
 
 def in_git_checkout(path):
+    # A .git folder above the file settles it without git; git covers worktrees and GIT_DIR setups.
+    # Checking the folders first means a git error or timeout cannot quietly unprotect a file.
+    if any((parent / ".git").exists() for parent in path.parents):
+        return True
     try:
         out = subprocess.run(["git", "-C", str(path.parent), "rev-parse", "--is-inside-work-tree"],
                              capture_output=True, text=True, timeout=10)
         return out.returncode == 0 and out.stdout.strip() == "true"
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    except subprocess.TimeoutExpired:
+        return True  # cannot tell: treat it as shared, which only means preview-only
+    except OSError:
+        return False  # no git at all, and no .git folder above it
 
 
 def rules_targets(home, names=None):
@@ -307,6 +313,7 @@ def plan_rules(home, names=None, include_linked=False, remove=False, root=ROOT):
         newline = "\r\n" if "\r\n" in text else "\n"
         found = find_block(text) if exists else None
         guarded = path.is_symlink() or (exists and in_git_checkout(real))
+        item["guarded"] = guarded
         if remove:
             if not found:
                 item["action"] = "none"
@@ -365,15 +372,22 @@ def apply_rules(plans, stamp=None):
             while backup.exists():
                 n += 1
                 backup = real.with_name(f"{real.name}.bak-{stamp}-{n}")
-            with backup.open("xb") as stream:
+            # Private from the first byte: the umask can only narrow 0o600, never widen it.
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
                 stream.write(original)
             item["backup"] = str(backup)
             if original.startswith(b"\xef\xbb\xbf"):
                 data = b"\xef\xbb\xbf" + data
             temporary = real.with_name(real.name + ".agent-setup-" + uuid.uuid4().hex)
             try:
-                with temporary.open("xb") as stream:
+                # Private while it is being written; it takes the original's mode only when complete.
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as stream:
+                    os.fchmod(stream.fileno(), 0o600)
                     stream.write(data)
+                    stream.flush()
                     os.fchmod(stream.fileno(), real.stat().st_mode & 0o777)
                 if real.read_bytes() != original:
                     raise ValueError(f"conflict: {real} changed while updating; retry")
@@ -388,15 +402,30 @@ def apply_rules(plans, stamp=None):
     return done
 
 
+def plan_id(plans):
+    """Fingerprint of what a preview showed: every file, its target, the agents using it, whether it
+    is shared (symlink or git checkout), its bytes and the proposed text. A shared file the user then
+    opts into (preview-append -> append) keeps the same id; a file that stops being shared does not."""
+    rows = sorted((i["file"], i.get("resolves_to"), sorted(i.get("harnesses", [])), bool(i.get("guarded")),
+                   i["action"][len("preview-"):] if i["action"].startswith("preview-") else i["action"],
+                   i.get("digest"), hashlib.sha256(i["new"].encode()).hexdigest() if "new" in i else None)
+                  for i in plans)
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
+
+
 def rules_command(args, home):
     plans = plan_rules(home, args.harness, args.include_linked, args.remove)
+    current = plan_id(plans)
+    if args.apply and args.expect_plan and args.expect_plan != current:
+        raise ValueError("the agent instructions files changed after you reviewed them (a file was edited, "
+                         "added or now points elsewhere); nothing was written. Run setup again to see the new list.")
     if args.apply:
         apply_rules(plans)
     for item in plans:
         item.pop("new", None)
         item.pop("digest", None)
     if args.json:
-        print(json.dumps({"applied": bool(args.apply), "files": plans}, indent=2))
+        print(json.dumps({"applied": bool(args.apply), "plan_id": current, "files": plans}, indent=2))
     else:
         if not plans:
             print("No agent rules files found (no supported agent folder in your home).")
@@ -485,6 +514,8 @@ def main():
     rules.add_argument("--include-linked", action="store_true",
                        help="also change symlinked rules files and files inside git checkouts")
     rules.add_argument("--json", action="store_true")
+    rules.add_argument("--expect-plan", metavar="ID",
+                       help="with --apply: write only if the plan still matches this plan_id from a preview")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
     init.add_argument("project", type=Path, nargs="?", default=Path("."))
     args = parser.parse_args()

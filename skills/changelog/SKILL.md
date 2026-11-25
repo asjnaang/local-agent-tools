@@ -7,7 +7,7 @@ description: Use when a repository needs changelog.json, CHANGELOG.md, the recor
 
 Edit `changelog.json`. Run the program from the project root. It uses the standard library. A shell alias named `changelog` is a different program. Do not copy these modules into the project. `changelog-goal.md` is the requirements record, not the operating instructions.
 
-Use the first program that exists: `agentic-changelog`, then `python3 ~/.agents/skills/changelog/changelog.py`, then `python3 skills/changelog/changelog.py` in a local-agentic-tools checkout. Pass `--root PATH` from another directory. `--help` lists every flag.
+Use the first program that exists: `agentic-changelog`, then `python3 ~/.agents/skills/changelog/changelog.py`, then `python3 skills/changelog/changelog.py` in a local-agent-tools checkout. Pass `--root PATH` from another directory. `--help` lists every flag.
 
 ## Daily use
 

@@ -65,7 +65,7 @@ It never brew-installs it and never registers MCP.
 - Snapshots and screenshot context belong to a session. Separate `cua-driver call` processes are separate
   sessions unless every call passes the same `session` label, so a click after a read is refused as
   `stale_element_token` or `screenshot_context_missing`. Use one label per job
-  (`scripts/local-ui-agent.py mac` does), or one `run_steps` call that reads, acts and observes.
+  (`agentic-ui-agent mac` does), or one `run_steps` call that reads, acts and observes.
 - `run_steps` step syntax is `{"tool":"click","args":{...}}` or `{"click":{...}}`. `arguments` is
   rejected.
 - The macOS open panel from `osascript choose folder` (and any NSOpenPanel run out of process by
@@ -82,11 +82,11 @@ token, card or PIN fields is always refused. A model "done" never passes a run.
 
 | Surface | Command | Reads | Acts |
 | --- | --- | --- | --- |
-| Android app (device or emulator) | `scripts/local-ui-agent.py android --serial S --package P` | `uiautomator dump` | `adb input` tap/text/swipe/back |
-| Native macOS app | `scripts/local-ui-agent.py mac --bundle-id B` (or `--pid N --window W` to attach) | Cua AX tree, plus popup windows | Cua background AX press / type |
+| Android app (device or emulator) | `agentic-ui-agent android --serial S --package P` | `uiautomator dump` | `adb input` tap/text/swipe/back |
+| Native macOS app | `agentic-ui-agent mac --bundle-id B` (or `--pid N --window W` to attach) | Cua AX tree, plus popup windows | Cua background AX press / type |
 | Java/Swing (Android Studio, IntelliJ) | `mac --pid N --window W` | AX tree after a warm-up read | AX press; IDE actions via Search Everywhere |
 | Canvas, games, near-empty AX trees | `mac ... --ocr on` (auto below 6 elements) | window PNG + on-device Vision OCR boxes | Cua pixel click (window must be visible) |
-| Electron (VS Code, Slack) and Chrome | start with `--remote-debugging-port=9333`, then `scripts/local-web-agent.py --cdp 9333` | full DOM accessibility snapshot | agent-browser |
+| Electron (VS Code, Slack) and Chrome | start with `--remote-debugging-port=9333`, then `agentic-web-agent --cdp 9333` | full DOM accessibility snapshot | agent-browser |
 
 Measured 2026-11-23 (Qwen3.6-35B-A3B 4-bit, no-think, :8080): Android Settings 4 goals 8/8 over two runs,
 1-3 steps, 14-34 s each; VS Code 4/4 goals in 1-2 steps, 4-8 s each; Calculator 12 x 7 PASS in 5 taps;

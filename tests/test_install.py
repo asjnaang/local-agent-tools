@@ -191,6 +191,23 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((project / 'AGENTS.md').read_bytes(),
                          (ROOT / 'templates/project/AGENTS.md').read_bytes())
 
+    def test_ui_commands_run_from_an_unrelated_folder(self):
+        self.run_install()
+        elsewhere = self.home / 'some other project'
+        elsewhere.mkdir()
+        (elsewhere / 'scripts').mkdir()  # a same-named script here must not be the one that runs
+        (elsewhere / 'scripts/local-web-agent.py').write_text('raise SystemExit("wrong script")\n')
+        for command in ('agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent'):
+            self.assertTrue(os.access(self.bin / command, os.X_OK), command)
+            usage = subprocess.run([str(self.bin / command), '--help'], cwd=elsewhere,
+                                   capture_output=True, text=True, timeout=30)
+            self.assertEqual(usage.returncode, 0, command + ': ' + usage.stderr)
+            self.assertIn('usage', usage.stdout.lower(), command)
+        self.assertTrue(os.access(self.runtime / 'scripts/ask-local.sh', os.X_OK))
+        router = (self.skills / 'local-agentic-tools/references/browser.md').read_text()
+        self.assertIn('agentic-web-agent --url', router)
+        self.assertNotIn('scripts/local-web-agent.py', router)
+
     def test_symlinked_launcher_is_refused(self):
         self.bin.mkdir(parents=True)
         (self.bin / 'agent-setup').symlink_to(self.home / 'elsewhere/agent-setup.py')

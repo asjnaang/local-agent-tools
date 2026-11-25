@@ -138,8 +138,8 @@ or redirects; a remote URL is refused unless you set `LOCAL_LLM_ALLOW_REMOTE=1`.
   `scripts/ask-local.sh "question" FILE...` answers from files with `file:line` citations.
 - **Vision**: `agentic-media vision crop.png 'question' --backend apple` (on-device system
   model) or `--backend lmstudio` (a vision model you have loaded in LM Studio).
-- **UI agents**: `scripts/local-web-agent.py` drives a web page or Electron app;
-  `scripts/local-ui-agent.py android|mac` drives Android or macOS apps. The script, not the
+- **UI agents**: `agentic-web-agent` drives a web page or Electron app;
+  `agentic-ui-agent android|mac` drives Android or macOS apps. The script, not the
   model, decides pass or fail. Key presses obey the same deny and credential rules as clicks.
   Scenario checks that only read (`expect`, `expect_file`) always run; JavaScript checks need
   `--trust-js` and shell checks need `--trust-cmd`, so a shared scenario file can't change your

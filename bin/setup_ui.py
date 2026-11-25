@@ -95,6 +95,8 @@ def rules():
             text, kind = 'note added' + (' (backup: %s)' % tilde(item['backup']) if item.get('backup') else ''), 'ok'
         line = '%s  (%s)' % (tilde(item['file']), agents) if agents else tilde(item['file'])
         print('   • ' + line)
+        if item.get('resolves_to'):
+            print('     ' + paint('dim', 'links to ' + tilde(item['resolves_to'])))
         print('     ' + paint(kind, text) if kind else '     ' + text)
 
 

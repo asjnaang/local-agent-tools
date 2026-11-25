@@ -33,7 +33,8 @@ def runtimes():
 
 
 def plan(include_linked=False):
-    steps = {'delete': [], 'keep_edited': [], 'remove_dirs': [], 'keep_data': [], 'rules': [], 'journals': []}
+    steps = {'delete': [], 'keep_edited': [], 'remove_dirs': [], 'keep_data': [], 'rules': [], 'journals': [],
+             'owned': {}}
     owned = {}  # path -> hashes any installer recorded (a skill can be owned by two installers)
     for runtime in runtimes():
         # An interrupted install leaves its intended hashes in pending-files.json: honour both.
@@ -49,7 +50,11 @@ def plan(include_linked=False):
         path = Path(name)
         if path.name == '.venv' or not path.is_file() or path.is_symlink():
             continue
-        (steps['delete'] if sha(path) in digests else steps['keep_edited']).append(str(path))
+        if sha(path) in digests:
+            steps['delete'].append(str(path))
+            steps['owned'][str(path)] = sorted(digests)  # rechecked right before removal
+        else:
+            steps['keep_edited'].append(str(path))
     sys.path.insert(0, str(ROOT / 'bin'))
     import agent_setup
     steps['rules'] = [i for i in agent_setup.plan_rules(HOME, remove=True, include_linked=include_linked)
@@ -65,11 +70,27 @@ def plan(include_linked=False):
     return steps
 
 
+def stop_login_agent():
+    """Stop the health check before anything is removed, so a repair cannot reinstall files or
+    rewrite the journals while uninstall runs. Only our own login agent is touched."""
+    plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
+    sys.path.insert(0, str(ROOT / 'bin'))
+    import agentic_ready
+    if plist.exists() and agentic_ready.owns_agent_plist(plist):
+        subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{AGENT}'], capture_output=True)
+
+
 def apply(steps):
     import agent_setup
     agent_setup.apply_rules(steps['rules'])
-    for name in steps['delete']:
-        Path(name).unlink(missing_ok=True)
+    for name in list(steps['delete']):
+        path = Path(name)
+        # An editor or sync client may have saved over the file since plan(): keep it then.
+        if path.is_symlink() or (path.is_file() and sha(path) not in steps['owned'].get(name, ())):
+            steps['delete'].remove(name)
+            steps['keep_edited'].append(name)
+            continue
+        path.unlink(missing_ok=True)
         for parent in Path(name).parents:  # tidy now-empty skill/runtime folders, never home itself
             if parent in (HOME, HOME / '.local', HOME / '.local/bin', HOME / '.local/share') or \
                     not parent.is_dir() or any(parent.iterdir()):
@@ -78,8 +99,7 @@ def apply(steps):
     for name in steps['remove_dirs']:
         shutil.rmtree(name)
     if steps['login_agent']:
-        subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{AGENT}'], capture_output=True)
-        Path(steps['login_agent']).unlink(missing_ok=True)
+        Path(steps['login_agent']).unlink(missing_ok=True)  # already stopped by stop_login_agent()
     # Journals go last: if anything above failed, a rerun still knows what this tool owns.
     for name in steps['journals']:
         Path(name).unlink(missing_ok=True)
@@ -91,9 +111,17 @@ def main():
     parser.add_argument('--include-linked', action='store_true',
                         help='also remove the block from symlinked rules files or files in git checkouts')
     args = parser.parse_args()
-    steps = plan(args.include_linked)
-    if not args.dry_run:
-        apply(steps)
+    if args.dry_run:
+        steps = plan(args.include_linked)
+    else:
+        stop_login_agent()
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import install_lock
+        # A repair the agent had already started holds the lock; wait for it to be stopped, then
+        # plan and remove under the lock so no installer can change the manifests meanwhile.
+        with install_lock.held(wait=30):
+            steps = plan(args.include_linked)
+            apply(steps)
     summary = {'applied': not args.dry_run,
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],

@@ -390,6 +390,84 @@ class RulesTests(unittest.TestCase):
             self.module.apply_rules(plans)
         self.assertEqual(absent.read_text(), "created meanwhile\n")
 
+    def test_backup_of_private_rules_file_stays_private(self):
+        claude = self.home / ".claude/CLAUDE.md"
+        claude.write_text("# Private rules\n")
+        claude.chmod(0o600)
+        old = os.umask(0o022)
+        try:
+            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]))
+        finally:
+            os.umask(old)
+        backup, = claude.parent.glob("CLAUDE.md.bak-*")
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(backup.read_text(), "# Private rules\n")
+
+    def test_apply_refuses_a_plan_that_changed_after_review(self):
+        import json
+        claude = self.home / ".claude/CLAUDE.md"
+        claude.write_text("# Rules\n")
+        reviewed = json.loads(self.rules("--json"))["plan_id"]
+        (self.home / ".grok").mkdir()  # an agent installed while setup waited for an answer
+        result = subprocess.run([sys.executable, str(ROOT / "bin/agent_setup.py"), "rules", "--apply",
+                                 "--expect-plan", reviewed], env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed after you reviewed them", result.stderr)
+        self.assertEqual(claude.read_text(), "# Rules\n")
+        self.assertFalse((self.home / ".codex/AGENTS.md").exists())
+        current = json.loads(self.rules("--json"))["plan_id"]
+        self.rules("--apply", "--expect-plan", current)
+        self.assertIn("local-agent-tools:begin", claude.read_text())
+
+    def test_opting_into_a_shared_file_keeps_the_reviewed_plan(self):
+        import json
+        shared = self.home / "shared.md"
+        shared.write_text("# Shared\n")
+        (self.home / ".claude/CLAUDE.md").symlink_to(shared)
+        preview = json.loads(self.rules("--json"))
+        self.assertIn("preview-append", [i["action"] for i in preview["files"]])
+        self.rules("--apply", "--include-linked", "--expect-plan", preview["plan_id"])
+        self.assertIn("local-agent-tools:begin", shared.read_text())
+
+    def test_file_that_stops_being_shared_needs_a_new_review(self):
+        import json
+        claude = self.home / ".claude/CLAUDE.md"
+        claude.write_text("# Rules kept in git\n")
+        (self.home / ".claude/.git").mkdir()
+        preview = json.loads(self.rules("--json", "--harness", "claude"))
+        self.assertEqual(preview["files"][0]["action"], "preview-append")
+        (self.home / ".claude/.git").rmdir()  # git detection now says "not shared"
+        result = subprocess.run([sys.executable, str(ROOT / "bin/agent_setup.py"), "rules", "--apply", "--harness",
+                                 "claude", "--expect-plan", preview["plan_id"]], env=self.env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(claude.read_text(), "# Rules kept in git\n")
+
+    def test_git_error_or_timeout_cannot_unprotect_a_file(self):
+        repo = self.home / "repo"
+        (repo / ".git").mkdir(parents=True)
+        failing = subprocess.CompletedProcess([], 128, "", "error")
+        with patch.object(self.module.subprocess, "run", return_value=failing):
+            self.assertTrue(self.module.in_git_checkout(repo / "AGENTS.md"))
+        with patch.object(self.module.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 10)):
+            self.assertTrue(self.module.in_git_checkout(self.home / "elsewhere/AGENTS.md"))
+
+    def test_replacement_is_private_while_it_is_written(self):
+        claude = self.home / ".claude/CLAUDE.md"
+        claude.write_text("# Private rules\n")
+        claude.chmod(0o600)
+        real_open, modes = os.open, []
+
+        def recording_open(path, flags, mode=0o777, *rest):
+            if ".agent-setup-" in str(path):
+                modes.append(mode)
+            return real_open(path, flags, mode, *rest)
+
+        with patch.object(self.module.os, "open", side_effect=recording_open):
+            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]))
+        self.assertEqual(modes, [0o600])
+        self.assertEqual(claude.stat().st_mode & 0o777, 0o600)
+
     def test_edited_block_is_left_alone(self):
         self.rules("--apply")
         codex = self.home / ".codex/AGENTS.md"

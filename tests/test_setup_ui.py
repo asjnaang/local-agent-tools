@@ -59,6 +59,97 @@ class SetupUiTests(unittest.TestCase):
                                 capture_output=True, text=True, env=env, check=True)
         self.assertEqual(result.stdout, 'plain error text\n')
 
+    def test_shared_file_shows_where_it_links(self):
+        plan = self.rules_plan(False)
+        plan['files'][1]['resolves_to'] = str(self.home / 'repo/AGENTS.md')
+        self.assertIn('links to ~/repo/AGENTS.md', self.run_ui('rules', data=plan))
+
+
+class InteractiveInstallTests(unittest.TestCase):
+    def test_no_terminal_means_stop_not_yes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / '.claude').mkdir()
+            env = {**os.environ, 'HOME': str(home), 'NO_COLOR': '1'}
+            result = subprocess.run(['bash', str(ROOT / 'install.sh'), '--interactive'], env=env,
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                    start_new_session=True, timeout=60)  # new session: no controlling terminal
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('needs a Terminal window', result.stderr)
+            self.assertFalse((home / '.local').exists())
+            self.assertEqual(list((home / '.claude').iterdir()), [])
+
+
+STUBS = {
+    'install_runtime.py': "import json, os, sys\nif '--check' not in sys.argv:\n"
+                          "    print(json.dumps({'installed': os.environ['HOME'] + '/.local/bin/agentic-media',"
+                          " 'skills_dir': os.environ['HOME'] + '/.agents/skills', 'skills': [], 'ocr': False}))\n",
+    'install_llm.py': "import sys\nif '--check' not in sys.argv:\n    sys.exit('stub: dependency sync failed')\n",
+    'agent_setup.py': "import json, os, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                      "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
+                      "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
+    'agentic_usage.py': "import json, os\nh = os.environ['HOME']\n"
+                        "print(json.dumps({'state_dir': h + '/notes', 'retros': h + '/notes/retros/r.md'}))\n",
+}
+
+
+class InstallWrapperTests(unittest.TestCase):
+    """install.sh itself, with the installers replaced by stubs, so no real setup runs."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root, self.home = Path(temp.name) / 'repo', Path(temp.name) / 'home'
+        (self.root / 'bin').mkdir(parents=True)
+        self.home.mkdir()
+        (self.root / 'install.sh').write_bytes((ROOT / 'install.sh').read_bytes())
+        (self.root / 'bin/setup_ui.py').write_bytes(UI.read_bytes())
+        for name, body in STUBS.items():
+            (self.root / 'bin' / name).write_text(body)
+        # System python3 (3.9 on a new Mac), as install.sh uses; version-manager shims would
+        # stop on a trust prompt under this fake home.
+        self.env = {**os.environ, 'HOME': str(self.home), 'NO_COLOR': '1', 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
+
+    def calls(self):
+        log = self.home / 'calls.log'
+        return log.read_text() if log.exists() else ''
+
+    def run_interactive(self, *args, answers):
+        import pty
+        pid, fd = pty.fork()  # the child gets a real controlling terminal, so /dev/tty works
+        if pid == 0:
+            os.execve('/bin/bash', ['bash', str(self.root / 'install.sh'), '--interactive', *args], self.env)
+        os.write(fd, answers.encode())
+        out = b''
+        while True:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        _, status = os.waitpid(pid, 0)
+        return os.waitstatus_to_exitcode(status), out.decode(errors='replace')
+
+    def test_no_rules_is_honoured_when_every_default_is_accepted(self):
+        code, out = self.run_interactive('--no-rules', answers='\n' * 8)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Skipped: you chose --no-rules', out)
+        self.assertNotIn('rules', self.calls())  # agent_setup was never asked to plan or apply rules
+
+    def test_defaults_without_no_rules_apply_the_reviewed_plan(self):
+        code, out = self.run_interactive(answers='\n' * 8)
+        self.assertEqual(code, 0, out)
+        self.assertIn('rules --apply --json --expect-plan p', self.calls())
+
+    def test_failed_model_runtime_is_not_reported_as_all_set(self):
+        result = subprocess.run(['bash', str(self.root / 'install.sh'), '--llm', '--no-rules'], env=self.env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('except: on-device model runtime', result.stdout)
+        self.assertNotIn('All set', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
