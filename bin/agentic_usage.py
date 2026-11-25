@@ -464,6 +464,34 @@ Would have helped: <one line from the agent's perspective>.
 ```
 """
 IMPROVEMENTS_HEADER = "date\tcommit\tscore_tokens\tcorrect\tstatus\tdescription\n"
+INSTINCTS_TEMPLATE = """# Instincts
+
+Habits agents learned from real sessions on this machine: a trigger, what to do instead, and
+the evidence. Written by the token-retro skill (step 3) or by hand. A candidate becomes
+`accepted` only after it helped in two separate sessions; delete ones that stop helping.
+
+Template:
+
+```
+## <short name> (candidate | accepted, YYYY-MM-DD)
+Trigger: <the moment it applies>
+Action: <exact command or step>
+Evidence: <retro numbers or the case that taught it>
+```
+"""
+NOTES_README = """# local-agent-tools notes
+
+What your AI agents learned while using local-agent-tools on this machine. Private: nothing
+here is uploaded or committed by the tools. Any agent can read and append to these files.
+
+- `field-reports.md`: tools that failed, were missing or could be better (token-retro writes it).
+- `instincts.md`: habits worth keeping, with evidence.
+- `improvements.tsv`: what each improvement pass kept or discarded (`scripts/improve.sh`).
+- `retros.jsonl`: one line per session retro, for trends (`agentic-usage retro --save`).
+
+Move it anywhere by setting `AGENTIC_STATE_DIR` (or a line in `~/.config/local-agent-tools/env`).
+To help others, open an issue or PR with a reviewed, de-identified case from these notes.
+"""
 
 
 def user_setting(key):
@@ -480,25 +508,25 @@ def user_setting(key):
 
 
 def state_dir():
-    """One machine-local folder for everything these tools record about your sessions.
-    Never inside a Git checkout unless you point it there."""
+    """One visible, machine-local notes folder for everything agents record about using these
+    tools (default ~/local-agent-tools-notes). Outside any checkout, so re-cloning never loses it
+    and it can't slip into a commit."""
     base = os.environ.get("AGENTIC_STATE_DIR") or user_setting("AGENTIC_STATE_DIR")
-    if not base:
-        xdg = os.environ.get("XDG_STATE_HOME")
-        base = str(Path(xdg) / "local-agent-tools") if xdg else str(Path.home() / ".local/state/local-agent-tools")
-    return Path(base).expanduser()
+    return Path(base or Path.home() / "local-agent-tools-notes").expanduser()
 
 
 def state_paths(create=False):
     root = state_dir()
     paths = {"state_dir": root, "retros": retro_store(), "field_reports": root / "field-reports.md",
-             "improvements": root / "improvements.tsv"}
+             "instincts": root / "instincts.md", "improvements": root / "improvements.tsv"}
     if create:
         root.mkdir(parents=True, exist_ok=True)
-        if not paths["field_reports"].exists():
-            paths["field_reports"].write_text(FIELD_REPORT_TEMPLATE)
-        if not paths["improvements"].exists():
-            paths["improvements"].write_text(IMPROVEMENTS_HEADER)
+        for key, text in (("field_reports", FIELD_REPORT_TEMPLATE), ("instincts", INSTINCTS_TEMPLATE),
+                          ("improvements", IMPROVEMENTS_HEADER)):
+            if not paths[key].exists():
+                paths[key].write_text(text)
+        if not (root / "README.md").exists():
+            (root / "README.md").write_text(NOTES_README)
     return {k: str(v) for k, v in paths.items()}
 
 

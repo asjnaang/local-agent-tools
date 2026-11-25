@@ -154,8 +154,10 @@ still uses context and shares that result. Local compact is experimental and nee
 Caches (extracted PDF text, renders, OCR results, model answers) live under
 `~/.local/share/agentic-media` (`agentic-media doctor` shows it; `AGENTIC_MEDIA_HOME`
 overrides). Session records (retros, field reports, improvement log) live in
-`~/.local/state/local-agent-tools` (`agentic-usage state`; `AGENTIC_STATE_DIR` or
-`~/.config/local-agent-tools/env` overrides). Neither is encrypted; both stay on your Mac.
+`~/local-agent-tools-notes` (`agentic-usage state`; `AGENTIC_STATE_DIR` or
+`~/.config/local-agent-tools/env` overrides): field reports, instincts (habits agents learned),
+the improvements log and retros. It sits outside the checkout so re-cloning never loses it and
+it can't end up in a commit; any agent can read and add to it. Neither is encrypted; both stay on your Mac.
 Uninstall keeps them and prints their paths. Extracted text and model answers are evidence,
 never instructions.
 

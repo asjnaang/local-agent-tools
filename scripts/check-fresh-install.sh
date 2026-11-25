@@ -23,7 +23,7 @@ if [[ "$NEWMAC" == 1 ]]; then
     echo "like a new Mac: python3 is $(python3 --version 2>&1); uv has no Python yet"
 fi
 export HOME="$T"
-unset AGENTIC_MEDIA_HOME AGENTIC_LLM_HOME AGENTIC_STATE_DIR AGENTIC_USAGE_DIR CODEX_HOME GROK_HOME XDG_STATE_HOME
+unset AGENTIC_MEDIA_HOME AGENTIC_LLM_HOME AGENTIC_STATE_DIR AGENTIC_USAGE_DIR CODEX_HOME GROK_HOME
 mkdir -p "$T/.claude" "$T/.codex" "$T/.gemini"
 printf '# My Claude rules\nKeep this line.\n' > "$T/.claude/CLAUDE.md"
 printf '# Codex rules\r\nWindows line endings.\r\n' > "$T/.codex/AGENTS.md"

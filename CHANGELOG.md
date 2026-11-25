@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Session notes (field reports, instincts, improvements log, retros) now default to the visible
+  folder `~/local-agent-tools-notes`, with a README and an `instincts.md` for habits agents learn.
+
 - Setup speaks plainly: `./install.sh --interactive` is a numbered 4-step walkthrough that
   says what each step is for before asking, shows paths as `~/...`, and lists each agent
   instructions file with what will happen to it. Installer output no longer prints raw JSON

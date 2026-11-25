@@ -254,8 +254,10 @@ class StateTests(unittest.TestCase):
             result = self.run_state(HOME=temp, LOCAL_AGENT_TOOLS_ENV=str(Path(temp) / "none"))
             self.assertEqual(result.returncode, 0, result.stderr)
             paths = json.loads(result.stdout)
-            self.assertEqual(paths["state_dir"], str(Path(temp) / ".local/state/local-agent-tools"))
+            self.assertEqual(paths["state_dir"], str(Path(temp) / "local-agent-tools-notes"))
             self.assertIn("Template", Path(paths["field_reports"]).read_text())
+            self.assertIn("Trigger:", Path(paths["instincts"]).read_text())
+            self.assertTrue((Path(paths["state_dir"]) / "README.md").is_file())
             self.assertTrue(Path(paths["improvements"]).read_text().startswith("date\t"))
 
     def test_settings_file_and_env_override(self):

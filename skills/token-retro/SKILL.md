@@ -51,8 +51,9 @@ command names and file basenames reach your context.
      round trip): append an open item to that project's `docs/FIX-LOG.md`.
    - Repeated work: run `agentic-usage repeats --since <30 days ago>`. A job you or other
      sessions redid by hand in 3+ sessions goes in the field report as a script candidate.
-   - Habits: if the user's rules keep a habits or instincts file, add each as a
-     candidate with trigger, action, date, retro numbers and confidence.
+   - Habits: add each to the `instincts` file `agentic-usage state` prints, as a candidate
+     with trigger, action, date and the retro numbers as evidence. Mark one `accepted` only
+     after it helped in a second session.
    Do not edit instructions, skills or configs, or install anything, without approval.
 
 4. **Report in 15 lines or fewer:**

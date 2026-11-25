@@ -10,7 +10,7 @@
 #   AGENTIC_MEDIA_NATIVE  path to a reviewed native OCR binary
 #   AGENTIC_MEDIA_CHROME  Chrome for the UI fixture tests
 #   AGENTIC_LLM_HOME      local LLM runtime (default ~/.local/share/agentic-llm)
-#   AGENTIC_STATE_DIR     retros, field reports, improvements log (default ~/.local/state/local-agent-tools)
+#   AGENTIC_STATE_DIR     retros, field reports, improvements log (default ~/local-agent-tools-notes)
 #   LOCAL_LLM_URL         local model server (default http://127.0.0.1:8080/v1; loopback only)
 #   LOCAL_LLM_ALLOW_REMOTE=1  allow a non-loopback model server (prompts may hold private data)
 #   ASK_MODEL             model name to request (default: chosen by RAM from what the server serves)
