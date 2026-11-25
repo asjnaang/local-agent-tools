@@ -48,6 +48,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
 | Local mlx-lm compact, classify, extract, rewrite | Read [local-compact](../local-compact/SKILL.md) or [local-llm](../local-llm/SKILL.md). |
 | Compare compact quality across models or agents | Read [local-compact-test](../local-compact-test/SKILL.md); inspect saved fixture scores and source artifacts. |
+| Screen recording or other video, any length | Read [image workflow](../image-efficient/SKILL.md) step 4: `agentic-media frames` for an overview sheet, `index` + `search` to find moments by on-screen words, `--start/--end` to zoom. |
 | Audio/video metadata or other installed media utilities | Read [media tools](references/media.md); preserve originals and sample relevant intervals. |
 | Create/edit PDF, document, spreadsheet or slides | Discover the installed artifact skill for that format; it owns rendering/layout verification. This router does not replace it. |
 | `changelog.json`, `CHANGELOG.md`, version sync, or `history/*.gz` | Read [changelog](../changelog/SKILL.md) and run `agentic-changelog` from the project root. |

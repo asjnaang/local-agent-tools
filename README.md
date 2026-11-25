@@ -23,6 +23,8 @@ model-backed features depend on unified memory (RAM).
 | Browser UI checks (Playwright), computer-use CLI | Chrome / Cua Driver | ✅ | ✅ | ✅ | ✅ |
 | Local text model for summaries, extraction, compact (`agentic-llm`) | MLX model | Qwen3-4B | Qwen3-8B | Qwen3-8B | Qwen3-14B |
 | `ask-local`, local-model UI agents (web, Android, macOS apps) | local model server | ⚠️ | ⚠️ | ⚠️ | Qwen3.6-35B-A3B |
+| Eyes for UI tests: screenshot checks and click targets (`agentic-llm eyes`, `agentic-media look`, `agentic-web-agent --eyes`) | MLX vision model | ❌ | ❌ | Holo4-27B | Holo4-27B |
+| Watching video clips (`agentic-media watch`) | MLX video model | ❌ | ❌ | ❌ | Qwen3.6-35B-A3B |
 | Optional larger models (Qwen3-32B, Qwen3.6-27B) | MLX model | ❌ | ❌ | ❌ | 64 GB+ |
 
 ✅ fits. ⚠️ works with the smaller text model, but the UI agents were tuned on the 35B model

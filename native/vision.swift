@@ -1,4 +1,6 @@
+import AVFoundation
 import Foundation
+import Speech
 import Vision
 import ImageIO
 import Dispatch
@@ -94,13 +96,72 @@ func documentEvidence(_ url: URL, start: Date) async throws -> Evidence {
     return Evidence(engine: "apple-vision-document", text: observations.map { $0.document.text.transcript }.joined(separator: "\n"), coordinates: "normalized-bottom-left", blocks: blocks, tables: tables, lists: lists, elapsed_ms: Date().timeIntervalSince(start) * 1000)
 }
 
+struct Segment: Codable {
+    let start: Double
+    let end: Double
+    let text: String
+}
+struct Transcript: Codable {
+    let engine: String
+    let locale: String
+    let segments: [Segment]
+    let elapsed_ms: Double
+}
+
+// On-device speech to text with time ranges. Never downloads a speech model: if the locale's
+// model is not already installed, it fails and says so (installing is the user's choice).
+@available(macOS 26.0, *)
+func transcript(_ url: URL, start: Date) async throws -> Transcript {
+    let wanted = Locale(identifier: ProcessInfo.processInfo.environment["AGENTIC_SPEECH_LOCALE"] ?? Locale.current.identifier)
+    guard SpeechTranscriber.isAvailable,
+          let locale = await SpeechTranscriber.supportedLocale(equivalentTo: wanted) else {
+        throw AdapterError.invalid("On-device speech recognition is not available for \(wanted.identifier)")
+    }
+    let installed = await SpeechTranscriber.installedLocales
+    guard installed.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else {
+        throw AdapterError.invalid("The speech model for \(locale.identifier) is not installed on this Mac; set AGENTIC_SPEECH_LOCALE to an installed one: \(installed.map(\.identifier).sorted().joined(separator: ", "))")
+    }
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
+                                        attributeOptions: [.audioTimeRange])
+    let analyzer = SpeechAnalyzer(modules: [transcriber])
+    let file = try AVAudioFile(forReading: url)
+    let collector = Task { () throws -> [Segment] in
+        var segments: [Segment] = []
+        for try await result in transcriber.results {
+            let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                segments.append(Segment(start: result.range.start.seconds, end: result.range.end.seconds, text: text))
+            }
+        }
+        return segments
+    }
+    if let last = try await analyzer.analyzeSequence(from: file) {
+        try await analyzer.finalizeAndFinish(through: last)
+    } else {
+        await analyzer.cancelAndFinishNow()
+    }
+    let segments = try await collector.value
+    return Transcript(engine: "apple-speech-transcriber", locale: locale.identifier, segments: segments,
+                      elapsed_ms: Date().timeIntervalSince(start) * 1000)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 Task {
     do {
-        guard arguments.count == 3, arguments[1] == "--mode", ["text", "document"].contains(arguments[2]) else {
-            throw AdapterError.invalid("Usage: native-vision IMAGE --mode text|document")
+        guard arguments.count == 3, arguments[1] == "--mode", ["text", "document", "speech"].contains(arguments[2]) else {
+            throw AdapterError.invalid("Usage: native-vision IMAGE --mode text|document, or native-vision AUDIO --mode speech")
         }
         let url = URL(fileURLWithPath: arguments[0]).standardizedFileURL
+        if arguments[2] == "speech" {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw AdapterError.invalid("Audio does not exist: \(url.path)")
+            }
+            guard #available(macOS 26.0, *) else {
+                throw AdapterError.invalid("On-device speech recognition requires macOS 26 or newer")
+            }
+            try emit(try await transcript(url, start: Date()), to: .standardOutput)
+            exit(0)
+        }
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw AdapterError.invalid("Image does not exist: \(url.path)")
         }

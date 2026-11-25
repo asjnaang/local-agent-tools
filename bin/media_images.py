@@ -5,6 +5,8 @@ from io import BytesIO
 from PIL import Image, ImageChops, ImageDraw
 from media_common import bounded, output_path, source, write_new
 
+SHEET_BYTES = 280_000  # below agentic_guard's default 300 KB image limit
+
 
 def image_info(filename):
     p = source(filename)
@@ -78,6 +80,11 @@ def sheet_images(files, output, width=240, columns=0):
         y += heights[r]
     buffer = BytesIO()
     sheet.save(buffer, format='PNG', optimize=True)
+    if buffer.tell() > SHEET_BYTES:
+        # Busy screenshots compress poorly; a 256-colour palette keeps UI legible and the sheet
+        # under the Read guard's image limit, so the one image meant to be read is not blocked.
+        buffer = BytesIO()
+        sheet.quantize(256).save(buffer, format='PNG', optimize=True)
     write_new(target, buffer.getvalue())
     return {'output': str(target), 'size': list(sheet.size), 'columns': columns, 'tile_width': width,
             'tiles': {str(i + 1): str(p) for i, p in enumerate(sources)},

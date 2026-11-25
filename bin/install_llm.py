@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402
-MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py')
+MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py')
 SKILLS = ('local-llm', 'local-compact', 'local-compact-test')
 
 
@@ -67,8 +67,8 @@ def check_prerequisites():
 def build_llm_runtime(runtime):
     venv = runtime / '.venv'
     python = venv / 'bin/python'
-    subprocess.run(['uv', 'venv', '--allow-existing', '--python', '3.12', str(venv)], check=True)  # uv fetches 3.12 if needed
-    subprocess.run(['uv', 'pip', 'sync', '--require-hashes', '--python', str(python),
+    subprocess.run(['uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(venv)], check=True)  # uv fetches 3.12 if needed
+    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python),
                     str(ROOT / 'requirements-llm.lock')], check=True)
 
 

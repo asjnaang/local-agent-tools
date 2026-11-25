@@ -21,8 +21,9 @@ pandoc report.docx -t plain -o /tmp/unique-report.txt
 
 Check output paths are new before running utilities that overwrite by default.
 Preserve source bytes. OCRmyPDF needs tesseract; it writes a separate searchable
-derivative. Explicitly choose languages and verify critical pages. FFmpeg can sample selected frames or
-audio; inspect duration first and process the smallest relevant interval.
+derivative. Explicitly choose languages and verify critical pages. For screen recordings use
+`agentic-media frames VIDEO NEWDIR` (distinct screens plus one sheet) before raw FFmpeg. FFmpeg can sample
+selected frames or audio; inspect duration first and process the smallest relevant interval.
 CLI help and project checks own exact flags. These optional third-party tools
 are indexed, not all installed by the profile. Use existing equivalents before
 adding large dependency trees. Artifact creation follows the installed format

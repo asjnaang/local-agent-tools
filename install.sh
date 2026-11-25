@@ -9,7 +9,8 @@
 #   ./install.sh --check         read-only prerequisite and conflict check
 #
 # Optional, never on by default:
-#   --llm               local LLM text runtime (Python packages only; no model weights)
+#   --llm               on-device model runtime (Python packages only; no model weights)
+#   --models            with --llm: also download the models this Mac's memory suits (text, agent, eyes, video)
 #   --with-autorepair   login agent that checks and repairs the install every 4 hours
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
@@ -18,7 +19,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -28,6 +29,7 @@ for ARG in "$@"; do
         --uninstall) MODE=uninstall ;;
         --dry-run) DRY=(--dry-run) ;;
         --llm) LLM=1 ;;
+        --models) LLM=1; MODELS=1 ;;
         --with-autorepair) AUTOREPAIR=1 ;;
         --no-rules) RULES=0 ;;
         --include-linked) LINKED=(--include-linked) ;;
@@ -78,6 +80,7 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Optional, only if you ask for them:"
     echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
+    echo "   --models            with the runtime, download the models this Mac's memory suits"
     echo "   --with-autorepair   check and repair the tools every 4 hours"
     exit 0
 fi
@@ -138,17 +141,18 @@ if [[ "$MODE" == interactive ]]; then
         fi
     fi
 
-    step 3 "On-device model for summaries (optional)"
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
-    echo "   Lets agents summarize long text with a model running on this Mac instead of the"
-    echo "   cloud. This installs the Python packages only; you pick and download a model"
-    echo "   later, if you want one."
-    if [[ "$RAM" -ge 16 ]]; then
-        echo "   This Mac has $RAM GB of memory, which is enough."
-    else
-        echo "   This Mac has $RAM GB of memory; local models need 16 GB or more, so skipping is best."
+    if [[ "$RAM" -ge 16 ]]; then  # under 16 GB no local model is worth it: the step is not offered at all
+        step 3 "On-device models (recommended)"
+        echo "   Models on this Mac summarize text, drive UI tests and give agents eyes (screenshots"
+        echo "   and video) instead of the cloud. Picked for this Mac's $RAM GB of memory:"
+        python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommended_set
+r = {m['hf_id']: m for m in load_roster()['models']}; picks = recommended_set(int(sys.argv[2]))
+[print('     ' + m.split('/')[-1] + ' (' + str(r[m]['disk_gb']) + ' GB' + (', ' + r[m]['role'] if r[m].get('role') else '') + ')') for m in picks]
+print('   About %d GB to download once, into the Hugging Face cache; nothing runs until a tool asks.' % round(sum(r[m]['disk_gb'] for m in picks)))" "$ROOT/bin" "$RAM"
+        if ask "Install the model runtime and download these models?" y; then LLM=1; MODELS=1
+        elif ask "Install only the model runtime (download models later)?" n; then LLM=1; fi
     fi
-    if ask "Install the on-device model runtime?" n; then LLM=1; fi
 
     step 4 "Automatic health check (optional)"
     echo "   Checks the tools every 4 hours and repairs them if an update breaks something."
@@ -159,6 +163,7 @@ if [[ "$MODE" == interactive ]]; then
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
+    [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
     [[ "$AUTOREPAIR" == 0 ]] || CHOSEN+=(--with-autorepair)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
@@ -182,7 +187,13 @@ fi
 if [[ "$LLM" == 1 ]]; then
     python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
     if python3 "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"} >/dev/null; then say ok "On-device model runtime installed."
-    else say note "The on-device model runtime did not install (the message above says why)." >&2; FAILED+=("on-device model runtime"); fi
+    else say note "The on-device model runtime did not install (the message above says why)." >&2; FAILED+=("on-device model runtime"); MODELS=0; fi
+fi
+if [[ "$MODELS" == 1 ]]; then
+    LLM_HOME="${AGENTIC_LLM_HOME:-$HOME/.local/share/agentic-llm}"
+    say dim "   Downloading the models for this Mac (resumes if interrupted; already-present models are skipped)..."
+    if "$LLM_HOME/.venv/bin/python" "$LLM_HOME/bin/llm.py" models --recommended --apply >/dev/null; then say ok "On-device models ready."
+    else say note "The model download did not finish. Run it again with: agentic-llm models --recommended --apply" >&2; FAILED+=("model download"); fi
 fi
 if [[ "$AUTOREPAIR" == 1 ]]; then
     if "$HOME/.local/bin/agentic-ready" install-agent >/dev/null; then say ok "Health check turned on."

@@ -76,7 +76,11 @@ scripts/ui-web.sh SESSION open URL | snap [REGEX] | text [CSS] | status | wait R
 - `agentic-web-agent` (local model on the sidekick, or any OpenAI-compatible URL via `LOCAL_LLM_URL` and
   `LOCAL_LLM_KEY`): one goal per scenario, one JSON action per step from a trimmed snapshot. The script, not
   the model, decides PASS from a regex over visible text, status messages and form values. Deny-listed
-  clicks are refused before they happen.
+  clicks are refused before they happen. Every result lists `observations`: collapsible controls (sections,
+  menus) that opened or closed although the step targeted another one, read exactly from the accessibility
+  tree. `--eyes` (needs `agentic-llm eyes start`) also has the local vision model compare before/after
+  screenshots after each step and drive the run with the same model; its findings are marked unconfirmed
+  (scrolling can look like a change), so confirm them before reporting a bug.
 - `ui-web.sh`: interactive driving with saved snapshots. `ask` sends the page to `ask-local.sh`.
 
 Gotchas measured on agent-browser 0.43.0:

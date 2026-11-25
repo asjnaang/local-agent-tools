@@ -138,7 +138,7 @@ def image_analyze(filename, question, backend='apple', model=None, url='http://1
 
 
 def doctor():
-    binaries = ['pdftotext', 'ocrmypdf', 'tesseract', 'mutool', 'sips', 'screencapture', 'swift', 'lms', 'fm', 'node']
+    binaries = ['pdftotext', 'ocrmypdf', 'tesseract', 'mutool', 'sips', 'screencapture', 'swift', 'lms', 'fm', 'node', 'ffmpeg', 'ffprobe']
     return {'cache': str(BASE), 'tools': {k: shutil.which(k) for k in binaries},
             'native': str(native_binary()), 'default_vision_backend': 'apple',
             'note': 'Executable presence does not establish permission, terms acceptance, model availability or quality.'}

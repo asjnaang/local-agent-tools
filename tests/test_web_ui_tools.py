@@ -186,3 +186,17 @@ class WebAgentSafetyTests(unittest.TestCase):
             self.assertIn('file ok', self.agent.check('s', {'expect_file': {'path': 'out.txt', 'contains': r'done: \d'}},
                                                       cmd_cwd=temp))
             self.assertIsNone(self.agent.check('s', {'expect_file': {'path': 'missing.txt'}}, cmd_cwd=temp))
+
+
+class SideEffectTests(unittest.TestCase):
+    def test_sections_that_change_by_themselves_are_reported(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('web_agent', Path(__file__).resolve().parents[1] / 'scripts/local-web-agent.py')
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        before = agent.toggles({'e1': 'button "1 Choose the app" [expanded=true, ref=e1]',
+                                'e2': 'button "2 Scan" [expanded=false, ref=e2]', 'e3': 'link "Home" [ref=e3]'})
+        after = agent.toggles({'e4': 'button "1 Choose the app" [expanded=false, ref=e4]',
+                               'e5': 'button "2 Scan" [expanded=true, ref=e5]'})
+        self.assertEqual(agent.side_effects(before, after, '2 Scan'), ['"1 Choose the app" closed by itself'])
+        self.assertEqual(agent.side_effects(before, before, '2 Scan'), [])

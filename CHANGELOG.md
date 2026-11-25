@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Eyes for local agents, all on device:
+  - `agentic-media watch VIDEO "question"`: a local video model (Qwen3.6-35B-A3B, 48 GB+) watches
+    clips cut where the screen changes and answers per clip with times. On a 4-minute recording it
+    found all three auto-collapsing sections (it also flags some scroll-outs, so findings are candidates).
+  - `agentic-llm eyes start|stop|status` serves the vision model (Holo4-27B, 32 GB+) on loopback;
+    `agentic-media look` asks it about screenshots or finds a click target.
+  - `agentic-web-agent`: every result lists side effects read from the accessibility tree (a section
+    that closed when another opened); `--eyes` adds before/after screenshot checks and lets the vision
+    model drive the run. Fixed: a live log region could put hundreds of KB into every model prompt.
+  - The model runtime now includes mlx-vlm (pinned, hashed). Interactive setup offers the models
+    only on 16 GB+ Macs, defaulting to yes, and downloads the set this Mac's RAM suits;
+    `./install.sh --models` does the same non-interactively. `agentic-llm models --recommended`.
+
+- `agentic-media frames VIDEO NEWDIR`: a screen recording becomes each distinct screen once (full
+  resolution, with its time) plus one numbered contact sheet, and notes when the video returns to
+  an earlier screen. Screens that differ only in text count as new; a moving cursor, transitions
+  and animations do not (a screen counts once the next sample still shows it). Past `--max-frames`
+  (24) it keeps the biggest changes across the whole video instead of stopping early. A 3-minute
+  real recording gives 24 stills, one sheet and a ~2 KB JSON summary in about 8 s. `--even N` and
+  `--at 2:30,5:00` grab fixed times by seeking (under a second at any length); `--start/--end`
+  scans one range. Uses the system
+  `ffmpeg`/`ffprobe` (software decode, skipping non-reference frames); no new Python packages.
+  The Read guard points videos to it, and `doctor` reports `ffmpeg`/`ffprobe`.
+- Videos work like text: `agentic-media index VIDEO` OCRs each distinct screen and transcribes any
+  speech on device (Apple SpeechTranscriber in the native adapter, installed models only, no
+  downloads) into the same search index as PDFs, and `agentic-media search "words" --file VIDEO`
+  returns the times, screen images and excerpts where those words were seen or said. A 29-minute recording indexes in
+  ~40 s (cached afterwards); searches are instant.
+- `agentic-media sheet` falls back to a 256-colour PNG when a sheet would exceed 280 KB, so the
+  Read guard no longer blocks the one image a sheet exists to be read as.
+
 - Setup asks all its questions first, then installs the tools, adds the note, and sets up the
   optional runtime and health check in one locked turn, so an uninstall or repair can't land in
   between. Rules-file backups go to `~/.local/state/local-agent-tools/rules-backups` (private),

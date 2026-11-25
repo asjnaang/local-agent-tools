@@ -6,6 +6,8 @@
     {"hf_id": "mlx-community/Qwen3-14B-4bit", "disk_gb": 8.3, "min_ram_gb": 48, "license": "Apache-2.0"},
     {"hf_id": "mlx-community/Qwen3-32B-4bit", "disk_gb": 18.0, "min_ram_gb": 64, "license": "Apache-2.0"},
     {"hf_id": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit", "disk_gb": 23.0, "min_ram_gb": 48, "license": "Apache-2.0", "role": "agent", "mtp_runtime": "optiq serve", "note": "UI agents and ask-local; MoE, ~3B active parameters"},
-    {"hf_id": "mlx-community/Qwen3.6-27B-OptiQ-4bit", "disk_gb": 20.0, "min_ram_gb": 64, "license": "Apache-2.0", "role": "optional", "mtp_runtime": "optiq serve"}
+    {"hf_id": "mlx-community/Qwen3.6-27B-OptiQ-4bit", "disk_gb": 20.0, "min_ram_gb": 64, "license": "Apache-2.0", "role": "optional", "mtp_runtime": "optiq serve"},
+    {"hf_id": "mlx-community/Holo4-27B-4bit", "disk_gb": 16.0, "min_ram_gb": 32, "license": "CC-BY-NC-4.0", "role": "vision", "note": "eyes for UI agents: screenshot checks and click targets (agentic-llm eyes, agentic-media look); non-commercial licence"},
+    {"hf_id": "mlx-community/Qwen3.6-35B-A3B-4bit", "disk_gb": 20.4, "min_ram_gb": 48, "license": "Apache-2.0", "role": "video", "note": "watches video clips (agentic-media watch); MoE, ~3B active parameters"}
   ]
 }

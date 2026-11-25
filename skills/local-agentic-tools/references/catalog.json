@@ -407,7 +407,7 @@
     },
     {
       "id": "agentic-media",
-      "purpose": "Cached PDF/image OCR; skills pdf-efficient and image-efficient",
+      "purpose": "Cached PDF/image OCR and screen-recording frames; skills pdf-efficient and image-efficient",
       "profiles": [
         "media"
       ],
@@ -423,7 +423,9 @@
         "image",
         "pdf-efficient",
         "image-efficient",
-        "timeline"
+        "timeline",
+        "video",
+        "screen-recording"
       ],
       "recipe": "media.md",
       "source": "https://developer.apple.com/documentation/vision"

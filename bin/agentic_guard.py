@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: stop agents loading whole PDFs, large images or large text files into context.
+"""PreToolUse guard: stop agents loading whole PDFs, videos, large images or large text files into context.
 
 Reads a Claude Code style hook event on stdin ({"tool_name": "Read", "tool_input": {"file_path": ...}})
 and, for a PDF or an image over the size limit, exits 2 with the cheaper local route on stderr,
@@ -18,12 +18,17 @@ import sys
 IMAGE_LIMIT = int(os.environ.get('AGENTIC_GUARD_IMAGE_BYTES', 300_000))
 TEXT_LIMIT = int(os.environ.get('AGENTIC_GUARD_TEXT_BYTES', 50_000))
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.tif', '.tiff', '.bmp'}
+VIDEOS = {'.mov', '.mp4', '.m4v', '.mkv', '.webm', '.avi'}
 PDF_HINT = ('Whole PDFs are expensive in context. Use the pdf-efficient skill: '
             '`agentic-media index FILE`, then `agentic-media search "words" --file FILE` or '
             '`agentic-media pages FILE 2,5 --chars 6000`. Render one page only when pixels matter.')
 IMAGE_HINT = ('This image is {size} KB. Use the image-efficient skill: `agentic-media info FILE`, '
               '`agentic-media crop FILE /tmp/crop.png --box l,t,r,b`, `agentic-media text FILE`; '
               'then Read the small crop. Set AGENTIC_GUARD=off only if the full image is required.')
+VIDEO_HINT = ('Videos cannot be read directly; work on them like text. Overview: `agentic-media frames '
+              'FILE NEWDIR` (distinct screens + one numbered sheet.png; `--even 5` or `--at 2:30` for fixed '
+              'times, `--start/--end` to zoom in). Find a moment: `agentic-media index FILE`, then '
+              '`agentic-media search "words" --file FILE`.')
 TEXT_HINT = ('This file is {size} KB (~{tokens}K tokens) and the Read has no line range; it would stay '
              'in context for the rest of the session. Read only what the task needs: '
              '`agentic-code outline FILE` then `agentic-code symbol NAME FILE`, or `rg -n PATTERN FILE` '
@@ -40,6 +45,8 @@ def verdict(event):
     suffix = path.suffix.lower()
     if suffix == '.pdf':
         return PDF_HINT
+    if suffix in VIDEOS:
+        return VIDEO_HINT
     try:
         size = path.stat().st_size
     except OSError:

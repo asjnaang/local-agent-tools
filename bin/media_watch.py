@@ -1,0 +1,125 @@
+"""Watch a video with an on-device video-language model and answer a question, clip by clip.
+
+Frame differences say what changed, not what the user did or what went wrong. Here a local
+video model (MLX, default Qwen3.6-35B-A3B) watches short clips cut around the moments the screen
+changes and answers one focused question per clip; static stretches are skipped. Only the short
+answers come back, so the cloud agent reads a few lines instead of the video.
+
+The model runs in the agentic-llm runtime (or `AGENTIC_VLM_PYTHON`) with downloads disabled:
+weights must already be on this Mac (`agentic-llm models --recommended --apply`). The default
+model is the roster's video model for this Mac's memory. Nothing leaves the machine.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+from media_common import bounded, source
+from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, stamp
+
+DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
+NOTHING = 'nothing'
+
+
+def llm_home():
+    return Path(os.environ.get('AGENTIC_LLM_HOME') or Path.home() / '.local/share/agentic-llm').expanduser()
+
+
+def vlm_python():
+    found = os.environ.get('AGENTIC_VLM_PYTHON') or str(llm_home() / '.venv/bin/python')
+    if not Path(found).is_file():
+        raise RuntimeError('No on-device model runtime: install it with ./install.sh --llm '
+                           '(or set AGENTIC_VLM_PYTHON to a Python with mlx-vlm).')
+    return found
+
+
+def video_model():
+    """The roster's video model when this Mac has the memory for it."""
+    roster = next((p for p in (llm_home() / 'bin/llm-roster.json',
+                               Path(__file__).resolve().parents[1] / 'skills/local-agentic-tools/references/llm-roster.json')
+                   if p.is_file()), None)
+    if roster is None:
+        return DEFAULT_MODEL
+    pick = next((m for m in json.loads(roster.read_text())['models'] if m.get('role') == 'video'), None)
+    try:
+        ram = round(int(subprocess.run(['sysctl', '-n', 'hw.memsize'], capture_output=True, text=True,
+                                       timeout=5).stdout) / 1024 ** 3)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        ram = 0
+    if pick and ram and ram < pick['min_ram_gb']:
+        raise RuntimeError(f"watching video needs {pick['min_ram_gb']} GB of memory; this Mac has {ram} GB")
+    return pick['hf_id'] if pick else DEFAULT_MODEL
+
+
+def clips(events, begin, stop, length):
+    """Group change times into clips of at most `length` seconds, 1 s of lead-in, 3 s after the last change."""
+    spans = []
+    for t in sorted(events):
+        if spans and t + 3 <= spans[-1][0] + length:
+            spans[-1][1] = min(stop, max(spans[-1][1], t + 3))
+        else:
+            first = max(begin, t - 1, spans[-1][1] if spans else begin)  # clips never overlap
+            spans.append([first, min(stop, t + 3, first + length)])
+    return [(round(a, 2), round(b, 2)) for a, b in spans if b - a >= 1]
+
+
+def ask(python, model, clip, question, fps, max_tokens, start, end):
+    # Question first: with the escape hatch first the model answers "nothing" too readily (measured).
+    prompt = (f'{question} Times you give are seconds from the start of this {end - start:.0f}-second clip. '
+              f'Answer in one or two sentences; if the clip shows nothing relevant, reply only: {NOTHING}')
+    env = {**os.environ, 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+    run = subprocess.run([python, '-m', 'mlx_vlm.generate', '--model', model, '--video', str(clip),
+                          '--fps', str(fps), '--max-tokens', str(max_tokens), '--temperature', '0',
+                          '--no-enable-thinking', '--prompt', prompt],
+                         capture_output=True, text=True, timeout=900, env=env)
+    if run.returncode:
+        raise RuntimeError('video model failed: ' + run.stderr.strip()[-400:])
+    return run.stdout.strip()
+
+
+def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=1280, model=None,
+          max_tokens=200, min_change=0.003):
+    """Answer `question` for each clip of the video where something happens."""
+    bounded(length, minimum=5, maximum=60)
+    bounded(fps, minimum=0.5, maximum=4)
+    bounded(width, minimum=448, maximum=1920)
+    bounded(max_tokens, minimum=32, maximum=800)
+    if not 3 <= len(question.strip()) <= 1000:
+        raise ValueError('Ask one focused question (3 to 1000 characters)')
+    src = source(filename)
+    python = vlm_python()
+    model = model or os.environ.get('AGENTIC_VLM_MODEL') or video_model()
+    info = probe(src)
+    begin = seconds(start) if start is not None else 0.0
+    stop = seconds(end) if end is not None else info['duration']
+    if stop <= begin:
+        raise ValueError('--end must be after --start')
+    began = time.monotonic()
+    window = (['-ss', f'{begin:.3f}'] if begin else []) + ['-t', f'{stop - begin:.3f}']
+    height = max(2, round(info['height'] * SIGNATURE_WIDTH / info['width'] / 2) * 2)
+    found, repeats, _, _ = select_screens(src, 2.0, min_change, height, window)
+    changes = [begin + n / 2.0 for n, _ in found[1:]] + [begin + n / 2.0 for n, _ in repeats]
+    spans = clips(changes, begin, stop, length) or [(begin, min(stop, begin + length))]
+    answers, quiet = [], 0
+    with tempfile.TemporaryDirectory(prefix='agentic-watch-') as temp:
+        for i, (a, b) in enumerate(spans):
+            clip = Path(temp) / f'clip{i}.mp4'
+            cut = subprocess.run([_tool('ffmpeg'), '-nostdin', '-v', 'error', '-ss', f'{a:.3f}', '-to', f'{b:.3f}',
+                                  '-i', str(src), '-an', '-vf', f'fps={fps},scale={width}:-2', '-c:v', 'libx264',
+                                  '-crf', '18', str(clip)], capture_output=True, text=True, timeout=300)
+            if cut.returncode:
+                raise RuntimeError('ffmpeg could not cut a clip: ' + cut.stderr.strip()[-300:])
+            reply = ask(python, model, clip, question, fps, max_tokens, a, b)
+            if reply.strip().strip('.').lower() == NOTHING:
+                quiet += 1
+                continue
+            answers.append({'start': a, 'end': b, 'at': f'{stamp(a)}-{stamp(b)}', 'answer': reply[:1200]})
+    watched = sum(b - a for a, b in spans)
+    return {'source': str(src), 'model': model, 'question': question, 'window': [begin, stop],
+            'clips_watched': len(spans), 'seconds_watched': round(watched, 1),
+            'seconds_skipped_static': round(stop - begin - watched, 1), 'clips_with_nothing': quiet,
+            'answers': answers, 'elapsed_s': round(time.monotonic() - began, 1),
+            'note': ('Times inside an answer are seconds from that clip\'s start. Local models can misread or '
+                     'miss things: confirm a finding with frames --at or by reading the screen.')}

@@ -32,6 +32,12 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('agentic-media index', result.stderr)
 
+    def test_video_points_to_frames(self):
+        result = run(self.write('demo.MOV', 10))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('agentic-media frames', result.stderr)
+        self.assertIn('agentic-media search', result.stderr)
+
     def test_large_image_blocked_small_crop_allowed(self):
         self.assertEqual(run(self.write('big.PNG', 400_000)).returncode, 2)
         self.assertEqual(run(self.write('crop.png', 20_000)).returncode, 0)

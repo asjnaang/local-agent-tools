@@ -42,6 +42,20 @@ class RosterTests(unittest.TestCase):
         self.assertEqual(llm_roster.recommend(64, "compact", roster)["recommended"],
                          "mlx-community/Qwen3-14B-4bit")
 
+    def test_seeing_models_follow_ram_and_never_fall_back(self):
+        self.assertEqual(llm_roster.recommend(32, "vision")["recommended"], "mlx-community/Holo4-27B-4bit")
+        self.assertIsNone(llm_roster.recommend(24, "vision")["recommended"])
+        self.assertEqual(llm_roster.recommend(48, "video")["recommended"], "mlx-community/Qwen3.6-35B-A3B-4bit")
+        self.assertIn("48 GB", llm_roster.recommend(32, "video")["note"])
+
+    def test_recommended_set_by_ram(self):
+        self.assertEqual(llm_roster.recommended_set(8), [])
+        self.assertEqual(llm_roster.recommended_set(16), ["mlx-community/Qwen3-4B-4bit"])
+        self.assertEqual(llm_roster.recommended_set(32), ["mlx-community/Qwen3-8B-4bit", "mlx-community/Holo4-27B-4bit"])
+        big = llm_roster.recommended_set(64)
+        self.assertEqual(len(big), len(set(big)))
+        self.assertIn("mlx-community/Qwen3.6-35B-A3B-4bit", big)
+
     def test_32gb_picks_8b(self):
         self.assertEqual(llm_roster.recommend(32, "classify")["recommended"], "mlx-community/Qwen3-8B-4bit")
 

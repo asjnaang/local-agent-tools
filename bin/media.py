@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local media evidence for AI agents. JSON output; source files remain unchanged."""
+"""Local media evidence for AI agents (PDFs, images, videos). JSON output; source files remain unchanged."""
 import argparse
 import json
 import sys
@@ -8,6 +8,15 @@ from media_pdf import index_pdf, read_pages, search_pdf, render_page, ocr_pdf
 from media_local import native_text, image_analyze, doctor
 from media_images import image_info, crop_image, diff_images, sheet_images
 from media_device import device_check
+from pathlib import Path
+
+from media_video import VIDEO_SUFFIXES, frames, index_video, search_video
+from media_watch import watch
+from media_look import look
+
+
+def is_video(name):
+    return Path(name).suffix.lower() in VIDEO_SUFFIXES
 
 
 def main():
@@ -23,6 +32,9 @@ def main():
     p = sub.add_parser('diff'); p.add_argument('first'); p.add_argument('second'); p.add_argument('--output'); p.add_argument('--tolerance', type=int, default=0)
     p = sub.add_parser('sheet'); p.add_argument('output'); p.add_argument('files', nargs='+'); p.add_argument('--width', type=int, default=240); p.add_argument('--columns', type=int, default=0, help='1-8; default min(images, 4)')
     p = sub.add_parser('device'); p.add_argument('outdir'); p.add_argument('--platform', choices=['android', 'ios'], default='android'); p.add_argument('--serial'); p.add_argument('--install'); p.add_argument('--launch'); p.add_argument('--settle', type=float, default=3.0, help='seconds after the app is up'); p.add_argument('--motion', type=float, default=0.0); p.add_argument('--width', type=int, default=360); p.add_argument('--wait', type=float, default=20.0, help='max seconds for --launch app to reach the screen past any splash'); p.add_argument('--min-change', type=float, default=0.005, help='changed fraction that counts as motion')
+    p = sub.add_parser('frames', help='distinct screens of a screen recording plus one contact sheet'); p.add_argument('file'); p.add_argument('outdir'); p.add_argument('--fps', type=float, default=3.0, help='samples examined per second'); p.add_argument('--width', type=int, default=0, help='scale saved screens to this width (default: source width)'); p.add_argument('--max-frames', type=int, default=24); p.add_argument('--min-change', type=float, default=0.003, help='changed-pixel fraction that makes a new screen'); p.add_argument('--start', help='scan from this time (150, 2:30, 1:02:30)'); p.add_argument('--end', help='scan up to this time'); p.add_argument('--at', help='comma-separated times to grab instead of scanning'); p.add_argument('--even', type=int, default=0, help='grab N evenly spaced frames, first to last, instead of scanning')
+    p = sub.add_parser('watch', help='on-device video model answers a question for each clip where the screen changes'); p.add_argument('file'); p.add_argument('question'); p.add_argument('--start'); p.add_argument('--end'); p.add_argument('--clip', type=float, default=20.0, help='max clip seconds'); p.add_argument('--fps', type=float, default=2.0); p.add_argument('--width', type=int, default=1280); p.add_argument('--model'); p.add_argument('--max-tokens', type=int, default=200)
+    p = sub.add_parser('look', help='ask the on-device vision model about 1-4 screenshots, or --point to find a click target'); p.add_argument('files', nargs='+'); p.add_argument('--ask', dest='question'); p.add_argument('--point'); p.add_argument('--max-tokens', type=int, default=150)
     p = sub.add_parser('text'); p.add_argument('file'); p.add_argument('--mode', choices=['text', 'document'], default='text'); p.add_argument('--page', type=int); p.add_argument('--chars', type=int, default=3000); p.add_argument('--offset', type=int, default=0)
     p = sub.add_parser('vision'); p.add_argument('file'); p.add_argument('question'); p.add_argument('--backend', choices=['apple', 'lmstudio'], default='apple'); p.add_argument('--model'); p.add_argument('--url', default='http://127.0.0.1:1234'); p.add_argument('--chars', type=int, default=1800)
     sub.add_parser('doctor')
@@ -31,7 +43,8 @@ def main():
         if x.command == 'doctor': out = doctor()
         elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset)
         elif x.command == 'vision': out = image_analyze(x.file, x.question, x.backend, x.model, x.url, x.chars)
-        elif x.command == 'index': out = index_pdf(x.file, x.force)
+        elif x.command == 'index': out = index_video(x.file, x.force)[0] if is_video(x.file) else index_pdf(x.file, x.force)
+        elif x.command == 'search' and x.file and is_video(x.file): out = search_video(x.query, x.file, x.limit, min(x.chars, 1000))
         elif x.command == 'search': out = search_pdf(x.query, x.file, x.limit, x.chars)
         elif x.command == 'render': out = render_page(x.file, x.page, x.output, x.dpi, x.width)
         elif x.command == 'ocr': out = ocr_pdf(x.file, x.output)
@@ -39,6 +52,9 @@ def main():
         elif x.command == 'crop': out = crop_image(x.file, x.output, [int(v) for v in x.box.split(',')])
         elif x.command == 'sheet': out = sheet_images(x.files, x.output, x.width, x.columns)
         elif x.command == 'device': out = device_check(x.outdir, x.platform, x.serial, x.install, x.launch, x.settle, x.motion, x.width, x.wait, min_change=x.min_change)
+        elif x.command == 'frames': out = frames(x.file, x.outdir, x.fps, x.width, x.max_frames, x.min_change, start=x.start, end=x.end, at=x.at, even=x.even)
+        elif x.command == 'watch': out = watch(x.file, x.question, x.start, x.end, x.clip, x.fps, x.width, x.model, x.max_tokens)
+        elif x.command == 'look': out = look(x.files, x.question, x.point, x.max_tokens)
         elif x.command == 'diff': out = diff_images(x.first, x.second, x.output, x.tolerance)
         else: out = read_pages(x.file, [int(z) for z in x.pages.split(',')], x.chars, x.offset)
         print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))

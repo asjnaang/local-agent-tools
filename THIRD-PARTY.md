@@ -18,6 +18,9 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | mlx-optiq, mlx-mcp-server (optional sidekick, pinned) | Local model server and MCP bridge | See each project's license before enabling |
 | mlx-lm (optional isolated text runtime) | Local text inference | [MIT](https://github.com/ml-explore/mlx-lm/blob/main/LICENSE) |
 | Qwen3 MLX model weights (optional download) | Text compact and bounded transforms | [Apache-2.0](https://huggingface.co/Qwen/Qwen3-14B/blob/main/LICENSE) |
+| mlx-vlm (optional isolated model runtime, with mlx-lm) | Local vision and video models (`agentic-llm eyes`, `agentic-media look/watch`) | [MIT](https://github.com/Blaizzy/mlx-vlm/blob/main/LICENSE); its locked dependencies are permissive except certifi (MPL-2.0, unmodified CA bundle) and opencv-python (Apache-2.0, wheel bundles LGPL FFmpeg as shared libraries) |
+| Holo4-27B MLX weights (optional download, 32 GB+ Macs) | Screenshot understanding and click targets for UI agents | [CC BY-NC 4.0](https://huggingface.co/Hcompany/Holo4-27B): non-commercial use only |
+| Qwen3.6-35B-A3B MLX weights (optional download, 48 GB+ Macs) | Watching video clips (`agentic-media watch`) | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
 
 Optional Node distributions include transitive dependencies with their own
 licenses. Their exact versions/integrity are recorded in the two profile

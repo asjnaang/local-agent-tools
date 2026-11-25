@@ -10,7 +10,8 @@ from llm_common import hub_cache, redact
 from llm_compact import SCHEMA, compact, validate_compact
 from llm_eval import score_files
 from llm_generate import generate_json
-from llm_roster import detect_ram_gb, doctor, load_roster, model_present, recommend
+import llm_eyes
+from llm_roster import detect_ram_gb, doctor, load_roster, model_present, recommend, recommended_set
 from llm_suite import compare_runs, import_suite, run_suite
 
 DEFAULT_SUITE = Path(__file__).resolve().parents[1] / "benchmarks/compact/cases"
@@ -22,7 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor")
     roster = sub.add_parser("roster")
     roster.add_argument("--ram-gb", type=int)
-    roster.add_argument("--task", choices=["compact", "extract", "classify", "rewrite"], default="compact")
+    roster.add_argument("--task", choices=["compact", "extract", "classify", "rewrite", "agent", "vision", "video"], default="compact")
     gen = sub.add_parser("generate")
     gen.add_argument("--task", choices=["extract", "classify", "rewrite", "compact-chunk"], required=True)
     gen.add_argument("--model", required=True)
@@ -57,6 +58,12 @@ def _parser() -> argparse.ArgumentParser:
     models = sub.add_parser("models")
     models.add_argument("--id")
     models.add_argument("--apply", action="store_true")
+    models.add_argument("--recommended", action="store_true",
+                        help="every model this Mac's RAM suits: text, agent, vision and video (none under 16 GB)")
+    eyes = sub.add_parser("eyes", help="serve the vision model on loopback for UI agents")
+    eyes.add_argument("action", choices=["start", "stop", "status"])
+    eyes.add_argument("--model")
+    eyes.add_argument("--port", type=int)
     return parser
 
 
@@ -112,6 +119,21 @@ def main(argv: list[str] | None = None) -> int:
                 exit_code = 0 if result["passed"] else 2
             else:
                 result = compare_runs(args.runs)
+        elif args.command == "eyes":
+            result = (llm_eyes.start(args.model, args.port) if args.action == "start" else
+                      llm_eyes.stop() if args.action == "stop" else llm_eyes.status())
+        elif args.command == "models" and args.recommended:
+            ram = detect_ram_gb()
+            wanted = recommended_set(ram)
+            cache = hub_cache()
+            sizes = {m["hf_id"]: m["disk_gb"] for m in load_roster()["models"]}
+            missing = [m for m in wanted if not model_present(m, cache)]
+            result = {"ram_gb": ram, "models": wanted, "missing": missing,
+                      "download_gb": round(sum(sizes[m] for m in missing), 1), "applied": False}
+            if args.apply and missing:
+                from huggingface_hub import snapshot_download
+                result["paths"] = {m: str(snapshot_download(repo_id=m, cache_dir=str(cache))) for m in missing}
+                result["applied"] = True
         elif args.command == "models":
             roster = load_roster()
             model_id = args.id or recommend(detect_ram_gb(), "compact", roster)["recommended"]

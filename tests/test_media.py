@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def ensure_native(test):
     """Compile the OCR adapter once for tests, or skip when this machine cannot build it."""
     binary = ROOT / 'artifacts/native-vision'
-    if binary.exists():
+    if binary.exists() and binary.stat().st_mtime >= (ROOT / 'native/vision.swift').stat().st_mtime:
         return
     if not shutil.which('swiftc'):
         test.skipTest('swiftc not available: native OCR adapter cannot be built')
@@ -154,6 +154,108 @@ class MediaCLI(unittest.TestCase):
         self.assertEqual(result['bounds'], [3, 5, 4, 6])
         Image.new('RGB', (10, 20)).save(b)
         self.assertFalse(self.cli('diff', a, b)['same_dimensions'])
+
+    def recording(self, order, name='rec.mp4'):
+        """A screen-recording stand-in: one 1s still per letter in order, same layout, only text differs,
+        with a moving cursor-sized block."""
+        if not (shutil.which('ffmpeg') and shutil.which('ffprobe')):
+            self.skipTest('ffmpeg not installed')
+        from PIL import ImageDraw, ImageFont
+        font = ImageFont.load_default(size=20)
+        for i, letter in enumerate(order):
+            im = Image.new('RGB', (960, 600), (245, 245, 247)); d = ImageDraw.Draw(im)
+            for r in range(12):
+                d.text((20, 20 + r * 45), f'screen {letter} row {r} value {ord(letter) * 997 * (r + 1)}', font=font, fill='black')
+            im.save(self.folder / f'f{i:02d}.png')
+        out = self.folder / name
+        run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-framerate', '1', '-i', str(self.folder / 'f%02d.png'),
+                              '-f', 'lavfi', '-i', 'color=c=black:s=8x12:r=10', '-filter_complex',
+                              "[0]fps=10[b];[b][1]overlay=x='100+80*t':y='300'", '-t', str(len(order)),
+                              '-c:v', 'mpeg4', '-q:v', '2', '-pix_fmt', 'yuv420p', str(out)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return out
+
+    def test_frames_keeps_text_only_changes_ignores_cursor_and_notes_repeats(self):
+        video = self.recording('ABAC')
+        result = self.cli('frames', video, self.folder / 'shots')
+        self.assertEqual([s['t'] for s in result['screens']], [0.0, 1.0, 3.0])
+        self.assertEqual(result['repeats'], [{'t': 2.0, 'same_as': 1}])
+        self.assertEqual((result['width'], result['height']), (960, 600))
+        with Image.open(Path(result['folder']) / result['screens'][2]['file']) as im:
+            self.assertEqual(im.size, (960, 600))  # full resolution, so crop + OCR can read it
+        with Image.open(result['sheet']) as im:
+            self.assertEqual(im.width, 3 * 240)
+        self.assertIn('already exists', self.cli('frames', video, self.folder / 'shots', ok=False)['error'])
+        capped = self.cli('frames', video, self.folder / 'capped', '--max-frames', '1')
+        self.assertEqual(len(capped['screens']), 1)
+        self.assertIn('--max-frames', capped['warning'])
+
+    def test_frames_fixed_times_and_window(self):
+        video = self.recording('ABCD')
+        even = self.cli('frames', video, self.folder / 'even', '--even', '3')
+        self.assertEqual([s['t'] for s in even['screens']], [0.0, 1.75, 3.5])
+        self.assertTrue(Path(even['sheet']).exists())
+        at = self.cli('frames', video, self.folder / 'at', '--at', '0:01,2.5')
+        self.assertEqual([s['at'] for s in at['screens']], ['0:01.00', '0:02.50'])
+        self.cli('frames', video, self.folder / 'late', '--at', '9:00', ok=False)
+        window = self.cli('frames', video, self.folder / 'window', '--start', '1', '--end', '3')
+        self.assertEqual([s['t'] for s in window['screens']], [1.0, 2.0])
+        self.assertEqual(window['window'], [1.0, 3.0])
+
+    def test_video_index_and_search_find_on_screen_words_by_time(self):
+        ensure_native(self)
+        video = self.recording('ABAC')
+        index = self.cli('index', video)
+        self.assertEqual((index['screens'], index['cached']), (3, False))
+        self.assertTrue(self.cli('index', video)['cached'])
+        hit = self.cli('search', 'screen C', '--file', video)['matches'][0]
+        self.assertEqual((hit['t'], hit['screen']), (3.0, 3))
+        again = self.cli('search', 'value 64805', '--file', video)['matches'][0]  # 'A' row 0: 65 * 997
+        self.assertEqual((again['t'], again['also_at']), (0.0, [2.0]))
+
+    def test_video_search_finds_spoken_words(self):
+        ensure_native(self)
+        if not shutil.which('say'):
+            self.skipTest('macOS say not available to make speech')
+        silent = self.recording('AB')
+        speech = self.folder / 'speech.aiff'
+        subprocess.run(['say', '-o', str(speech), 'The checkout page shows a payment timeout.'], check=True)
+        video = self.folder / 'talk.mov'
+        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(silent), '-i', str(speech), '-map', '0:v',
+                        '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', str(video)], check=True)
+        index = self.cli('index', video)
+        if index['speech_segments'] == 0:
+            self.skipTest('on-device speech unavailable here: ' + index.get('speech_note', ''))
+        hit = self.cli('search', 'payment timeout', '--file', video)['matches'][0]
+        self.assertEqual(hit['source'], 'speech')
+        self.assertIn('payment', hit['excerpt'].lower())
+
+    def test_watch_clips_cover_changes_without_overlap_and_needs_a_runtime(self):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        from media_watch import clips
+        spans = clips([5, 6, 30, 31.5, 60], 0, 62, 20)
+        self.assertEqual(spans, [(4.0, 9.0), (29.0, 34.5), (59.0, 62.0)])
+        spans = clips([1, 2, 3, 19, 21, 22], 0, 100, 20)
+        self.assertTrue(all(b <= c for (_, b), (c, _) in zip(spans, spans[1:])))
+        video = self.recording('AB')
+        error = self.cli('watch', video, 'what happens?', ok=False,
+                         env={'AGENTIC_VLM_PYTHON': str(self.folder / 'missing')})['error']
+        self.assertIn('AGENTIC_VLM_PYTHON', error)
+
+    def test_look_needs_a_loopback_vision_server(self):
+        shot = self.folder / 's.png'; Image.new('RGB', (40, 30), 'white').save(shot)
+        error = self.cli('look', shot, '--ask', 'what is here?', ok=False, env={'AGENTIC_EYES_PORT': '9'})['error']
+        self.assertIn('agentic-llm eyes start', error)
+        remote = self.cli('look', shot, '--point', 'x', ok=False, env={'AGENTIC_EYES_URL': 'http://example.com/v1'})['error']
+        self.assertIn('loopback', remote)
+        self.cli('look', shot, ok=False)  # neither a question nor a point
+
+    def test_frames_rejects_non_video(self):
+        if not shutil.which('ffprobe'):
+            self.skipTest('ffmpeg not installed')
+        text = self.folder / 'notes.txt'; text.write_text('hello')
+        self.cli('frames', text, self.folder / 'out', ok=False)
+        self.assertFalse((self.folder / 'out').exists())
 
     def test_collection_scope_and_invalid_input(self):
         p = self.pdf('alpha ' * 20)

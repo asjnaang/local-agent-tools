@@ -194,7 +194,7 @@ def main():
     assets[cu_launcher] = cu_body
     # UI agents and the option sweep: recipes call these by command name from any project. They run
     # in the media Python with the loopback-only local-model client they import (bin/ next to scripts/).
-    for module in ('llm_client.py', 'llm_roster.py', 'llm_common.py', 'install_lock.py'):
+    for module in ('llm_client.py', 'llm_roster.py', 'llm_common.py', 'install_lock.py', 'eyes_client.py'):
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
     assets[runtime / 'bin/llm-roster.json'] = \
         (ROOT / 'skills/local-agentic-tools/references/llm-roster.json').read_bytes()

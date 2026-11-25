@@ -25,9 +25,16 @@ def load_roster(path: Path | None = None) -> dict:
 def recommend(ram_gb: int, task: str, roster: dict | None = None) -> dict:
     """RAM band -> model. Text tasks: 4B <24 GB, 8B <48 GB, else 14B. The "agent" task (UI agents,
     ask-local) uses the roster's agent model when RAM allows, otherwise the text pick."""
-    if task not in {"compact", "extract", "classify", "rewrite", "agent"}:
+    if task not in {"compact", "extract", "classify", "rewrite", "agent", "vision", "video"}:
         raise ValueError(f"unsupported task: {task}")
     models = (roster or load_roster())["models"]
+    if task in {"vision", "video"}:
+        # Seeing models have no smaller fallback that is good enough: below their RAM they are not used.
+        pick = next((m for m in models if m.get("role") == task), None)
+        if pick and ram_gb >= pick["min_ram_gb"]:
+            return {"recommended": pick["hf_id"], "optional_quality": None}
+        return {"recommended": None, "optional_quality": None,
+                "note": f"{task} needs {pick['min_ram_gb'] if pick else '?'} GB of memory; this Mac has {ram_gb} GB"}
     index = 0 if ram_gb < 24 else 1 if ram_gb < 48 else 2
     result = {"recommended": models[index]["hf_id"],
               "optional_quality": models[3]["hf_id"] if ram_gb >= 64 else None}
@@ -39,6 +46,15 @@ def recommend(ram_gb: int, task: str, roster: dict | None = None) -> dict:
             result["note"] = (f"below {agent['min_ram_gb'] if agent else '?'} GB: using the text model; "
                               "UI agents are tuned on the larger model and may need more steps")
     return result
+
+
+def recommended_set(ram_gb: int, roster: dict | None = None) -> list:
+    """Every model this Mac should have: the text pick, the agent model and the seeing models its RAM allows."""
+    roster = roster or load_roster()
+    if ram_gb < 16:
+        return []
+    picks = [recommend(ram_gb, task, roster)["recommended"] for task in ("compact", "agent", "vision", "video")]
+    return [m for i, m in enumerate(picks) if m and m not in picks[:i]]
 
 
 def model_present(hf_id: str, hub_cache: Path) -> bool:

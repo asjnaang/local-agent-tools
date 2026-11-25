@@ -32,6 +32,7 @@ from functools import lru_cache
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bin'))
 import llm_client  # noqa: E402  loopback-only client and robust reply parsing
+import eyes_client  # noqa: E402  loopback vision server (agentic-llm eyes start)
 
 AB = os.environ.get('AGENT_BROWSER') or os.path.expanduser(
     '~/.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
@@ -198,6 +199,22 @@ def snapshot(session, limit):
     return '\n'.join(lines[:limit]), refs
 
 
+def toggles(refs):
+    """{accessible name: expanded?} for collapsible controls (sections, menus, disclosures) in a snapshot."""
+    found = {}
+    for line in refs.values():
+        match = re.search(r'"([^"]+)".*\bexpanded=(true|false)', line)
+        if match:
+            found[match.group(1)] = match.group(2) == 'true'
+    return found
+
+
+def side_effects(before, after, acted_on):
+    """Collapsible controls that changed state although the action targeted another one (exact, from the tree)."""
+    return [f'"{name}" {"opened" if after[name] else "closed"} by itself' for name in after
+            if name in before and before[name] != after[name] and name != acted_on]
+
+
 def page_state(session):
     _, out, _ = ab(session, 'eval', PAGE)
     try:
@@ -205,6 +222,45 @@ def page_state(session):
         return json.loads(value) if isinstance(value, str) else value
     except ValueError:
         return {'status': [], 'fields': [], 'text': out}
+
+
+EYES = ('The tester just did this in a web app: {did}. The first screenshot is before, the second after. '
+        'Start with OK if the action had its intended effect and nothing else changed that the tester did not ask '
+        'for. Otherwise start with ISSUE: and say in one sentence what went wrong or what else changed (for example '
+        'another section closed, a value was lost, an error appeared). Content that only moved or scrolled out of '
+        'view does not count.')
+
+
+def shot(session):
+    """Viewport screenshot bytes, scaled to at most 1280 px (UI text stays readable; prefill stays short)."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='agentic-eyes-') as folder:  # screenshots never stay on disk
+        path = os.path.join(folder, 'shot.png')
+        code, out, err = ab(session, 'screenshot', path)
+        if code or not os.path.exists(path):
+            raise RuntimeError(f'screenshot failed: {(err or out)[:80]}')
+        try:
+            from io import BytesIO
+            from PIL import Image
+            with Image.open(path) as im:
+                im = im.convert('RGB')
+                im.thumbnail((1280, 1280))
+                buffer = BytesIO()
+                im.save(buffer, format='JPEG', quality=85)
+            return buffer.getvalue(), 'image/jpeg'
+        except ImportError:
+            with open(path, 'rb') as f:
+                return f.read(), 'image/png'
+
+
+def judge(before, after, did):
+    """(verdict line, is_issue) from the local vision model; never raises into the run."""
+    try:
+        _, answer = eyes_client.ask([before, after], EYES.format(did=did), max_tokens=80, timeout=300)
+    except (OSError, RuntimeError, ValueError) as error:
+        return f'eyes unavailable: {error}'[:160], False
+    line = ' '.join(answer.split())[:220]
+    return line, line.upper().startswith('ISSUE')
 
 
 def met(session, expect):
@@ -228,19 +284,60 @@ def ask(port, messages):
         return {'action': 'invalid', 'raw': llm_client.strip_noise(text)[:120]}
 
 
+def observe(session, before, did, step, history, observations):
+    """Ask the eyes whether the step did what it should; issues go to the history (the model sees them) and the result."""
+    try:
+        after = shot(session)
+    except RuntimeError as error:
+        history.append(f'   eyes: {error}')
+        return
+    verdict, issue = judge(before, after, did)
+    print(f"     eyes {verdict[:110]}", flush=True)
+    if issue:
+        history.append(f'   eyes after step {step}: {verdict}')
+        observations.append({'step': step, 'action': did[:90], 'issue': verdict, 'source': 'eyes (unconfirmed)'})
+
+
 def run(scenario, args):
+    try:
+        result = _run(scenario, args, observations := [])
+    except re.error as error:  # a bad expect/deny pattern is the scenario's fault: report it, keep the batch going
+        return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=0, evidence=f'invalid regex: {error}',
+                    observations=[])
+    result['observations'] = observations
+    return result
+
+
+def _run(scenario, args, observations):
     session, deny = args.session, scenario.get('deny', args.deny)
     open_page(session, scenario.get('url', args.url), args.cdp)
     SEEN.pop(session, None)
     history, done_actions, started = [], [], time.monotonic()
+    last_toggles = last_target = last_did = None  # for exact side-effect checks on the next snapshot
+    def effects(step):
+        """Compare the tree after the last action with before it; runs before every check, so none is missed."""
+        nonlocal last_toggles
+        if last_toggles is None:
+            return
+        _, out, _ = ab(session, 'snapshot', '-i')
+        now = toggles({ref: line for line, ref in re.findall(r'^\s*- (.*\bref=(e\d+)\b.*)$', out, re.M)})
+        for effect in side_effects(last_toggles, now, last_target):
+            history.append(f'   side effect of step {step - 1}: {effect}')
+            observations.append({'step': step - 1, 'action': last_did, 'issue': effect, 'source': 'accessibility tree'})
+            print(f"     side effect: {effect}", flush=True)
+        last_toggles = None
+
     for step in range(1, scenario.get('steps', args.max_steps) + 1):
+        effects(step)
         hit = check(session, scenario, args.trust_cmd, args.cmd_cwd, args.trust_js)
         if hit:
             already = 'already met before any action: ' if step == 1 else ''
             return dict(name=scenario['name'], verdict='PASS', steps=step - 1, seconds=round(time.monotonic() - started, 1),
                         evidence=already + hit)
         snap, lines = snapshot(session, args.max_lines)
-        status = page_state(session)['status'][:4]
+        states = toggles(lines)
+        # Live regions (log panes) can hold megabytes; a few short lines are what the model needs.
+        status = [t[:200] for t in page_state(session)['status'][:4]]
         user = (f"Goal: {scenario['goal']}\nHistory:\n" + ('\n'.join(history[-8:]) or '(none)') +
                 f"\nStatus messages: {status}\nSnapshot:\n{snap}\nNext action JSON:")
         try:
@@ -261,11 +358,14 @@ def run(scenario, args):
                 history.append(f'{step}. REFUSED {kind} {value!r}: {reason}')
                 print(f"  {step:2d} refused {kind} {value!r}: {reason}", flush=True)
                 continue
+            before = shot(session) if args.eyes else None
             code, out, err = ab(session, *(['press', value] if kind == 'press' else ['keyboard', 'type', value]))
             time.sleep(args.settle)
             result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
             history.append(f'{step}. {kind} {value!r} -> {result}')
             print(f"  {step:2d} {kind:6s} {value!r} -> {result}", flush=True)
+            if before and code == 0:
+                observe(session, before, f'{kind} {value!r}', step, history, observations)
             continue
         if kind not in {'click', 'fill', 'select', 'check', 'uncheck'} or not target:
             history.append(f'{step}. invalid reply {json.dumps(action)[:100]} (use a ref from the current snapshot)')
@@ -290,6 +390,10 @@ def run(scenario, args):
         argv = {'click': ['click', '@' + ref], 'check': ['check', '@' + ref], 'uncheck': ['uncheck', '@' + ref],
                 'fill': ['fill', '@' + ref, str(action.get('text', ''))],
                 'select': ['select', '@' + ref, str(action.get('option', ''))]}[kind]
+        before = shot(session) if args.eyes else None
+        last_toggles = states
+        last_target = (re.search(r'"([^"]+)"', target) or [None, None])[1]
+        last_did = f'{kind} {target[:70]}'
         code, out, err = ab(session, *argv)
         if kind == 'select' and code == 0:
             # agent-browser's select fires only `change`; a person's selection fires `input` first (HTML spec), and
@@ -303,6 +407,10 @@ def run(scenario, args):
         history.append(f"{step}. {kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''} -> {result}")
         print(f"  {step:2d} {kind:6s} {target[:70]}{' = ' + repr(argv[2])[:40] if len(argv) > 2 else ''} -> {result}",
               flush=True)
+        if before and code == 0:
+            observe(session, before, f"{kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''}",
+                    step, history, observations)
+    effects(len(history) + 1)
     hit = check(session, scenario, args.trust_cmd, args.cmd_cwd, args.trust_js)
     _, state = met(session, scenario.get('expect') or '$^')
     return dict(name=scenario['name'], verdict='PASS' if hit else 'FAIL', steps=len(history),
@@ -335,7 +443,15 @@ def main():
     ap.add_argument('--isolated', action='store_true',
                     help='the target is a test-only browser/app instance: allow modifier shortcuts (Meta+..., Control+...)')
     ap.add_argument('--keep-open', action='store_true', help='leave the browser session open for inspection')
+    ap.add_argument('--eyes', action='store_true',
+                    help='after each action, the local vision model (agentic-llm eyes start) compares before/after '
+                         'screenshots and records unexpected changes as observations; screenshots stay on this Mac')
     a = ap.parse_args()
+    if a.eyes and not os.environ.get('LOCAL_LLM_URL'):
+        # One model decides and sees: a second resident model pushed a 64 GB Mac into swap (measured).
+        global MODEL
+        os.environ['LOCAL_LLM_URL'] = eyes_client.eyes_url()
+        MODEL = MODEL or eyes_client.model()
     if not (a.url or a.cdp):
         ap.error("give --url or --cdp")
     if a.trust_js and a.cdp and not a.isolated:

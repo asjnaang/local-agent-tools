@@ -30,7 +30,10 @@ uses MIT. Gemma 3 has separate terms; Gemma 4 base models use Apache-2.0.
 Check a third-party fork's own license metadata before selecting it.
 
 `agentic-llm models --id ID` previews a missing download; `--apply` downloads
-only when the user authorized weights. Honor `HF_HUB_CACHE`; preserve existing
+only when the user authorized weights. `models --recommended [--apply]` covers every
+model this Mac's RAM suits (text, agent, vision, video). `agentic-llm eyes start|status|stop`
+serves the vision model (Holo4-27B, 32 GB+, non-commercial licence) on 127.0.0.1 for
+`agentic-media look` and `agentic-web-agent --eyes`; stop it when the test ends. Honor `HF_HUB_CACHE`; preserve existing
 weights. Never select a remote backend for private inputs without authorization.
 
 | Route | Jobs |
