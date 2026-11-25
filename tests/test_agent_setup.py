@@ -93,13 +93,6 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.home / "AGENTS.md").exists())
         self.assertEqual((self.home / ".gemini").read_text(), "existing personal file")
 
-    def test_known_claude_wrapper_can_migrate_to_direct_core_link(self):
-        alias = self.home / ".claude/CLAUDE.md"
-        alias.parent.mkdir()
-        alias.symlink_to(self.source / "CLAUDE.md")
-        self.module.install(self.source, self.home)
-        self.assertEqual(alias.resolve(), (self.source / "AGENTS.md").resolve())
-
     def test_init_copies_portable_files_without_a_personal_setup(self):
         project = self.base / "new project"
         project.mkdir()
@@ -209,22 +202,6 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((project / "AGENTS.md").read_text(), original)
         self.assertFalse((project / "CLAUDE.md").exists())
 
-    def test_init_updates_obsolete_manual_setup_note_without_duplicate_connection(self):
-        project = self.base / "manual-setup"
-        project.mkdir()
-        old = ("# Rules\n\nRead `~/AGENTS.md` before work.\n\n"
-               "This repository is already initialized. Keep its project-specific `AGENTS.md`;\n"
-               "`agent-setup init` deliberately refuses to replace it with a generic template.\n"
-               "Merge future template improvements selectively. `CLAUDE.md` and `GEMINI.md` are\n"
-               "thin imports of this file, not separate owners of project rules.\n")
-        (project / "AGENTS.md").write_text(old)
-        self.module.init_project(ROOT, project)
-        first = (project / "AGENTS.md").read_text()
-        self.assertNotIn("deliberately refuses", first)
-        self.assertEqual(first.count("~/AGENTS.md"), 1)
-        self.module.init_project(ROOT, project)
-        self.assertEqual((project / "AGENTS.md").read_text(), first)
-
     def test_cli_init_defaults_to_current_directory(self):
         project = self.base / "current project"
         project.mkdir()
@@ -241,10 +218,9 @@ class SetupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conflict"):
             self.module.init_project(ROOT, project)
 
-    def test_permission_failure_preserves_legacy_link_and_installs_other_aliases(self):
+    def test_permission_failure_on_one_alias_still_installs_the_others(self):
         alias = self.home / ".claude/CLAUDE.md"
         alias.parent.mkdir()
-        alias.symlink_to(self.source / "CLAUDE.md")
         original = Path.symlink_to
 
         def restricted_link(path, target, *args, **kwargs):
@@ -256,7 +232,7 @@ class SetupTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 failures = self.module.install(self.source, self.home)
         self.assertEqual(len(failures), 1)
-        self.assertEqual(alias.resolve(), (self.source / "CLAUDE.md").resolve())
+        self.assertFalse(alias.exists() or alias.is_symlink())
         self.assertTrue((self.home / ".gemini/GEMINI.md").is_file())
 
     def test_check_reports_shadowing_override(self):
@@ -350,6 +326,9 @@ class RulesTests(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "GROK_HOME")}
         self.env["HOME"] = str(self.home)
 
+    def backups(self):
+        return self.home / ".local/state/local-agent-tools/rules-backups"
+
     def rules(self, *args):
         result = subprocess.run([sys.executable, str(ROOT / "bin/agent_setup.py"), "rules", *args],
                                 env=self.env, capture_output=True, text=True, timeout=30)
@@ -367,7 +346,8 @@ class RulesTests(unittest.TestCase):
         text = claude.read_text()
         self.assertTrue(text.startswith("# My rules\nKeep me.\n\n<!-- local-agent-tools:begin v1"))
         self.assertIn("agentic-run", text)
-        self.assertEqual(len(list(claude.parent.glob("CLAUDE.md.bak-*"))), 1)
+        self.assertEqual(len(list(self.backups().rglob("CLAUDE.md"))), 1)
+        self.assertEqual(list(claude.parent.glob("CLAUDE.md.bak*")), [])  # never beside the file
         self.assertTrue((self.home / ".codex/AGENTS.md").is_file())  # created: harness present, no file
         self.assertIn("unchanged", self.rules("--apply"))  # idempotent
         self.assertEqual(claude.read_text().count("local-agent-tools:begin"), 1)
@@ -380,14 +360,14 @@ class RulesTests(unittest.TestCase):
         plans = self.module.plan_rules(self.home, ["claude"])
         claude.write_text("# Rules v2, saved by an editor meanwhile\n")
         with self.assertRaisesRegex(ValueError, "changed since it was previewed"):
-            self.module.apply_rules(plans)
+            self.module.apply_rules(plans, home=self.home)
         self.assertEqual(claude.read_text(), "# Rules v2, saved by an editor meanwhile\n")
-        self.assertEqual(list(claude.parent.glob("CLAUDE.md.bak-*")), [])
+        self.assertFalse(self.backups().exists())
         absent = self.home / ".codex/AGENTS.md"
         plans = self.module.plan_rules(self.home, ["codex"])
         absent.write_text("created meanwhile\n")
         with self.assertRaises(ValueError):
-            self.module.apply_rules(plans)
+            self.module.apply_rules(plans, home=self.home)
         self.assertEqual(absent.read_text(), "created meanwhile\n")
 
     def test_backup_of_private_rules_file_stays_private(self):
@@ -396,10 +376,12 @@ class RulesTests(unittest.TestCase):
         claude.chmod(0o600)
         old = os.umask(0o022)
         try:
-            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]))
+            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]), home=self.home)
         finally:
             os.umask(old)
-        backup, = claude.parent.glob("CLAUDE.md.bak-*")
+        backup, = self.backups().rglob("CLAUDE.md")
+        for folder in backup.relative_to(self.backups()).parents:
+            self.assertEqual((self.backups() / folder).stat().st_mode & 0o777, 0o700)
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
         self.assertEqual(backup.read_text(), "# Private rules\n")
 
@@ -464,9 +446,23 @@ class RulesTests(unittest.TestCase):
             return real_open(path, flags, mode, *rest)
 
         with patch.object(self.module.os, "open", side_effect=recording_open):
-            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]))
+            self.module.apply_rules(self.module.plan_rules(self.home, ["claude"]), home=self.home)
         self.assertEqual(modes, [0o600])
         self.assertEqual(claude.stat().st_mode & 0o777, 0o600)
+
+    def test_rules_file_in_a_git_checkout_gets_no_untracked_backup(self):
+        repo = self.home / "rules-repo"
+        repo.mkdir()
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True,
+                                        env={**self.env, "GIT_CONFIG_GLOBAL": "/dev/null"}, check=True).stdout
+        git("init", "-q")
+        (repo / "AGENTS.md").write_text("# Shared rules\n")
+        git("add", "AGENTS.md")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init")
+        (self.home / ".claude/CLAUDE.md").symlink_to(repo / "AGENTS.md")
+        self.rules("--apply", "--include-linked", "--harness", "claude")
+        self.assertEqual(git("status", "--porcelain", "--untracked-files=all").strip(), "M AGENTS.md")
+        self.assertEqual(len(list(self.backups().rglob("AGENTS.md"))), 1)
 
     def test_edited_block_is_left_alone(self):
         self.rules("--apply")

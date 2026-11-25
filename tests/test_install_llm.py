@@ -192,6 +192,8 @@ class InstallShellTests(unittest.TestCase):
             fake_python.write_text(f'#!{sys.executable}\nimport json, os, sys\n'
                                    'with open(os.environ["CALL_LOG"], "a") as f:\n'
                                    '    f.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+                                   'if sys.argv[1].endswith("install_lock.py"):\n'  # the real lock runs the rest
+                                   f'    os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])\n'
                                    'if sys.argv[1].endswith("install_llm.py") and "--check" in sys.argv:\n'
                                    '    sys.exit(7)\n')
             fake_python.chmod(0o755)
@@ -201,6 +203,7 @@ class InstallShellTests(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            calls = [c for c in calls if not c[0].endswith('install_lock.py')]
             self.assertEqual(len(calls), 2)
             self.assertTrue(calls[0][0].endswith('install_runtime.py'))
             self.assertTrue(calls[1][0].endswith('install_llm.py'))
@@ -231,6 +234,7 @@ class InstallShellTests(unittest.TestCase):
             subprocess.run(['bash', str(ROOT / 'install.sh'), '--llm', '--check',
                             '--bin-dir', str(temp / 'bin')], env=env, check=True)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            calls = [c for c in calls if not c[0].endswith('install_lock.py')]
             self.assertEqual(len(calls), 2)
             self.assertTrue(calls[0][0].endswith('install_runtime.py'))
             self.assertTrue(calls[1][0].endswith('install_llm.py'))

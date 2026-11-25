@@ -13,12 +13,6 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   keep the flag only if it becomes notify-only (check and tell, never reinstall), documented as
   "for people who sync one checkout across several Macs"; otherwise remove it and its plist
   code. Check: `scripts/check-fresh-install.sh --like-new-mac`, `tests/test_setup_ui.py`.
-- **No `.bak` files inside git repositories.** When the rules block is added to a rules file
-  that lives in a git checkout (`--include-linked`), `FILE.bak-<time>` lands in that repo as an
-  untracked file and can be committed by accident. Git already is the backup there: skip the
-  copy for files inside a work tree, or keep backups under the state folder
-  (`agentic-usage state`). Check: a test that applies to a file in a temp git repo and asserts
-  `git status` shows only the intended change.
 - **Warn before adding a second routing table.** If a rules file already has its own local-tools
   routing (for example a table naming `agentic-run` / `agentic-media`), adding the block doubles
   what every session loads. Detect it (block's commands already present in active Markdown),

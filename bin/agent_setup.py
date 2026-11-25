@@ -27,14 +27,6 @@ If the rules titled "Shared agent instructions" are not already in context and
 `~/AGENTS.md` exists, read it once. Otherwise continue with this file and the
 harness defaults. Rules in this file take precedence for this repository.
 """
-LEGACY_INIT_NOTE = """This repository is already initialized. Keep its project-specific `AGENTS.md`;
-`agent-setup init` deliberately refuses to replace it with a generic template.
-Merge future template improvements selectively. `CLAUDE.md` and `GEMINI.md` are
-thin imports of this file, not separate owners of project rules.
-"""
-INIT_NOTE = """`agent-setup init` adds missing shared connections without replacing project
-rules. `CLAUDE.md` and `GEMINI.md` import this file; keep project rules here.
-"""
 
 
 def resolve_source(explicit, home, environ=os.environ):
@@ -94,8 +86,6 @@ def links(source, home, codex_home=None, grok_home=None, link_dirs=()):
 
 def install(source, home, codex_home=None, grok_home=None, link_dirs=()):
     targets = links(source, home, codex_home, grok_home, link_dirs)
-    migrations = {home / ".claude/CLAUDE.md"}
-    wrapper = source / "CLAUDE.md"
     # Detect conflicts for the whole operation before creating any files.
     for alias, target in targets.items():
         for parent in alias.parents:
@@ -107,33 +97,21 @@ def install(source, home, codex_home=None, grok_home=None, link_dirs=()):
             resolved = alias.resolve()
             if resolved == target.resolve():
                 continue
-            if alias in migrations and resolved == wrapper.resolve():
-                continue
         if alias.exists() or alias.is_symlink():
             raise ValueError(f"conflict: {alias}; inspect and reconcile it manually")
     failures = []
     for alias, target in targets.items():
         if alias.is_symlink() and alias.resolve() == target.resolve():
             continue
-        temporary = None
         try:
             alias.parent.mkdir(parents=True, exist_ok=True)
             # Resolve macOS /var aliases before computing relative links.
-            relative = os.path.relpath(target.resolve(), alias.parent.resolve())
-            if alias.is_symlink():  # Migrate recognized wrappers atomically.
-                temporary = alias.with_name(alias.name + ".agent-setup-" + uuid.uuid4().hex)
-                temporary.symlink_to(relative)
-                temporary.replace(alias)
-            else:
-                alias.symlink_to(relative)
+            alias.symlink_to(os.path.relpath(target.resolve(), alias.parent.resolve()))
             print(f"linked {alias}")
         except OSError as error:
             message = f"cannot install {alias}: {error}"
             failures.append(message)
             print(message, file=sys.stderr)
-        finally:
-            if temporary is not None and temporary.is_symlink():
-                temporary.unlink()
     return failures
 
 
@@ -167,9 +145,6 @@ def connect_existing(name, content):
     newline = "\r\n" if b"\r\n" in content else "\n"
     active = active_markdown(text)
     if name == "AGENTS.md":
-        # Migrate only the exact obsolete note from the initial manual setup.
-        old_note = LEGACY_INIT_NOTE.replace("\n", newline).encode()
-        content = content.replace(old_note, INIT_NOTE.replace("\n", newline).encode())
         for paragraph in re.split(r"\n\s*\n", active):
             if (re.search(r"(?:~/|\$HOME/)AGENTS\.md", paragraph) and
                     re.search(r"\b(read|follow|load|apply|consult|import)\b", paragraph, re.I)):
@@ -349,7 +324,13 @@ def plan_rules(home, names=None, include_linked=False, remove=False, root=ROOT):
     return plans
 
 
-def apply_rules(plans, stamp=None):
+def backup_root(home=None):
+    """Private folder for rules-file backups, never beside the file: a backup next to a rules file
+    in a git checkout is one `git add -A` away from being committed."""
+    return (home or Path.home()) / ".local/state/local-agent-tools/rules-backups"
+
+
+def apply_rules(plans, stamp=None, home=None):
     """Write planned changes. Every target must still be byte-identical to what was planned (or
     still absent); otherwise nothing is written and the caller is told to preview again."""
     stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
@@ -368,10 +349,16 @@ def apply_rules(plans, stamp=None):
             original = real.read_bytes()
             if hashlib.sha256(original).hexdigest() != item.get("digest"):
                 raise ValueError(f"conflict: {real} changed while updating; it was left as is, run again")
-            backup, n = real.with_name(f"{real.name}.bak-{stamp}"), 1
-            while backup.exists():
+            # Mirror the file's absolute path under one folder per run: .../<stamp>/<home without leading slash>/.claude/CLAUDE.md
+            base, n = backup_root(home) / stamp, 1
+            while (base / real.relative_to(real.anchor)).exists():
                 n += 1
-                backup = real.with_name(f"{real.name}.bak-{stamp}-{n}")
+                base = backup_root(home) / f"{stamp}-{n}"
+            backup = base / real.relative_to(real.anchor)
+            backup_root(home).parent.mkdir(parents=True, exist_ok=True)
+            for folder in reversed([backup.parent, *backup.parent.parents]):  # new folders: owner only
+                if not folder.exists() and folder.is_relative_to(backup_root(home).parent):
+                    folder.mkdir(mode=0o700)
             # Private from the first byte: the umask can only narrow 0o600, never widen it.
             fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as stream:
@@ -420,7 +407,7 @@ def rules_command(args, home):
         raise ValueError("the agent instructions files changed after you reviewed them (a file was edited, "
                          "added or now points elsewhere); nothing was written. Run setup again to see the new list.")
     if args.apply:
-        apply_rules(plans)
+        apply_rules(plans, home=home)
     for item in plans:
         item.pop("new", None)
         item.pop("digest", None)
@@ -440,7 +427,7 @@ def rules_command(args, home):
             print("Preview only. Apply with: agent-setup rules" + (" --remove" if args.remove else "")
                   + linked + " --apply")
         if args.apply and not args.remove:
-            print("Undo with: agent-setup rules --remove --apply (backups are kept next to each file).")
+            print("Undo with: agent-setup rules --remove --apply (backups are in ~/.local/state/local-agent-tools/rules-backups).")
     return 0
 
 

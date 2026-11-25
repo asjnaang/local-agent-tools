@@ -18,9 +18,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=()
+MODE=install LLM=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
+        --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
+        --expect-plan=*) APPROVED=(--expect-plan "${ARG#--expect-plan=}") ;;  # internal: the reviewed rules plan
         --plan) MODE=plan ;;
         --interactive) MODE=interactive ;;
         --uninstall) MODE=uninstall ;;
@@ -102,14 +104,9 @@ INTRO
     echo "   Adds the agentic-* commands to ~/.local/bin and their skills to ~/.agents/skills."
     echo "   If a file you made is already at one of those paths, setup stops and keeps yours."
     ask "Install the tools?" y || { echo; echo "No problem. Nothing was installed. Run this again any time."; exit 0; }
+    python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null  # stop now, not after 3 more questions
+    echo "   Good: nothing is in the way. It installs after the last question."
 fi
-
-# Preflight everything already requested before changing anything.
-python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-[[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-[[ "$MODE" == interactive ]] || { echo; say header "Installing local-agent-tools"; }
-say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
-python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"} | "${UI[@]}" installed
 SETUP=(python3 "$ROOT/bin/agent_setup.py")
 
 if [[ "$MODE" == interactive ]]; then
@@ -157,8 +154,26 @@ if [[ "$MODE" == interactive ]]; then
     echo "   Checks the tools every 4 hours and repairs them if an update breaks something."
     echo "   It runs as a small macOS login item; ./install.sh --uninstall removes it."
     if ask "Turn on the health check?" n; then AUTOREPAIR=1; fi
-    echo
+    # Every answer is in. Apply them all in one locked run, so an uninstall or repair can't
+    # land between installing the tools and adding the note.
+    CHOSEN=()
+    [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
+    [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
+    [[ "$AUTOREPAIR" == 0 ]] || CHOSEN+=(--with-autorepair)
+    [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
+    exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
+        ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
 fi
+
+# Install, rules, model runtime and health check run as one turn under the install lock.
+[[ "$LOCKED" == 1 ]] || exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@"
+
+# Preflight everything already requested before changing anything.
+python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+[[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+echo; say header "Installing local-agent-tools"
+say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
+python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"} | "${UI[@]}" installed
 
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"

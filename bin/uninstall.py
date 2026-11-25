@@ -62,6 +62,9 @@ def plan(include_linked=False):
     plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
     import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
     steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
+    backups = agent_setup.backup_root(HOME)
+    if backups.exists():
+        steps['keep_data'].append(str(backups))  # your rules-file backups: never removed
     try:
         import agentic_usage
         steps['keep_data'].append(agentic_usage.state_dir().as_posix())
@@ -82,7 +85,7 @@ def stop_login_agent():
 
 def apply(steps):
     import agent_setup
-    agent_setup.apply_rules(steps['rules'])
+    agent_setup.apply_rules(steps['rules'], home=HOME)
     for name in list(steps['delete']):
         path = Path(name)
         # An editor or sync client may have saved over the file since plan(): keep it then.

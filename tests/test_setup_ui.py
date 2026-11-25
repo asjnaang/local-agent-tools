@@ -80,12 +80,22 @@ class InteractiveInstallTests(unittest.TestCase):
             self.assertEqual(list((home / '.claude').iterdir()), [])
 
 
+# Each stub notes whether the install lock is held by someone else while it runs ("locked") by trying
+# to take it on a fresh handle; the runtime stub also goes through the real install_lock, like the
+# real installer, to prove it does not wait for the lock its own parent holds.
+PROBE = ("import fcntl, os\ndef probe(tag):\n    fd = os.open(os.environ['HOME'] + '/.local', os.O_RDONLY)\n"
+         "    try:\n        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); state = 'free'\n"
+         "    except BlockingIOError:\n        state = 'locked'\n    os.close(fd)\n"
+         "    open(os.environ['HOME'] + '/locks.log', 'a').write(tag + ' ' + state + '\\n')\n")
 STUBS = {
-    'install_runtime.py': "import json, os, sys\nif '--check' not in sys.argv:\n"
-                          "    print(json.dumps({'installed': os.environ['HOME'] + '/.local/bin/agentic-media',"
-                          " 'skills_dir': os.environ['HOME'] + '/.agents/skills', 'skills': [], 'ocr': False}))\n",
+    'install_runtime.py': PROBE + "import json, sys, install_lock\ndef main():\n    if '--check' not in sys.argv:\n"
+                          "        probe('runtime')\n"
+                          "        print(json.dumps({'installed': os.environ['HOME'] + '/.local/bin/agentic-media',"
+                          " 'skills_dir': os.environ['HOME'] + '/.agents/skills', 'skills': [], 'ocr': False}))\n"
+                          "install_lock.run_locked(main, sys.argv[1:])\n",
     'install_llm.py': "import sys\nif '--check' not in sys.argv:\n    sys.exit('stub: dependency sync failed')\n",
-    'agent_setup.py': "import json, os, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+    'agent_setup.py': PROBE + "import json, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                      "if '--apply' in sys.argv:\n    probe('rules')\n"
                       "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
                       "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
     'agentic_usage.py': "import json, os\nh = os.environ['HOME']\n"
@@ -104,6 +114,7 @@ class InstallWrapperTests(unittest.TestCase):
         self.home.mkdir()
         (self.root / 'install.sh').write_bytes((ROOT / 'install.sh').read_bytes())
         (self.root / 'bin/setup_ui.py').write_bytes(UI.read_bytes())
+        (self.root / 'bin/install_lock.py').write_bytes((ROOT / 'bin/install_lock.py').read_bytes())
         for name, body in STUBS.items():
             (self.root / 'bin' / name).write_text(body)
         # System python3 (3.9 on a new Mac), as install.sh uses; version-manager shims would
@@ -142,6 +153,29 @@ class InstallWrapperTests(unittest.TestCase):
         code, out = self.run_interactive(answers='\n' * 8)
         self.assertEqual(code, 0, out)
         self.assertIn('rules --apply --json --expect-plan p', self.calls())
+        # Installing the tools and adding the note happen in one locked turn: an uninstall
+        # started meanwhile can't slip in between them.
+        self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
+
+    def test_one_click_install_holds_the_lock_throughout(self):
+        result = subprocess.run(['bash', str(self.root / 'install.sh')], env=self.env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
+
+    def test_setup_refuses_while_another_install_or_uninstall_runs(self):
+        holder = subprocess.Popen([sys.executable, '-c', "import sys, time; sys.path.insert(0, sys.argv[1]);"
+                                   " import install_lock\nwith install_lock.held():\n print('held', flush=True);"
+                                   " time.sleep(30)", str(self.root / 'bin')], env=self.env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline().strip(), 'held')
+        result = subprocess.run(['bash', str(self.root / 'install.sh')], env=self.env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('nothing was changed', result.stderr)
+        self.assertEqual(self.calls(), '')
 
     def test_failed_model_runtime_is_not_reported_as_all_set(self):
         result = subprocess.run(['bash', str(self.root / 'install.sh'), '--llm', '--no-rules'], env=self.env,

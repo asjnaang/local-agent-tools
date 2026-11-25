@@ -64,7 +64,7 @@ what each one is for and lists each file it would touch before asking. Remove ev
   instead of being overwritten.
 - Adds one short, marked block to each installed agent's global rules file (`~/.claude/CLAUDE.md`,
   `~/.codex/AGENTS.md`, ...) so agents use the tools without being asked. It saves a backup
-  first, skips files that already point at the tools, and only previews symlinked files or
+  first (in `~/.local/state/local-agent-tools/rules-backups`, never beside the file), skips files that already point at the tools, and only previews symlinked files or
   files inside a git checkout. Details: [docs/ALL-AGENTS.md](docs/ALL-AGENTS.md).
 - Prints where your records (session retros, field reports) live.
 

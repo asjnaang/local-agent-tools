@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Setup asks all its questions first, then installs the tools, adds the note, and sets up the
+  optional runtime and health check in one locked turn, so an uninstall or repair can't land in
+  between. Rules-file backups go to `~/.local/state/local-agent-tools/rules-backups` (private),
+  never beside the file, so a backup can't end up committed in a git checkout.
+- Removed the compatibility code for the original manual setup (the `CLAUDE.md` wrapper link and
+  the old project note): no install needs it.
+
 - Safer setup and removal:
   - `--interactive` stops when no answer is typed (no terminal, or Ctrl-D) instead of
     treating silence as yes.
