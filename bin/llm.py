@@ -72,6 +72,21 @@ def _require_model(model_id: str) -> None:
         raise RuntimeError(f"Model absent from Hub cache: {model_id}. Run agentic-llm models --id {model_id} --apply")
 
 
+_LISTS = ('{"facts": ["one fact per item, from the input"], "decisions": [{"text": "what was decided", '
+          '"why": "the stated reason"}], "constraints": ["..."], "files": ["paths named in the input"], '
+          '"questions": ["open questions"]}')
+SHAPES = {"extract": _LISTS, "compact-chunk": _LISTS, "classify": '{"label": "..."}', "rewrite": '{"text": "..."}'}
+
+
+def generation_prompt(task: str, schema: str, text: str) -> str:
+    """Spell out the exact JSON shape: naming a schema the model has never seen made it guess fields."""
+    shape = SHAPES.get(schema)
+    rules = ("Reply with exactly one JSON object with these keys and value types, nothing else:\n" + shape +
+             "\nUse only the input below. Every list item must be different; use [] when there is nothing for a key."
+             if shape else f"Return JSON matching schema {schema}.")
+    return f"Task: {task}.\n{rules}\n\nINPUT:\n{text}"
+
+
 def _validate_generated(schema: str, result: dict) -> None:
     fields = {"extract": {"facts": list, "decisions": list, "constraints": list, "files": list, "questions": list},
               "compact-chunk": {"facts": list, "decisions": list, "constraints": list, "files": list, "questions": list},
@@ -153,9 +168,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"unsupported schema: {args.schema}")
             _require_model(args.model)
             prompt, _redacted = redact(args.input.read_text())
-            result = generate_json(f"Task: {args.task}. Return JSON matching schema {args.schema}.\n{prompt}",
-                                   args.model, max_tokens=args.max_tokens)
-            _validate_generated(args.schema, result)
+            result = generate_json(generation_prompt(args.task, args.schema, prompt), args.model,
+                                   max_tokens=args.max_tokens,
+                                   validate=lambda value: _validate_generated(args.schema, value))
+            _validate_generated(args.schema, result)  # also when a caller swaps in its own generator
         else:
             model_id = args.model or recommend(detect_ram_gb(), "compact")["recommended"]
             _require_model(model_id)

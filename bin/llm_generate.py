@@ -55,8 +55,9 @@ def _mlx_generate(prompt: str, model_id: str, max_tokens: int = 1024) -> str:
 
 
 def generate_json(prompt: str, model_id: str, max_tokens: int = 1024,
-                  generate_fn=None, tokenizer=None, repairs: int = 1) -> dict:
-    """Generate, parse, and on failure feed the parse error back for up to `repairs` (0-3) rounds."""
+                  generate_fn=None, tokenizer=None, repairs: int = 1, validate=None) -> dict:
+    """Generate, parse (and `validate`, which raises ValueError), feeding the error back for up to
+    `repairs` (0-3) rounds."""
     if not 1 <= max_tokens <= 4096:
         raise ValueError("max_tokens must be in 1..4096")
     if not 0 <= repairs <= 3:
@@ -65,12 +66,19 @@ def generate_json(prompt: str, model_id: str, max_tokens: int = 1024,
     current = prompt
     for attempt in range(repairs + 1):
         result = fn(current, model_id, max_tokens=max_tokens)
-        if isinstance(result, dict):
-            return result
         try:
-            return parse_json_object(result)
+            value = result if isinstance(result, dict) else parse_json_object(result)
         except (ValueError, TypeError) as error:
             reason = str(error)[:200]
-        current = (prompt + "\nYour previous output was not a valid JSON object (" + reason
-                   + "). Return only one valid JSON object.")
-    raise ValueError(f"model did not return a JSON object after {repairs} repair round(s)")
+            current = (prompt + "\nYour previous output was not a valid JSON object (" + reason
+                       + "). Return only one valid JSON object.")
+            continue
+        try:
+            if validate:
+                validate(value)
+            return value
+        except (ValueError, TypeError) as error:
+            reason = str(error)[:200]
+        current = (prompt + "\nYour previous output was rejected (" + reason
+                   + "). Return only one JSON object with exactly the keys and types shown.")
+    raise ValueError(f"model output was rejected after {repairs} repair round(s): {reason}")

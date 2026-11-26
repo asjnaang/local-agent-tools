@@ -99,7 +99,8 @@ bridge() {
   # mlx-mcp-server 0.7.0 imports mcp.server.fastmcp, which mcp 2.x removed; keep it on mcp 1.x.
   uv tool install --force "mlx-mcp-server==$BRIDGE_VERSION" --with "mcp[cli]<2"
   mlx-mcp-server --help >/dev/null 2>&1 || { echo "mlx-mcp-server does not start; see: mlx-mcp-server --help" >&2; return 1; }
-  export MLX_BASE_URL="http://127.0.0.1:$PORT/v1" MLX_DEFAULT_MODEL="$SERVED" MLX_TIMEOUT=600
+  # Root URL: mlx-mcp-server appends /v1/... itself (a /v1 here made every call hit /v1/v1/... and 404).
+  export MLX_BASE_URL="http://127.0.0.1:$PORT" MLX_DEFAULT_MODEL="$SERVED" MLX_TIMEOUT=600
   if ! mlx-mcp-server install --claude-code --with-commands; then
     claude mcp remove --scope user local-llm >/dev/null 2>&1 || true   # rerunnable
     claude mcp add --scope user local-llm -e MLX_BASE_URL="$MLX_BASE_URL" -e MLX_DEFAULT_MODEL="$SERVED" \

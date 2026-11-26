@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -77,3 +78,19 @@ class RepairRoundTests(unittest.TestCase):
             llm_generate.generate_json('p', 'm', repairs=0, generate_fn=fake(['nope']))
         with self.assertRaises(ValueError):
             llm_generate.generate_json('p', 'm', repairs=4, generate_fn=fake([]))
+
+
+class SchemaRepairTests(unittest.TestCase):
+    def test_validation_error_is_fed_back_and_shape_is_in_prompt(self):
+        import llm
+        prompts, replies = [], iter(['{"facts": ["a"]}', json.dumps(
+            {"facts": ["a"], "decisions": [], "constraints": [], "files": [], "questions": []})])
+        def fake(prompt, model_id, max_tokens):
+            prompts.append(prompt)
+            return next(replies)
+        prompt = llm.generation_prompt("extract", "extract", "input text")
+        self.assertIn('"decisions": [{"text"', prompt)
+        result = llm_generate.generate_json(prompt, "m", generate_fn=fake,
+                                            validate=lambda v: llm._validate_generated("extract", v))
+        self.assertEqual(result["facts"], ["a"])
+        self.assertIn("expected fields", prompts[1])

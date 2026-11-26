@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: the local-llm MCP bridge was registered with a base URL ending in `/v1`, so its health check
+  and every call hit `/v1/v1/...` and returned 404. `scripts/local-sidekick.sh bridge` now registers
+  the root URL and `agentic-ready` flags a `/v1` base URL.
+- Fixed: `agentic-llm generate --schema extract` told the model only the schema's name, so Qwen3-14B
+  guessed fields and failed validation. The prompt now spells out the exact JSON shape, and a
+  validation failure gets one repair round with the reason.
 - MLX commands run from a sandboxed agent shell (Codex, Claude Code sandbox) now say the sandbox hides
   the GPU and loopback and to re-run unsandboxed, instead of a bare import error;
   `agentic-llm doctor` reports `no_gpu_sandboxed`.

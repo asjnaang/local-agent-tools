@@ -104,6 +104,16 @@ def check():
         code, _ = sh(['mlx-mcp-server', '--help'], timeout=20)
         add('local-llm MCP bridge', code == 0, '' if code == 0 else
             'broken; run scripts/local-sidekick.sh bridge', None)
+        # The bridge appends /v1 itself; a base URL ending in /v1 makes every call 404 (/v1/v1/models).
+        try:
+            entry = json.loads((HOME / '.claude.json').read_text()).get('mcpServers', {}).get('local-llm', {})
+        except (OSError, ValueError):
+            entry = {}
+        base = (entry.get('env') or {}).get('MLX_BASE_URL', '')
+        if base:
+            good = not base.rstrip('/').endswith('/v1')
+            add('local-llm MCP base URL', good, '' if good else
+                f'{base} ends in /v1 (calls hit /v1/v1/...); run scripts/local-sidekick.sh bridge', None)
     return rows
 
 

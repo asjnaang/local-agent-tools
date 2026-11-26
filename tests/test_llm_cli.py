@@ -53,7 +53,7 @@ class CliTests(unittest.TestCase):
             src = Path(tmp) / "input.txt"
             src.write_text("password=secret")
             seen = []
-            def stub(prompt, model_id, max_tokens=1024):
+            def stub(prompt, model_id, max_tokens=1024, **_kw):
                 seen.append(prompt)
                 return {"facts": [], "decisions": [], "constraints": [], "files": [], "questions": []}
             with patch.object(llm, "model_present", return_value=True), patch.object(llm, "generate_json", side_effect=stub):
