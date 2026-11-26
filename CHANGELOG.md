@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MLX commands run from a sandboxed agent shell (Codex, Claude Code sandbox) now say the sandbox hides
+  the GPU and loopback and to re-run unsandboxed, instead of a bare import error;
+  `agentic-llm doctor` reports `no_gpu_sandboxed`.
 - Eyes for local agents, all on device:
   - `agentic-media watch VIDEO "question"`: a local video model (Qwen3.6-35B-A3B, 48 GB+) watches
     clips cut where the screen changes and answers per clip with times. On a 4-minute recording it

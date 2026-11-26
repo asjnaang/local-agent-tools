@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from llm_common import hub_cache, llm_home
+from llm_common import NO_GPU_HINT, hub_cache, llm_home, no_gpu
 
 
 def load_roster(path: Path | None = None) -> dict:
@@ -115,7 +115,8 @@ def doctor() -> dict:
         try:
             result = subprocess.run([str(venv_python), "-c", "import mlx_lm"], capture_output=True,
                                     text=True, timeout=10)
-            venv_state = "ok" if result.returncode == 0 else "import_error"
+            venv_state = ("ok" if result.returncode == 0 else
+                          "no_gpu_sandboxed" if no_gpu(result.stderr) else "import_error")
         except (OSError, subprocess.TimeoutExpired):
             venv_state = "import_error"
     unmanaged = shutil.which("mlx_lm")
@@ -130,6 +131,7 @@ def doctor() -> dict:
     return {"apple_silicon": sys.platform == "darwin" and platform.machine() == "arm64",
             "ram_gb": ram, "venv_python": str(venv_python) if venv_python.is_file() else None,
             "mlx_lm_venv": venv_state, "unmanaged_mlx_lm": unmanaged_state,
+            **({"hint": NO_GPU_HINT} if venv_state == "no_gpu_sandboxed" else {}),
             "hub_cache": str(cache), "recommended": recommend(ram, "compact", roster),
             "models_present": {m["hf_id"]: model_present(m["hf_id"], cache) for m in roster["models"]},
             "note": "Model presence is not quality or runtime readiness; no model started or downloaded."}

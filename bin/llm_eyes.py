@@ -16,7 +16,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from llm_common import hub_cache, llm_home
+from llm_common import NO_GPU_HINT, hub_cache, llm_home, no_gpu
 from llm_roster import detect_ram_gb, model_present, recommend
 
 DEFAULT_PORT = 8091
@@ -84,7 +84,9 @@ def start(model: str | None = None, port: int | None = None, wait: float = 600) 
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             _record().unlink(missing_ok=True)
-            raise RuntimeError(f"vision server exited ({proc.returncode}); see {home / 'eyes.log'}")
+            log = (home / "eyes.log").read_text(errors="replace")[-4000:]
+            raise RuntimeError(NO_GPU_HINT if no_gpu(log) else
+                               f"vision server exited ({proc.returncode}); see {home / 'eyes.log'}")
         if _loaded(port, model):
             return {**status(), "started": True}
         time.sleep(2)

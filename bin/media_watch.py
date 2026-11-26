@@ -21,6 +21,7 @@ from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, 
 
 DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
 NOTHING = 'nothing'
+NO_GPU_HINT = ('MLX cannot see the GPU: this shell is sandboxed (Codex and Claude Code sandboxes block Metal and loopback). Re-run this command outside the sandbox (approve the escalation prompt), not a reinstall.')  # same text as llm_common.NO_GPU_HINT (separate runtime)
 
 
 def llm_home():
@@ -75,6 +76,8 @@ def ask(python, model, clip, question, fps, max_tokens, start, end):
                           '--no-enable-thinking', '--prompt', prompt],
                          capture_output=True, text=True, timeout=900, env=env)
     if run.returncode:
+        if 'No Metal device available' in run.stderr or 'MTLCompilerService' in run.stderr:
+            raise RuntimeError(NO_GPU_HINT)
         raise RuntimeError('video model failed: ' + run.stderr.strip()[-400:])
     return run.stdout.strip()
 

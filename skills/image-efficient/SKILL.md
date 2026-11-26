@@ -7,7 +7,7 @@ Enter from [local-agentic-tools](../local-agentic-tools/SKILL.md). PDF pixels co
 1. `M info FILE` for width/height. `M crop FILE NEW.png --box left,top,right,bottom` is a source-preserving crop (top-left origin). Crop the region of interest **before** OCR. On explorer timeline pages the phone is the right-hand pane; the left pane is logs. Confirm with `info` rather than guessing. Keep fine text readable.
 2. `M text FILE --chars 3000` is cached Apple OCR (`--mode document` adds paragraphs/tables). Full text and bounds stay in the JSON artifact. Return excerpts plus the path. `--offset` continues.
 3. Many images: `M sheet OUT.png A.png B.png ... --width 240` tiles them into one numbered small PNG; Read that once instead of each image.
-4. Video (any length), coarse to fine, like text. Needs `ffmpeg`/`ffprobe` on PATH.
+4. Video (any length), coarse to fine, like text. Needs `ffmpeg`/`ffprobe` on PATH. `watch`, `look` and `agentic-llm eyes` run MLX on the GPU over loopback: in a sandboxed shell (Codex, Claude Code sandbox) they fail with a GPU/loopback message, so request an unsandboxed run for those commands; `frames`, `index` and `search` work anywhere.
    - Overview: `M frames VIDEO NEWDIR` keeps each distinct screen once (full resolution, with its time) plus a numbered `sheet.png`; Read only the sheet. Text-only changes count, a moving cursor, transitions and animations do not. Over `--max-frames 24` it keeps the biggest changes and says so in `warning`. A 30-minute recording takes ~35 s.
    - Fixed times, no scan (well under a second at any length): `--even 5` (first to last, evenly spaced) or `--at 2:30,5:00`.
    - Zoom in: `--start 7:00 --end 8:30` scans only that range.

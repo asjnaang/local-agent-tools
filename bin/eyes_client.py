@@ -23,8 +23,9 @@ def model(base=None):
         with urllib.request.urlopen(base + '/models', timeout=5) as reply:
             listing = json.load(reply).get('data', [])
     except OSError:
-        raise RuntimeError('No vision model running: start one with `agentic-llm eyes start` '
-                           '(stop it with `agentic-llm eyes stop`).') from None
+        raise RuntimeError('No vision model reachable on 127.0.0.1: start one with `agentic-llm eyes start` '
+                           '(stop it with `agentic-llm eyes stop`). If it is running, this shell is sandboxed and '
+                           'blocks loopback: re-run outside the sandbox.') from None
     loaded = [m['id'] for m in listing if m.get('loaded')]
     if not loaded:
         raise RuntimeError('The vision server has no model loaded yet; wait for `agentic-llm eyes status` to say running.')
