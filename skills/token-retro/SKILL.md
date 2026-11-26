@@ -41,6 +41,27 @@ command names and file basenames reach your context.
    - **Broken tool:** a local command failed or misled you (wrong syntax, false
      result, missing output field). Run `agentic-ready` to rule out a broken install.
 
+   Media and local-model findings name the use case and the command that fits it. Treat each
+   as a habit unless the command failed or was missing:
+
+   | Finding | The job | Use instead |
+   | --- | --- | --- |
+   | `images` | look at a screenshot not checked locally first | `agentic-media text IMG`, `look IMG "q"`, then a `crop` |
+   | `raw_device_capture` | emulator or simulator screen | `agentic-media device DIR --serial S`; `text`/`look` on a screencap |
+   | `screenshot_polling` | 20+ captures to follow a flow | one recording plus `agentic-media frames` or `watch`; the accessibility tree |
+   | `raw_video` | hand-run ffmpeg frames | `agentic-media frames`, `index` + `search`, `watch VIDEO "q"` |
+   | `raw_pdf`, `raw_ocr` | pdftotext, mutool, tesseract | `agentic-media index`/`search`/`pages`, `agentic-media text` |
+   | `duplicate_model` | hand-started mlx/optiq/ollama model | the resident model (local-llm MCP), `agentic-llm eyes`, `watch` |
+   | `eyes_left_running` | eyes started, never stopped | `agentic-llm eyes stop` (frees ~19 GB) |
+   | `repeated_doctor` | readiness checked again and again | one `doctor` per session |
+   | `local_tool_errors` | a local tool failed: the class is in the example | sandbox_gpu/sandbox_adb: re-run unsandboxed; missing: `agentic-ready --repair`; memory: stop eyes or close emulators |
+   | `timeouts` | the same slow command rerun | run it in the background and wait |
+   | `large_local_outputs` | a local tool dumped 8K+ tokens | `--limit`, `--json \| jq`, read the returned paths |
+
+   In a session that builds local-agent-tools itself, hand-run ffmpeg and mlx commands are
+   how the tools get tested, so the retro does not flag them. Also check for a job the table
+   lacks, such as watching an emulator by eye when a recording would do. Record it as a gap.
+
 3. **Record.** Do this unprompted; the next agent and the developers learn only from
    what is written down.
    - Tooling findings (tool gaps, broken tools, instruction gaps): run

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Changed: `agentic-usage retro` (the token-retro skill) now checks media and local-model use
+  cases: screenshots viewed before local OCR or `look`, raw adb or simctl captures, screenshot
+  polling, hand-run ffmpeg, PDF or OCR tools, hand-started models, eyes left running, repeated
+  `doctor`, timeouts, and local-tool errors by class (sandbox, missing, memory, bad URL). Each
+  finding names the command to use instead. Text read by `cat`/`rg` and heredoc bodies no longer
+  count as commands, and sessions that build local-agent-tools itself are exempt from the raw-media
+  findings. Images count as ~1,500 tokens instead of their base64 length, and Codex `view_image`
+  paths are read.
 - Changed: `agentic-llm eyes start` and `agentic-media watch` check memory before loading a vision or
   video model. They refuse when the weights would push the Mac into swap (emulators and the resident
   text model share it) and name what holds the memory; `AGENTIC_MEMORY_FORCE=1` overrides.

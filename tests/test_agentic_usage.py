@@ -172,8 +172,8 @@ class RetroTests(unittest.TestCase):
         self.claude = self.base / "claude"
         self.store = self.base / "store"
 
-    def session(self, name, cwd="/w/retro"):
-        calls = [("Bash", {"command": "cat big_module.py"}, "x" * 8000),
+    def session(self, name, cwd="/w/retro", calls=None):
+        calls = calls or [("Bash", {"command": "cat big_module.py"}, "x" * 8000),
                  ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
                  ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
                  ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
@@ -215,6 +215,27 @@ class RetroTests(unittest.TestCase):
         large = next(f for f in data["findings"] if f["finding"] == "large_outputs")
         self.assertNotIn("agentic-code", large["examples"])  # local tool output is not a mistake
         self.assertEqual(data["local_tools"], {"agentic-code": 1})
+
+    def test_names_media_and_local_model_mistakes(self):
+        calls = [("Bash", {"command": "adb -s emulator-5554 exec-out screencap -p > /w/a.png"}, ""),
+                 ("Read", {"file_path": "/w/a.png"}, [{"type": "image", "source": {"data": "A" * 9000}}]),
+                 ("Bash", {"command": "agentic-media text /w/b.png"}, "Sign in"),
+                 ("Read", {"file_path": "/w/b.png"}, [{"type": "image", "source": {"data": "A" * 9000}}]),
+                 ("Bash", {"command": "ffmpeg -i rec.mp4 -vf fps=1 f%03d.png"}, ""),
+                 ("Bash", {"command": "pdftotext timeline.pdf -"}, "p" * 100),
+                 ("Bash", {"command": "python3 -m mlx_lm.generate --model m --prompt hi"}, ""),
+                 ("Bash", {"command": "agentic-llm doctor"}, "{}"),
+                 ("Bash", {"command": "agentic-llm doctor"}, "{}"),
+                 ("Bash", {"command": "agentic-llm eyes start"}, "No Metal device available"),
+                 ("Bash", {"command": "agentic-llm eyes start"}, "{}")]
+        self.session("m1", calls=calls)
+        data = json.loads(self.retro("--json").stdout)
+        found = {f["finding"]: f for f in data["findings"]}
+        self.assertTrue({"images", "raw_device_capture", "raw_video", "raw_pdf", "duplicate_model",
+                         "repeated_doctor", "local_tool_errors", "eyes_left_running"} <= set(found), set(found))
+        self.assertEqual(found["images"]["examples"], ["a.png"])  # b.png was OCR'd first: not a mistake
+        self.assertEqual(found["local_tool_errors"]["examples"], ["agentic-llm eyes start: sandbox_gpu"])
+        self.assertLess(found["images"]["tokens"], 1600)  # an image, not its base64 length
 
     def test_save_records_history_and_next_retro_compares(self):
         self.session("s1")

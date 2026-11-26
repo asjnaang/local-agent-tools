@@ -135,6 +135,8 @@ def output_tokens(value):
     text = value if isinstance(value, str) else json.dumps(value)
     images = text.count("data:image") + text.count('"type": "image"') + text.count('"type":"image"')
     text = re.sub(r"data:image[^\"\']+", "", text)
+    # Claude image blocks carry raw base64 in "data" (no data: prefix); an image costs ~IMAGE_TOKENS, not chars/4.
+    text = re.sub(r'"data":\s*"[A-Za-z0-9+/=]{200,}"', '""', text)
     return len(text) // 4 + images * IMAGE_TOKENS
 
 
@@ -199,8 +201,12 @@ def event(index, tool, arguments, output):
             args = parsed if isinstance(parsed, dict) else {}
         except ValueError:
             args = {}
+    if kind == "view_image" and not args.get("path"):  # Codex: tools.view_image({path: "..."}) in JavaScript
+        found = re.search(r"\bpath[\"']?\s*[:=]\s*[\"'`]([^\"'`]+)", arguments if isinstance(arguments, str) else "")
+        args = {**args, "path": found.group(1)} if found else args
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
-            "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000]}
+            "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000],
+            "error": next((name for name, pattern in ERRORS if pattern.search(text[:20000])), "")}
 
 
 def finish(session):
@@ -337,6 +343,28 @@ TEST_OR_BUILD = re.compile(r"\b(pytest|unittest|npm (?:run )?test|pnpm test|yarn
 IMAGE_FILE = re.compile(r"\.(png|jpe?g|gif|webp|heic|tiff?)$", re.I)
 RANGED = ("offset", "limit", "start_line", "end_line", "line_start", "view_range", "lines")
 WEB_TOOLS = {"WebFetch", "web__run", "fetch", "web_fetch", "read_url", "browse"}
+# Tool-output errors worth a lesson; first match wins. Names only reach the report, never the text.
+ERRORS = (
+    ("sandbox_gpu", re.compile(r"No Metal device available|no_gpu_sandboxed|MTLCompilerService")),
+    ("sandbox_adb", re.compile(r"daemon (?:still )?not running|cannot connect to daemon")),
+    ("memory", re.compile(r"needs about \d+ GB; \d+ GB is available")),
+    ("missing", re.compile(r"Model absent|No vision model|No on-device model runtime|command not found|"
+                           r"not installed|No such file or directory: '[^']*agentic")),
+    ("bad_url", re.compile(r"/v1/v1/")),
+    ("timeout", re.compile(r"timed out|TimeoutExpired")),
+)
+# Raw commands that a local-agent-tools command does better (finding, pattern).
+RAW_MEDIA = (
+    ("raw_device_capture", re.compile(r"\badb\b.*\bscreencap\b|\bsimctl\s+io\b.*\bscreenshot\b")),
+    ("raw_video", re.compile(r"\bffmpeg\b.*(?:-vf\s+\S*(?:fps|select|thumbnail|tile)|-frames:v|-vframes)|"
+                             r"\bffprobe\b.*\.(?:mp4|mov|webm|mkv)\b")),
+    ("raw_pdf", re.compile(r"\b(?:pdftotext|pdftoppm|pdfimages|mutool|qpdf)\b|\bimport (?:fitz|pypdf|PyPDF2)\b")),
+    ("raw_ocr", re.compile(r"\btesseract\b")),
+    ("duplicate_model", re.compile(r"\bmlx_(?:lm|vlm)[._](?:server|generate)\b|\boptiq\s+serve\b|\bollama\s+run\b")),
+)
+CAPTURE = re.compile(r"\bscreencap\b|\bsimctl\s+io\b.*\bscreenshot\b|\bagent-browser\b.*\bscreenshot\b|"
+                     r"\bagentic-media\s+device\b")
+INSPECT = re.compile(r"\bagentic-media\s+(?:info|text|crop|look|sheet|diff|device|frames)\b")
 ADVICE = {
     "long_session": "Write the plan/handoff at each verified milestone and start a fresh session; "
                     "every request re-sends the whole context.",
@@ -347,7 +375,28 @@ ADVICE = {
     "large_outputs": "Bound output: `agentic-run`, `| head`, `rg -m`, `--json` plus `jq` projections.",
     "web_pages": "Fetch the specific reference page or anchor, prefer installed docs, and ask the "
                  "fetch for the exact keys only.",
-    "images": "Inspect with `agentic-media info`, crop, then `agentic-media text` before viewing pixels.",
+    "images": "Before viewing a screenshot, ask `agentic-media text IMG` (OCR) or `agentic-media look IMG \"question\"` "
+              "(on-device vision); view only a crop (`agentic-media crop`) when you must see pixels.",
+    "raw_device_capture": "Use `agentic-media device DIR --serial S --launch ID --motion 2` (waits past splash, "
+                          "diffs, writes a small preview), or ask `agentic-media text|look` about the screencap.",
+    "raw_video": "Use `agentic-media frames VIDEO` (distinct screens only), `index` + `search \"words\"` to find a "
+                 "moment, or `watch VIDEO \"question\"` for what happened, instead of hand-run ffmpeg.",
+    "raw_pdf": "Use `agentic-media index PDF`, then `search` and `pages` (cached, page-cited).",
+    "raw_ocr": "Use `agentic-media text IMG` (native OCR, cached) instead of tesseract.",
+    "duplicate_model": "Reuse the resident text model (local-llm MCP, `agentic-llm generate`) and "
+                       "`agentic-llm eyes` / `agentic-media watch` for vision: each checks memory; a second "
+                       "hand-started model swaps the Mac and times out emulators.",
+    "local_tool_errors": "Act on the error class the first time: sandbox_gpu/sandbox_adb mean re-run unsandboxed; "
+                         "missing means `agentic-ready --repair` or `agentic-llm models --id ID`; memory means "
+                         "`agentic-llm eyes stop` or close idle emulators; bad_url means `agentic-ready`.",
+    "timeouts": "Run long work in the background (`agentic-run`) and wait for it; do not rerun an unchanged "
+                "command that timed out.",
+    "repeated_doctor": "Run `agentic-llm doctor` / `agentic-media doctor` / `agentic-ready` once per session.",
+    "eyes_left_running": "`agentic-llm eyes stop` when the visual checks end: the model holds ~19 GB.",
+    "screenshot_polling": "Record once (`adb shell screenrecord`, `agentic-media frames|watch`) or read the "
+                          "accessibility tree / `agentic-web-agent --eyes` instead of a screenshot per step.",
+    "large_local_outputs": "Bound local tools too: `--limit`, `--json | jq` projections, and read the paths "
+                           "they return instead of dumping everything.",
     "listings": "Use `rg --files -g PATTERN` or a scoped path instead of broad `ls -la`/`find`.",
     "retries": "After a failure, read the error and change the hypothesis before rerunning.",
     "sandbox_denials": "Recognize sandbox denials on the first occurrence and choose the "
@@ -375,6 +424,61 @@ def read_target(item):
         wide = bool(span) and int(span.group(2)) - int(span.group(1)) > 200
         return (files[-1].strip("'\"") if files else ""), not wide
     return "", True
+
+
+def subcommand(item):
+    match = re.search(r"\b(agentic-[\w-]+)\s+(\w[\w-]*)(?:\s+(start|stop|status))?", item["command"])
+    return " ".join(w for w in match.groups() if w) if match else item["kind"]
+
+
+# Commands that only read or search text: words like "screencap" or "timed out" in them are data.
+READERS = {"rg", "grep", "sed", "awk", "cat", "echo", "printf", "jq", "head", "tail", "wc", "less", "diff",
+           "git log", "git diff", "git show", "git grep"}
+
+
+def media_findings(events, add, developing=False):
+    """Media and local-model use cases: screenshots, device capture, video, PDFs, eyes, errors.
+
+    `developing`: the session works on local-agent-tools itself, where hand-run ffmpeg or mlx
+    commands are how the tools get built and tested, so those are not flagged."""
+    inspected, doctors, eyes, captures = set(), [], [], []
+    for item in events:
+        command = item["command"].split("<<", 1)[0]  # a heredoc body is a script's text, not a command run
+        if item["kind"] in READERS:
+            continue
+        path = item["args"].get("file_path") or item["args"].get("path") or ""
+        if item["kind"] == "view_image" or (path and IMAGE_FILE.search(path)):
+            if os.path.basename(path) not in inspected:
+                add("images", item, os.path.basename(path) or "view_image")
+        if not command:
+            continue
+        if INSPECT.search(command):
+            inspected.update(os.path.basename(w.strip("'\"")) for w in command.split() if IMAGE_FILE.search(w.strip("'\"")))
+        local = item["kind"].startswith("agentic-")
+        for name, pattern in RAW_MEDIA:
+            if not local and not developing and pattern.search(command):
+                add(name, item, item["kind"])
+                break
+        if CAPTURE.search(command):
+            captures.append(item)
+        sub = subcommand(item) if local else item["kind"]
+        if re.match(r"agentic-(?:llm|media) doctor|agentic-ready", sub):
+            doctors.append(item)
+        if sub in ("agentic-llm eyes start", "agentic-llm eyes stop"):
+            eyes.append((sub.endswith("start"), item))
+        if item["error"] == "timeout":
+            add("timeouts", item, sub)
+        elif item["error"] and (local or item["kind"] in ("adb", "agent-browser", "python", "python3")):
+            add("local_tool_errors", item, f"{sub}: {item['error']}")
+        if local and item["tokens"] >= 8000:
+            add("large_local_outputs", item, sub)
+    for item in doctors[1:]:
+        add("repeated_doctor", item, f"{subcommand(item)} x{len(doctors)}")
+    if eyes and eyes[-1][0]:
+        add("eyes_left_running", eyes[-1][1], "eyes start without stop")
+    if len(captures) >= 20:
+        for item in captures[19:]:
+            add("screenshot_polling", item, f"{len(captures)} captures")
 
 
 def retro(session, top=3):
@@ -405,8 +509,6 @@ def retro(session, top=3):
             add("large_outputs", item, item["kind"])
         if (item["tool"] in WEB_TOOLS or item["kind"] in WEB_TOOLS) and item["tokens"] >= 3000:
             add("web_pages", item, item["kind"])
-        if item["kind"] == "view_image" or (path and IMAGE_FILE.search(path)):
-            add("images", item, os.path.basename(path) if path else "view_image")
         if item["kind"] in ("ls", "find", "tree") and item["tokens"] >= 1500:
             add("listings", item, item["kind"])
         if item["denied"]:
@@ -421,7 +523,9 @@ def retro(session, top=3):
         if len(items) >= 3:
             for item in items[1:]:
                 add("retries", item, f"{items[0]['kind']} x{len(items)}")
-    for name in ("sandbox_denials",):
+    developing = os.path.isfile(os.path.join(session.get("cwd") or "", "bin/media_video.py"))
+    media_findings(events, add, developing)
+    for name in ("sandbox_denials", "timeouts"):
         if name in findings and findings[name]["count"] < 2:
             del findings[name]
     total = sum(e["reread"] for e in events) or 1
