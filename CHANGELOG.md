@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
+  Large direct text reads now require a limit of 1–60 lines. Documented local-first
+  tool selection and verification for each hook entry point.
+
 - Changed: `agentic-usage retro` (the token-retro skill) now checks media and local-model use
   cases: screenshots viewed before local OCR or `look`, raw adb or simctl captures, screenshot
   polling, hand-run ffmpeg, PDF or OCR tools, hand-started models, eyes left running, repeated

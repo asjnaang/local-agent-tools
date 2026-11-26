@@ -63,10 +63,9 @@ container cannot reach your Mac; it needs its own installation.
 
 - `bin/harnesses.py` is the one table of where each agent reads rules and skills. Add a row to
   support a new agent; `agent-setup check` then reports it. Please send it as a PR.
-- `agentic-guard` is a PreToolUse hook (Claude Code format) that blocks whole-PDF and
-  large-image reads and unbounded reads of text files over 50 KB, and names the local tool
-  to use instead. Register it in your agent's hook settings; `AGENTIC_GUARD=off` disables it
-  for a session that truly needs the original file.
+- `agentic-guard` provides local alternatives when it blocks bulky direct reads.
+  Its coverage depends on the entry point and the registered hook. See
+  [Register and check the read guard](#register-and-check-the-read-guard).
 - The token-retro skill (`agentic-usage retro`) lets any agent measure its own avoidable
   cost after a session and record what would have helped (`agentic-usage state` shows where).
 - `agentic-ready` prints install status and repairs a stale install; `./install.sh
@@ -75,3 +74,48 @@ container cannot reach your Mac; it needs its own installation.
 Restart or refresh agent sessions after setup and check that the skills and block are
 loaded. A file existing on disk does not prove the model reads it; ask the agent which local
 tools it has, or watch whether it uses `agentic-media` on the next PDF.
+
+### Register and check the read guard
+
+Add one handler to the matching settings location and preserve any existing handlers.
+Use the absolute path to your installed `agentic-guard`, or its path on the harness's PATH.
+Review the hook and trust it in the harness if prompted.
+
+| Harness | Event and matcher | Covered actions |
+| --- | --- | --- |
+| Claude Code | `PreToolUse`, `^Read$` in user settings | Direct PDF, video, large image, and unbounded large text reads |
+| Grok Build | Claude-compatible `PreToolUse`, `^Read$` where imported/supported | The same `Read` payloads. Check `grok inspect` before adding a duplicate. |
+| Codex | `PreToolUse`, `^(Bash\|view_image)$` in `~/.codex/hooks.json` | Plain `cat FILE` through Bash and local `view_image` payloads that reach the hook |
+| Gemini CLI | `BeforeTool`, `^read_file$` in `~/.gemini/settings.json` | Direct reads, with an explicit JSON denial |
+
+Use a command handler with `"type": "command"` and the installed guard as its
+`"command"`. For example, the Codex JSON object is:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|view_image)$",
+        "hooks": [{"type": "command", "command": "agentic-guard"}]
+      }
+    ]
+  }
+}
+```
+
+For direct reads of text files over 50 KB, request a limit from 1 to 60 lines.
+An offset alone does not bound the read.
+
+Restart or reload as the harness requires. In a disposable project, try one PDF
+read, one bounded text read, and one small image crop. Verify the blocked call
+never ran and the local alternative returned usable evidence. For Codex, use a
+plain `cat` call for the PDF check and inspect the hooks registered for the
+session. [Codex hooks](https://learn.chatgpt.com/docs/hooks) and
+[Gemini hooks](https://geminicli.com/docs/hooks/reference/) document their formats.
+
+The guard covers recognized local hook payloads. Shell scripts, complex shell
+commands, other tool paths, hosted tools and harnesses without hooks have their
+own coverage. For those paths, use the rules and recipes above. This tool does not
+control model selection, provider quota, or the harness's instruction priority.
+The operator can set `AGENTIC_GUARD=off` for a session that needs full reads.

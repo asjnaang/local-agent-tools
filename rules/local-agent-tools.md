@@ -1,8 +1,9 @@
 ## Local agent tools (token-efficient local work)
 
-Before reading anything large, use the local tools installed in `~/.local/bin`; they return
-bounded results and keep full outputs on disk. For the full routing, read
-`~/.agents/skills/local-agentic-tools/SKILL.md` once, then only the recipe the task needs.
+When the harness and task allow the same work locally, start with the tools in
+`~/.local/bin`. Keep full input and output local and return the smallest evidence
+that proves the result. Read `~/.agents/skills/local-agentic-tools/SKILL.md` once and
+open only the recipe the task needs. Follow the harness's tool and permission rules.
 
 | Task | Use first |
 | --- | --- |
@@ -11,9 +12,13 @@ bounded results and keep full outputs on disk. For the full routing, read
 | PDFs | `agentic-media index FILE`, then `search` and `pages`; never read a whole PDF |
 | Images, screenshots | `agentic-media info`, `crop`, `text` (on-device OCR); read only small crops |
 | Long text to summarize or extract | `agentic-llm` or the local-llm skill, if a local model is installed (`agentic-llm doctor`) |
+| Local browser, desktop and device verification | Discover the local UI recipe with `agentic-tools list --query browser` or `--query desktop`; use scoped state checks before screenshots |
 | Anything else | `agentic-tools list --query WORD`, then `agentic-tools show ID` |
 | Session cost review | the token-retro skill (`agentic-usage retro`) |
 
+- Use deterministic inspection first. For bounded extraction that needs inference, reuse a ready local
+  model when it meets the quality bar. Verify its result against the source. If local tools are missing
+  or inadequate, state the gap and use the smallest permitted fallback.
 - No raw dump over ~60 lines. Never pipe a gating check into `tail`/`head`.
 - Tool records (retros, field reports) live in the folder `agentic-usage state` prints; tell
   the user what you wrote there.

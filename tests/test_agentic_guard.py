@@ -47,16 +47,55 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(run(self.write('b.pdf', 10), tool='Edit').returncode, 0)
         self.assertEqual(run(self.write('c.pdf', 10), AGENTIC_GUARD='off').returncode, 0)
 
-    def test_large_text_needs_a_line_range_and_any_range_passes(self):
+    def test_large_text_needs_a_bounded_line_count(self):
         big = self.write('big.py', 200_000)
         result = run(big)
         self.assertEqual(result.returncode, 2)
         self.assertIn('agentic-code symbol', result.stderr)
-        self.assertIn('explicit offset and limit', result.stderr)  # the deliberate way through
+        self.assertIn('60 lines', result.stderr)
         self.assertEqual(run(big, extra={'offset': 120, 'limit': 40}).returncode, 0)
-        self.assertEqual(run(big, extra={'limit': 100_000}).returncode, 0)
-        self.assertEqual(run(big, extra={'offset': 0}).returncode, 0)
+        self.assertEqual(run(big, extra={'limit': 60}).returncode, 0)
+        for extra in ({'limit': 61}, {'limit': 100_000}, {'offset': 0}, {'limit': 0},
+                      {'limit': True}, {'limit': -1}):
+            with self.subTest(extra=extra):
+                self.assertEqual(run(big, extra=extra).returncode, 2)
         self.assertEqual(run(self.dir / 'missing.py').returncode, 0)
+
+    def invoke_hook(self, event):
+        return subprocess.run([sys.executable, str(GUARD)], input=json.dumps(event), cwd='/',
+                              capture_output=True, text=True)
+
+    def test_gemini_relative_file_uses_event_cwd_and_json_denial(self):
+        self.write('large.txt', 200_000)
+        event = {'hook_event_name': 'BeforeTool', 'tool_name': 'read_file', 'cwd': str(self.dir),
+                 'tool_input': {'file_path': 'large.txt'}}
+        result = self.invoke_hook(event)
+        self.assertEqual(result.returncode, 0)
+        denial = json.loads(result.stdout)
+        self.assertEqual(denial['decision'], 'deny')
+        self.assertIn('agentic-code outline', denial['reason'])
+        event['tool_input']['limit'] = 40
+        self.assertEqual(self.invoke_hook(event).stdout, '')
+
+    def test_codex_plain_cat_blocks_bulky_files_and_preserves_bounded_reads(self):
+        self.write('large file.txt', 200_000)
+        self.write('small.txt', 40)
+        event = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(self.dir),
+                 'tool_input': {}}
+        for command, expected in [('cat -- "large file.txt"', 2), ('cat small.txt', 0),
+                                  ('sed -n "1,40p" "large file.txt"', 0),
+                                  ('cat "large file.txt" > copy.txt', 0)]:
+            with self.subTest(command=command):
+                event['tool_input']['command'] = command
+                self.assertEqual(self.invoke_hook(event).returncode, expected)
+
+    def test_codex_view_image_allows_a_crop(self):
+        self.write('large.webp', 400_000)
+        self.write('crop.webp', 20_000)
+        for name, expected in [('large.webp', 2), ('crop.webp', 0)]:
+            event = {'hook_event_name': 'PreToolUse', 'tool_name': 'view_image', 'cwd': str(self.dir),
+                     'tool_input': {'path': name}}
+            self.assertEqual(self.invoke_hook(event).returncode, expected)
 
     def test_bad_payload_never_blocks(self):
         result = subprocess.run([sys.executable, str(GUARD)], input='not json', capture_output=True, text=True)

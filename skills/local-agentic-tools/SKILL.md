@@ -4,8 +4,9 @@ description: Choose local tools and cached evidence for code search and diagnost
 ---
 # Local Agentic Tools
 
-Use installed deterministic tools before model inference when they can answer
-the task. Keep full evidence on disk; return relevant excerpts, results and
+Within the harness and task constraints, use installed deterministic tools before
+model inference when they can answer the task. Reuse ready local inference for
+bounded extraction when it meets the quality bar, and check it against the source. Keep full evidence on disk; return relevant excerpts, results and
 artifact paths. Reuse unchanged evidence. Quality and verified completion take
 priority over smaller output; preserve errors, coverage and truncation warnings.
 
