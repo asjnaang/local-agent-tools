@@ -16,8 +16,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-from llm_common import NO_GPU_HINT, hub_cache, llm_home, no_gpu
-from llm_roster import detect_ram_gb, model_present, recommend
+from llm_common import NO_GPU_HINT, hub_cache, llm_home, memory_gb, memory_guard, memory_users, model_need_gb, no_gpu
+from llm_roster import detect_ram_gb, local_snapshot, model_present, recommend
 
 DEFAULT_PORT = 8091
 
@@ -48,14 +48,20 @@ def _alive(pid: int) -> bool:
         return False
 
 
+def _memory() -> dict:
+    available, swap = memory_gb()
+    return {"available_gb": available, "swap_gb": swap, "users": memory_users()}
+
+
 def status() -> dict:
     path = _record()
     if not path.is_file():
-        return {"running": False, "url": url()}
+        return {"running": False, "url": url(), "memory": _memory()}
     info = json.loads(path.read_text())
     running = _alive(info["pid"]) and bool(_loaded(info["port"], info["model"]))
     return {"running": running, "url": url(info["port"]), "model": info["model"], "pid": info["pid"],
-            "log": str(llm_home() / "eyes.log")}
+            "log": str(llm_home() / "eyes.log"), "memory": _memory(),
+            "note": "Stop it when the visual checks are done: it holds its weights in memory."}
 
 
 def start(model: str | None = None, port: int | None = None, wait: float = 600) -> dict:
@@ -72,6 +78,7 @@ def start(model: str | None = None, port: int | None = None, wait: float = 600) 
         raise RuntimeError(pick.get("note", "no vision model for this Mac"))
     if not model_present(model, hub_cache()):
         raise RuntimeError(f"Model absent from Hub cache: {model}. Run agentic-llm models --id {model} --apply")
+    warning = memory_guard(model_need_gb(local_snapshot(model, hub_cache())), "the vision model")
     home = llm_home()
     home.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_CACHE": str(hub_cache())}
@@ -88,7 +95,7 @@ def start(model: str | None = None, port: int | None = None, wait: float = 600) 
             raise RuntimeError(NO_GPU_HINT if no_gpu(log) else
                                f"vision server exited ({proc.returncode}); see {home / 'eyes.log'}")
         if _loaded(port, model):
-            return {**status(), "started": True}
+            return {**status(), "started": True, **({"warning": warning} if warning else {})}
         time.sleep(2)
     stop()
     raise RuntimeError(f"vision model did not load within {wait:.0f} s; see {home / 'eyes.log'}")

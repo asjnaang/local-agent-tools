@@ -17,6 +17,7 @@ import tempfile
 import time
 
 from media_common import bounded, source
+from llm_common import hub_cache, memory_guard, model_need_gb
 from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, stamp
 
 DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
@@ -94,6 +95,9 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     src = source(filename)
     python = vlm_python()
     model = model or os.environ.get('AGENTIC_VLM_MODEL') or video_model()
+    snap = hub_cache() / f"models--{model.replace('/', '--')}" / 'snapshots'
+    snap = max(snap.iterdir(), default=None) if snap.is_dir() else None
+    warning = memory_guard(model_need_gb(snap), 'the video model')  # each clip loads it afresh
     info = probe(src)
     begin = seconds(start) if start is not None else 0.0
     stop = seconds(end) if end is not None else info['duration']
@@ -123,6 +127,6 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     return {'source': str(src), 'model': model, 'question': question, 'window': [begin, stop],
             'clips_watched': len(spans), 'seconds_watched': round(watched, 1),
             'seconds_skipped_static': round(stop - begin - watched, 1), 'clips_with_nothing': quiet,
-            'answers': answers, 'elapsed_s': round(time.monotonic() - began, 1),
+            'answers': answers, **({'warning': warning} if warning else {}), 'elapsed_s': round(time.monotonic() - began, 1),
             'note': ('Times inside an answer are seconds from that clip\'s start. Local models can misread or '
                      'miss things: confirm a finding with frames --at or by reading the screen.')}

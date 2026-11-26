@@ -36,7 +36,15 @@ serves the vision model (Holo4-27B, 32 GB+, non-commercial licence) on 127.0.0.1
 `agentic-media look` and `agentic-web-agent --eyes`; stop it when the test ends. MLX needs the Metal
 GPU: inside a Codex or Claude Code sandbox `doctor` reports `no_gpu_sandboxed`; run the
 command unsandboxed (escalation), never reinstall for it. Honor `HF_HUB_CACHE`; preserve existing
-weights. Never select a remote backend for private inputs without authorization.
+weights.
+
+Memory is shared with emulators and other agents. A resident text model may already answer on
+127.0.0.1:8080 (`local-llm` MCP, `optiq serve`, started by `local-sidekick.sh`): use it for text
+work and never load a second text model. Eyes (~19 GB) and `watch` (~22 GB per clip) load more weights;
+both refuse when that would push the Mac into swap and say what holds the memory (emulators, the
+resident model). Then batch the visual checks, close idle emulators or ask the user; do not retry in
+a loop. A resident model shown as mostly compressed or swapped answers its first call slowly while it
+pages back in: that is not a hang. Run `doctor` once per session, not between steps. Never select a remote backend for private inputs without authorization.
 
 | Route | Jobs |
 | --- | --- |

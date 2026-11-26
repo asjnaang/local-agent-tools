@@ -30,7 +30,12 @@ def adb_path():
 def run(argv, binary=False):
     result = subprocess.run(argv, capture_output=True, timeout=120)
     if result.returncode:
-        raise ValueError(f"{' '.join(argv[:4])} failed: {result.stderr.decode(errors='replace')[-400:]}")
+        err = result.stderr.decode(errors='replace')
+        if 'daemon not running' in err or 'daemon still not running' in err or 'cannot connect to daemon' in err:
+            # Seen 21 times in real agent runs: a sandboxed shell cannot reach adb's loopback server.
+            raise ValueError('adb cannot reach its server: a sandboxed shell blocks loopback (Codex/Claude Code '
+                             'sandbox). Re-run outside the sandbox; do not restart emulators for it.')
+        raise ValueError(f"{' '.join(argv[:4])} failed: {err[-400:]}")
     return result.stdout if binary else result.stdout.decode(errors='replace')
 
 

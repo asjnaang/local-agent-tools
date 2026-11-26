@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Changed: `agentic-llm eyes start` and `agentic-media watch` check memory before loading a vision or
+  video model. They refuse when the weights would push the Mac into swap (emulators and the resident
+  text model share it) and name what holds the memory; `AGENTIC_MEMORY_FORCE=1` overrides.
+  `eyes status` reports available memory, swap and the big users.
+- Fixed: `agentic-media device` explains adb's "daemon not running" as a sandboxed shell instead of a
+  raw error.
+- Docs: the local-llm skill says to reuse a resident text model on :8080, never load a second one,
+  and run `doctor` once per session; image-efficient covers several emulators (`--serial`, OCR or
+  `look` before viewing a full screenshot).
 - Fixed: the local-llm MCP bridge was registered with a base URL ending in `/v1`, so its health check
   and every call hit `/v1/v1/...` and returned 404. `scripts/local-sidekick.sh bridge` now registers
   the root URL and `agentic-ready` flags a `/v1` base URL.

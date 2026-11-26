@@ -84,3 +84,22 @@ class RosterTests(unittest.TestCase):
             self.assertIn(doc["unmanaged_mlx_lm"], {"absent", "broken", "ok"})
             self.assertEqual(list(Path(tmp).iterdir()), before)
             self.assertFalse(doc.get("downloaded"))
+
+
+class MemoryGuardTests(unittest.TestCase):
+    def test_refuses_a_model_that_would_swap_and_warns_when_tight(self):
+        import llm_common
+        with patch.object(llm_common, "memory_gb", return_value=(20.0, 15.0)), \
+             patch.object(llm_common, "memory_users", return_value="Android emulator 7 GB"), \
+             patch.dict(os.environ, {"AGENTIC_MEMORY_FORCE": ""}):
+            with self.assertRaisesRegex(RuntimeError, "needs about 25 GB; 20 GB is available and 15 GB is already in swap"):
+                llm_common.memory_guard(25, "the vision model")
+            self.assertIn("tight", llm_common.memory_guard(18, "the vision model"))
+            self.assertIsNone(llm_common.memory_guard(10, "the vision model"))
+            with patch.dict(os.environ, {"AGENTIC_MEMORY_FORCE": "1"}):
+                self.assertIn("tight", llm_common.memory_guard(25, "the vision model"))
+
+    def test_unreadable_memory_never_blocks(self):
+        import llm_common
+        with patch.object(llm_common, "memory_gb", return_value=(0.0, 0.0)):
+            self.assertIsNone(llm_common.memory_guard(25, "x"))
