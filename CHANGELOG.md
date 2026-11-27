@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: `install.sh` showed "0 GB memory" and could not size `--llm`/`--models` on macOS's
+  Python 3.9, because `llm_common.py` used 3.10-only type syntax. A test now runs the installer's
+  memory probe with the system Python.
+
 - Added the `make-demo-video` engine (`skills/make-demo-video/scripts/demo-engine.cjs`, in progress):
   runs a short tour file against a local web app with a drawn cursor, captions and title cards,
   records with a CDP screencast into frames for ffmpeg, and writes `problems.txt`, `cues.txt` and
