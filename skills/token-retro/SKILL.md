@@ -69,8 +69,9 @@ command names and file basenames reach your context.
      file it prints, using the template in that file. Tell the user the path. Include the concrete case,
      the measured cost and what would have helped. Skip findings already listed.
    - Every entry, here and in any `FIX-LOG.md`, starts with the line `agentic-usage where`
-     prints (repository, checkout path, branch, harness) and a `Scope:` line: `all-agents`,
-     `<harness>-only` or `<repo>-only`, with the evidence. A miss seen only in one harness is
+     prints (an improvement repo's name, path and branch; for a working repo only a generic
+     kind, given with `--kind`) and a `Scope:` line: `all-agents`, `<harness>-only` or
+     `<project kind>-only`, with the evidence. A miss seen only in one harness is
      fixed in that harness's own rules file; it becomes `all-agents` once a second harness
      shows it. Never write a git remote URL or account name into these records.
    - Project findings (missing run/test/device scripts, unclear docs that cost a

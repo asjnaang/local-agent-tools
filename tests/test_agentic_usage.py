@@ -267,32 +267,62 @@ class WhereTests(unittest.TestCase):
 
     def run_where(self, folder, home, *extra, **env):
         base = {k: v for k, v in os.environ.items()
-                if k not in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GEMINI_CLI")}
+                if k not in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GEMINI_CLI",
+                             "AGENTIC_IMPROVEMENT_REPOS", "LOCAL_AGENT_TOOLS_ENV")}
         base.update(HOME=str(home), **env)
         return subprocess.run([sys.executable, str(SCRIPT), "where", str(folder), *extra], env=base,
                               capture_output=True, text=True, check=True)
 
-    def test_repo_path_branch_and_harness_without_remote_owner(self):
+    def make_repo(self, home, name="code/demo-repo"):
+        repo = home / name
+        (repo / "src").mkdir(parents=True)
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q", "-b", "feature/x"], check=True)
+        subprocess.run([*git, "remote", "add", "origin", "git@example.com:secret-owner/demo-repo.git"],
+                       check=True)
+        return repo
+
+    def test_improvement_repo_names_repo_path_branch_and_harness_without_remote_owner(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp).resolve()
-            repo = home / "code/demo-repo"
-            (repo / "src").mkdir(parents=True)
-            git = ["git", "-C", str(repo)]
-            subprocess.run([*git, "init", "-q", "-b", "feature/x"], check=True)
-            subprocess.run([*git, "remote", "add", "origin", "git@example.com:secret-owner/demo-repo.git"],
-                           check=True)
-            line = self.run_where(repo / "src", home, CLAUDECODE="1").stdout.strip()
+            repo = self.make_repo(home)
+            line = self.run_where(repo / "src", home, CLAUDECODE="1",
+                                  AGENTIC_IMPROVEMENT_REPOS=str(repo)).stdout.strip()
             self.assertEqual(line, "Where: demo-repo · ~/code/demo-repo (in src) · branch feature/x · claude")
-            info = json.loads(self.run_where(repo, home, "--json", "--harness", "grok").stdout)
-            self.assertEqual((info["repo"], info["path"], info["harness"]), ("demo-repo", "~/code/demo-repo", "grok"))
+            settings = home / "env"
+            settings.write_text(f"export AGENTIC_IMPROVEMENT_REPOS={home}/elsewhere:{repo}\n")
+            info = json.loads(self.run_where(repo, home, "--json", "--harness", "grok",
+                                             LOCAL_AGENT_TOOLS_ENV=str(settings)).stdout)
+            self.assertEqual((info["repo"], info["path"], info["harness"], info["improvement"]),
+                             ("demo-repo", "~/code/demo-repo", "grok", True))
             self.assertNotIn("secret-owner", line + json.dumps(info))
 
-    def test_outside_git_still_names_the_folder(self):
+    def test_working_repo_shows_only_a_generic_kind_and_the_harness(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            repo = self.make_repo(home, "code/secret-product")
+            line = self.run_where(repo / "src", home, CLAUDECODE="1").stdout.strip()
+            self.assertEqual(line, "Where: <generic project kind> · claude")
+            line = self.run_where(repo, home, "--kind", "an Android exploration launcher",
+                                  CODEX_THREAD_ID="t1").stdout.strip()
+            self.assertEqual(line, "Where: an Android exploration launcher · codex")
+            info = json.loads(self.run_where(repo, home, "--json", CLAUDECODE="1").stdout)
+            self.assertFalse(info["improvement"])
+            for leak in ("secret-product", "feature/x", "secret-owner", "code/"):
+                self.assertNotIn(leak, line + json.dumps(info))
+
+    def test_the_tools_own_checkout_counts_as_an_improvement_repo(self):
+        with tempfile.TemporaryDirectory() as temp:
+            info = json.loads(self.run_where(SCRIPT.parent, Path(temp).resolve(), "--json").stdout)
+            self.assertTrue(info["improvement"])
+            self.assertEqual(info["repo"], SCRIPT.resolve().parents[1].name)
+
+    def test_outside_git_is_treated_as_a_working_folder(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp).resolve()
             (home / "notes").mkdir()
             line = self.run_where(home / "notes", home, CODEX_THREAD_ID="t1").stdout.strip()
-            self.assertEqual(line, "Where: (not a git repository) · ~/notes · codex")
+            self.assertEqual(line, "Where: <generic project kind> · codex")
 
 
 class StateTests(unittest.TestCase):

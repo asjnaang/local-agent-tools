@@ -560,14 +560,16 @@ Every entry says where it happened and how far a fix should reach, so a fix for 
 or one repository is not forced on all of them. `agentic-usage where` prints the `Where:` line.
 Scope: `all-agents` (shared rules or the tools; use it once two harnesses show the same
 problem), `<harness>-only` (that agent's own file: CLAUDE.md, Codex AGENTS.md, GEMINI.md, Grok
-rules), `<repo>-only` (that repository's AGENTS.md, docs or scripts).
+rules), `<project kind>-only` (that repository's AGENTS.md, docs or scripts). A working repo is
+named only by a generic kind (`agentic-usage where --kind "an Android exploration launcher"`),
+never by its name, path or branch.
 
 Template (keep each entry under ~12 lines):
 
 ```
-## YYYY-MM-DD — <harness> — <repo>: <one-line task>
-Where: <repo> · <~/path of the checkout> · branch <name> · <harness> (agentic-usage where).
-Scope: <all-agents | harness-only | repo-only> — <why: which harnesses or repos showed it>.
+## YYYY-MM-DD — <harness> — <generic project kind, never its name>: <one-line task>
+Where: <the line agentic-usage where prints: an improvement repo's name, ~/path and branch, or a working repo's generic kind> · <harness>.
+Scope: <all-agents | harness-only | project-kind-only> — <why: which harnesses or projects showed it>.
 Measured: requests N, peak context N, re-read/request N (agentic-usage retro).
 Missed: <rule or tool that applied but was not used, and why>.
 Broken: <tool, exact command, what it returned, what was expected>.
@@ -652,9 +654,29 @@ def current_harness():
     return ""
 
 
-def where(path=None, harness=None):
-    """Repository name, home-relative checkout path, branch and harness of a working folder.
-    The repository name is the checkout folder's: never the remote, which names the owner."""
+GENERIC_KIND = "<generic project kind>"
+
+
+def improvement_roots():
+    """Checkouts whose name and path may appear in the notes: this tool's own repo plus the paths
+    in AGENTIC_IMPROVEMENT_REPOS (':'-separated; environment or ~/.config/local-agent-tools/env),
+    such as your shared rules and skills. Every other checkout counts as a working repo."""
+    listed = os.environ.get("AGENTIC_IMPROVEMENT_REPOS") or user_setting("AGENTIC_IMPROVEMENT_REPOS") or ""
+    roots = [Path(__file__).resolve().parents[1]]
+    roots += [Path(p).expanduser() for p in listed.split(":") if p]
+    found = set()
+    for root in roots:
+        try:
+            found.add(root.resolve())
+        except OSError:
+            pass
+    return found
+
+
+def where(path=None, harness=None, kind=None):
+    """Where a field report or fix happened. An improvement repo gets its name, home-relative path
+    and branch; any other folder is a working repo and gets only a generic kind, because its
+    name, path and branch can identify the product. The remote is never read: it names the owner."""
     folder = Path(path or os.getcwd()).expanduser().resolve()
 
     def git(*args):
@@ -665,7 +687,12 @@ def where(path=None, harness=None):
         return done.stdout.strip() if done.returncode == 0 else ""
 
     top = git("rev-parse", "--show-toplevel")
-    root = Path(top).resolve() if top else folder
+    harness = harness or current_harness()
+    root = Path(top).resolve() if top else None
+    roots = improvement_roots()
+    if root is None or not any(root == r or r in root.parents for r in roots):
+        return {"improvement": False, "kind": kind or GENERIC_KIND, "repo": "", "path": "", "subdir": "",
+                "branch": "", "harness": harness}
     home = Path.home().resolve()
 
     def short(item):
@@ -674,15 +701,16 @@ def where(path=None, harness=None):
         except ValueError:
             return str(item)
 
-    sub = str(folder.relative_to(root)) if top and folder != root else ""
-    return {"repo": root.name if top else "", "path": short(root), "subdir": sub,
-            "branch": (git("branch", "--show-current") or git("rev-parse", "--short", "HEAD")) if top else "",
-            "harness": harness or current_harness()}
+    sub = str(folder.relative_to(root)) if folder != root else ""
+    return {"improvement": True, "kind": "", "repo": root.name, "path": short(root), "subdir": sub,
+            "branch": git("branch", "--show-current") or git("rev-parse", "--short", "HEAD"),
+            "harness": harness}
 
 
 def where_line(info):
-    parts = [info["repo"] or "(not a git repository)",
-             info["path"] + (f" (in {info['subdir']})" if info["subdir"] else "")]
+    if not info["improvement"]:
+        return "Where: " + " · ".join([info["kind"], info["harness"] or "<harness>"])
+    parts = [info["repo"], info["path"] + (f" (in {info['subdir']})" if info["subdir"] else "")]
     if info["branch"]:
         parts.append(f"branch {info['branch']}")
     parts.append(info["harness"] or "<harness>")
@@ -812,6 +840,7 @@ def main(argv=None):
     place = commands.add_parser("where", help="print the Where: line for a field report or fix-log entry")
     place.add_argument("path", nargs="?", help="working folder (default: the current one)")
     place.add_argument("--harness", help="agent name when it cannot be detected (claude, codex, grok, ...)")
+    place.add_argument("--kind", help="generic description of a working repo, e.g. 'an Android exploration launcher'")
     place.add_argument("--json", action="store_true")
     review = commands.add_parser("retro", help="review one session for avoidable token cost")
     review.add_argument("--session", default="latest", help="latest (default), a session id or a log path")
@@ -848,7 +877,7 @@ def main(argv=None):
         return 0
 
     if args.command == "where":
-        info = where(args.path, args.harness)
+        info = where(args.path, args.harness, args.kind)
         print(json.dumps(info, indent=2) if args.json else where_line(info))
         return 0
 
