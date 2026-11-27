@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import statistics
+import subprocess
 import sys
 import tempfile
 from urllib.parse import unquote
@@ -555,10 +556,18 @@ Private to this machine: share an item upstream only after reviewing and removin
 details (`agentic-usage state` prints where this file lives). End a fixed `Broken:`/`Gap:`
 line with `fixed: <commit>`; `scripts/improve.sh` counts lines without it as open.
 
+Every entry says where it happened and how far a fix should reach, so a fix for one agent
+or one repository is not forced on all of them. `agentic-usage where` prints the `Where:` line.
+Scope: `all-agents` (shared rules or the tools; use it once two harnesses show the same
+problem), `<harness>-only` (that agent's own file: CLAUDE.md, Codex AGENTS.md, GEMINI.md, Grok
+rules), `<repo>-only` (that repository's AGENTS.md, docs or scripts).
+
 Template (keep each entry under ~12 lines):
 
 ```
-## YYYY-MM-DD — <harness> — <project basename>: <one-line task>
+## YYYY-MM-DD — <harness> — <repo>: <one-line task>
+Where: <repo> · <~/path of the checkout> · branch <name> · <harness> (agentic-usage where).
+Scope: <all-agents | harness-only | repo-only> — <why: which harnesses or repos showed it>.
 Measured: requests N, peak context N, re-read/request N (agentic-usage retro).
 Missed: <rule or tool that applied but was not used, and why>.
 Broken: <tool, exact command, what it returned, what was expected>.
@@ -632,6 +641,52 @@ def state_paths(create=False):
         if not (root / "README.md").exists():
             (root / "README.md").write_text(NOTES_README)
     return {k: str(v) for k, v in paths.items()}
+
+
+def current_harness():
+    """The agent running this command, from the variables each harness sets; '' when unknown."""
+    for name, variables in (("claude", ("CLAUDECODE",)), ("codex", ("CODEX_THREAD_ID", "CODEX_SANDBOX")),
+                            ("gemini", ("GEMINI_CLI",))):
+        if any(os.environ.get(v) for v in variables):
+            return name
+    return ""
+
+
+def where(path=None, harness=None):
+    """Repository name, home-relative checkout path, branch and harness of a working folder.
+    The repository name is the checkout folder's: never the remote, which names the owner."""
+    folder = Path(path or os.getcwd()).expanduser().resolve()
+
+    def git(*args):
+        try:
+            done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return done.stdout.strip() if done.returncode == 0 else ""
+
+    top = git("rev-parse", "--show-toplevel")
+    root = Path(top).resolve() if top else folder
+    home = Path.home().resolve()
+
+    def short(item):
+        try:
+            return "~/" + str(item.relative_to(home)) if item != home else "~"
+        except ValueError:
+            return str(item)
+
+    sub = str(folder.relative_to(root)) if top and folder != root else ""
+    return {"repo": root.name if top else "", "path": short(root), "subdir": sub,
+            "branch": (git("branch", "--show-current") or git("rev-parse", "--short", "HEAD")) if top else "",
+            "harness": harness or current_harness()}
+
+
+def where_line(info):
+    parts = [info["repo"] or "(not a git repository)",
+             info["path"] + (f" (in {info['subdir']})" if info["subdir"] else "")]
+    if info["branch"]:
+        parts.append(f"branch {info['branch']}")
+    parts.append(info["harness"] or "<harness>")
+    return "Where: " + " · ".join(parts)
 
 
 def retro_store():
@@ -754,6 +809,10 @@ def main(argv=None):
     state = commands.add_parser("state", help="print (and create) the local folder for retros, "
                                 "field reports and improvement logs")
     state.add_argument("--json", action="store_true")
+    place = commands.add_parser("where", help="print the Where: line for a field report or fix-log entry")
+    place.add_argument("path", nargs="?", help="working folder (default: the current one)")
+    place.add_argument("--harness", help="agent name when it cannot be detected (claude, codex, grok, ...)")
+    place.add_argument("--json", action="store_true")
     review = commands.add_parser("retro", help="review one session for avoidable token cost")
     review.add_argument("--session", default="latest", help="latest (default), a session id or a log path")
     review.add_argument("--cwd", help="pick the latest session started in this directory or below")
@@ -786,6 +845,11 @@ def main(argv=None):
                   "set AGENTIC_STATE_DIR to a writable folder", file=sys.stderr)
             return 1
         print(json.dumps(paths, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in paths.items()))
+        return 0
+
+    if args.command == "where":
+        info = where(args.path, args.harness)
+        print(json.dumps(info, indent=2) if args.json else where_line(info))
         return 0
 
     if args.command == "retro":
