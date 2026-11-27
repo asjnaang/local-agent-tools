@@ -93,9 +93,9 @@ def main():
     if (runtime / '.venv').exists() and not previous:
         raise SystemExit('Conflict: refusing to modify an unowned existing .venv')
     assets = {runtime / 'bin' / name: (ROOT / 'bin' / name).read_bytes() for name in MODULES}
-    roster = (ROOT / 'skills/local-agentic-tools/references/llm-roster.json').read_bytes()
+    roster = (ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_bytes()
     assets[runtime / 'bin/llm-roster.json'] = roster
-    assets[runtime / 'skills/local-agentic-tools/references/llm-roster.json'] = roster
+    assets[runtime / 'skills/local-agent-tools/references/llm-roster.json'] = roster
     for name in SKILLS:
         assets[skillsdir / name / 'SKILL.md'] = (ROOT / 'skills' / name / 'SKILL.md').read_bytes()
     suite = ROOT / 'benchmarks/compact/cases'

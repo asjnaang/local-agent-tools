@@ -1,6 +1,6 @@
 Goal: publish a reliable local browser and compact toolkit.
 Decision: Use a pinned browser package because repeatable installs matter.
 Constraint: Never download model weights automatically.
-Touched skills/local-agentic-tools/references/browser.md and bin/llm_compact.py.
+Touched skills/local-agent-tools/references/browser.md and bin/llm_compact.py.
 Test: 94 Python tests passed. Two UI visual baselines failed due to select-arrow pixel differences.
 Next: compare the compact against the source transcript before publishing.

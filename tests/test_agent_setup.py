@@ -488,7 +488,7 @@ class RulesTests(unittest.TestCase):
 
     def test_existing_router_pointer_is_respected(self):
         claude = self.home / ".claude/CLAUDE.md"
-        claude.write_text("Read ~/.agents/skills/local-agentic-tools/SKILL.md for local tools.\n")
+        claude.write_text("Read ~/.agents/skills/local-agent-tools/SKILL.md for local tools.\n")
         self.assertIn("already points", self.rules("--apply", "--harness", "claude"))
         self.assertNotIn("local-agent-tools:begin", claude.read_text())
 

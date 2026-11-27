@@ -1,6 +1,6 @@
 ---
 name: computer-use
-description: Native macOS GUI computer-use via Cua Driver. Background AX snapshots and element clicks without stealing the pointer. Use for installing, clicking through, and verifying real apps. Files, PDFs, images, and browser pages stay on other local-agentic-tools recipes.
+description: Native macOS GUI computer-use via Cua Driver. Background AX snapshots and element clicks without stealing the pointer. Use for installing, clicking through, and verifying real apps. Files, PDFs, images, and browser pages stay on other local-agent-tools recipes.
 ---
 
 # Computer use
@@ -12,12 +12,12 @@ on screen, then continue the user's task. Cua Driver owns desktop input.
 
 | Surface | Load |
 | --- | --- |
-| Native app windows, installers, IDE Hosts, Settings | This skill, then [computer-use recipe](../local-agentic-tools/references/computer-use.md) and the **cua-driver** skill if present |
-| Let the local model drive an app (Android, macOS, Android Studio, VS Code) | `agentic-ui-agent android\|mac`, `agentic-web-agent --cdp`: [recipe › Local-model app agent](../local-agentic-tools/references/computer-use.md) |
-| http(s) pages | [browser](../local-agentic-tools/references/browser.md) |
+| Native app windows, installers, IDE Hosts, Settings | This skill, then [computer-use recipe](../local-agent-tools/references/computer-use.md) and the **cua-driver** skill if present |
+| Let the local model drive an app (Android, macOS, Android Studio, VS Code) | `agentic-ui-agent android\|mac`, `agentic-web-agent --cdp`: [recipe › Local-model app agent](../local-agent-tools/references/computer-use.md) |
+| http(s) pages | [browser](../local-agent-tools/references/browser.md) |
 | Saved screenshots / OCR | [image-efficient](../image-efficient/SKILL.md) |
 | PDFs | [pdf-efficient](../pdf-efficient/SKILL.md) |
-| Source, git, tests | [code](../local-agentic-tools/references/code.md) |
+| Source, git, tests | [code](../local-agent-tools/references/code.md) |
 
 One desktop controller: Cua Driver. Do not add `open -a`, `osascript activate`,
 or `cliclick`. Do not register a second computer-use MCP next to `cua-driver`.

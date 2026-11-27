@@ -11,7 +11,7 @@ from pathlib import Path
 
 SHARED = '~/.agents/skills'  # canonical install location (Agent Skills convention)
 # Skills this pack installs; every harness must see all of them.
-SKILLS = ('local-agentic-tools', 'pdf-efficient', 'image-efficient', 'local-llm',
+SKILLS = ('local-agent-tools', 'pdf-efficient', 'image-efficient', 'local-llm',
           'local-compact', 'local-compact-test', 'changelog', 'computer-use', 'token-retro',
           'make-demo-video')
 

@@ -2,6 +2,20 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-11-27 — Router skill still carried the retired repo name
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (every harness loads the router skill by this folder name)
+- **Problem:** the repo was renamed to local-agent-tools, but the router skill, its folder, the rules block and 44
+  files still used the old literal `local-agentic-tools`.
+- **Cause:** the rename covered the repo, not the skill name and the paths built from it.
+- **Fix:** `skills/local-agentic-tools/` becomes `skills/local-agent-tools/` (`name: local-agent-tools`), with every
+  reference updated: installer, harness list, agent-setup router, rules block, docs, tests and fixtures. On reinstall,
+  the installer prunes the old unchanged skill copies.
+- **Verified:** no tracked file has the old literal; 295 tests pass; `check-fresh-install.sh --like-new-mac` passes;
+  benchmark `correct=9/9`.
+- **Commit:** this commit
+
 ## 2026-11-27 — make-demo-video: MP4 one final dwell too long
 
 - **Problem:** the seed assembler made a 33.6 s MP4 from 29.5 s of recorded frames.

@@ -54,7 +54,7 @@ def doctor() -> dict:
         "present": binary is not None,
         "trials": str(TRIALS),
         "skill": str(ROOT / "skills/computer-use/SKILL.md"),
-        "recipe": str(ROOT / "skills/local-agentic-tools/references/computer-use.md"),
+        "recipe": str(ROOT / "skills/local-agent-tools/references/computer-use.md"),
         "second_mcp": False,
     }
     if not binary:

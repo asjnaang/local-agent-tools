@@ -54,7 +54,7 @@ verifies the links, warns about rules loaded twice, and lists which skills each 
 
 ## Agents without skills or global rules
 
-Point the agent at `~/.agents/skills/local-agentic-tools/SKILL.md` through whatever rules
+Point the agent at `~/.agents/skills/local-agent-tools/SKILL.md` through whatever rules
 mechanism it has, or paste the block from `rules/local-agent-tools.md`. An agent without a
 skill registry can read that file and its relative links directly. A cloud chat or remote
 container cannot reach your Mac; it needs its own installation.

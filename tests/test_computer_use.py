@@ -19,7 +19,7 @@ class ComputerUseCliTests(unittest.TestCase):
         self.assertTrue((ROOT / "computer-use" / "README.md").is_file())
         self.assertTrue((ROOT / "computer-use" / "trials").is_dir())
         self.assertTrue((ROOT / "skills/computer-use/SKILL.md").is_file())
-        self.assertTrue((ROOT / "skills/local-agentic-tools/references/computer-use.md").is_file())
+        self.assertTrue((ROOT / "skills/local-agent-tools/references/computer-use.md").is_file())
         skill = (ROOT / "skills/computer-use/SKILL.md").read_text()
         self.assertIn("cua-driver", skill)
         self.assertIn("computer-use/cli.py", skill)

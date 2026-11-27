@@ -30,8 +30,8 @@ class ToolboxCLITests(unittest.TestCase):
         self.assertEqual(tool['node_profile'], 'browser')
         self.assertNotIn('formula', tool)
         self.assertIn('snapshot -i', shown['recipe'])
-        package = json.loads((ROOT / 'skills/local-agentic-tools/references/browser/package.json').read_text())
-        lock = json.loads((ROOT / 'skills/local-agentic-tools/references/browser/package-lock.json').read_text())
+        package = json.loads((ROOT / 'skills/local-agent-tools/references/browser/package.json').read_text())
+        lock = json.loads((ROOT / 'skills/local-agent-tools/references/browser/package-lock.json').read_text())
         self.assertEqual(package['dependencies']['agent-browser'], '0.43.0')
         self.assertEqual(lock['packages']['node_modules/agent-browser']['version'], '0.43.0')
         self.assertIn('integrity', lock['packages']['node_modules/agent-browser'])
@@ -102,7 +102,7 @@ class ToolboxCLITests(unittest.TestCase):
         rows = {t['id']: t for t in json.loads(p.stdout)['tools']}
         self.assertIn('pandoc', rows)
         self.assertIn('7z', rows)
-        catalog = json.loads((ROOT / 'skills/local-agentic-tools/references/catalog.json').read_text())
+        catalog = json.loads((ROOT / 'skills/local-agent-tools/references/catalog.json').read_text())
         indexed = {t['id']: t for t in catalog['tools']}
         for tool_id in ('pandoc', '7z'):
             tool = indexed[tool_id]
@@ -156,7 +156,7 @@ class ToolboxCLITests(unittest.TestCase):
             self.assertFalse(target.exists())
 
     def test_catalog_links_and_exact_node_versions(self):
-        data = ROOT / 'skills/local-agentic-tools/references'
+        data = ROOT / 'skills/local-agent-tools/references'
         catalog = json.loads((data / 'catalog.json').read_text())
         ids = [t['id'] for t in catalog['tools']]
         self.assertEqual(len(ids), len(set(ids)))
