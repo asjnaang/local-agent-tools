@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: `install.sh` showed "0 GB memory" and could not size `--llm`/`--models` on macOS's
+  Python 3.9, because `llm_common.py` used 3.10-only type syntax. A test now runs the installer's
+  memory probe with the system Python.
+
 - Field reports and fix logs now say where each problem happened and how far its fix should
   reach: a `Where:` line from the new
   `agentic-usage where`, and a `Scope:` line (`all-agents`, one harness, or one repository).
