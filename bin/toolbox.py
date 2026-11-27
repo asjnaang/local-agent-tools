@@ -51,11 +51,20 @@ def doctor(catalog, profile, state):
             'note': 'Presence only; readiness, permissions, model quality and agent discovery are untested.'}
 
 
-def install_steps(catalog, profile, state):
+# Profiles setup offers as one bundle; intelligence, alternatives and desktop stay opt-in or manual.
+SETUP_PROFILES = ('core', 'code', 'data', 'media', 'browser', 'mcp', 'benchmark')
+
+
+def install_steps(catalog, profile, state, copyleft=False, skipped=None):
     steps, manual, seen = [], [], set()
     for tool in selected(catalog, profile):
         pending = (state / tool['node_profile'] / '.agentic-pending.json').exists() if tool.get('node_profile') else False
         if executable(tool, state) and not pending:
+            continue
+        if tool.get('copyleft') and not copyleft:  # GPL/AGPL tools need an explicit yes
+            if skipped is not None and tool['id'] not in {t['id'] for t in skipped}:
+                skipped.append({'id': tool['id'], 'formula': tool['formula'], 'license': tool['copyleft'],
+                                'purpose': tool['purpose']})
             continue
         if tool.get('formula'):
             key = tool['formula']
@@ -162,6 +171,46 @@ def apply_steps(steps, state):
     return {'exit_code': 0, 'results': results}
 
 
+def setup_plan(catalog, state, copyleft=False):
+    """Everything setup would add from SETUP_PROFILES, grouped by profile, one step per formula or Node
+    profile (deduplicated across profiles), plus what is already present and what stays manual."""
+    groups, steps, seen, skipped, manual = [], [], set(), [], []
+    for profile in SETUP_PROFILES:
+        found, missing = [], []
+        for tool in selected(catalog, profile):
+            (found if executable(tool, state) else missing).append(tool)
+        group_steps, group_manual = install_steps(catalog, profile, state, copyleft, skipped)
+        manual += [m for m in group_manual if m not in manual
+                   and not m.startswith(('agentic-', 'agent-setup'))]  # this pack installs those
+        adds = []
+        for step in group_steps:
+            key = step.get('profile') or step['argv'][-1]
+            tools = [t for t in missing if (t.get('node_profile') == step.get('profile') if step['kind'] == 'npm'
+                                            else 'homebrew/core/' + t.get('formula', '') == step['argv'][-1])]
+            if key not in seen:
+                seen.add(key)
+                steps.append(step)
+            adds += [{'id': t['id'], 'purpose': t['purpose'], 'via': step['kind']} for t in tools
+                     if t['id'] not in {a['id'] for g in groups for a in g['add']}]
+        groups.append({'profile': profile, 'add': adds, 'present': [t['id'] for t in found]})
+    managers = sorted({step['argv'][0] for step in steps})
+    return {'groups': groups, 'steps': steps, 'copyleft_skipped': skipped, 'manual': manual,
+            'missing_managers': [m for m in managers if not shutil.which(m)]}
+
+
+def apply_setup(plan, state):
+    """Run every step whose manager exists; keep going past a failure and report each one."""
+    results = []
+    for step in plan['steps']:
+        if step['argv'][0] in plan['missing_managers']:
+            results.append({'argv': step['argv'], 'exit_code': None, 'skipped': 'missing ' + step['argv'][0]})
+            continue
+        outcome = apply_steps([step], state)
+        results += outcome['results']
+    failed = [r for r in results if r.get('exit_code')]
+    return {'results': results, 'exit_code': 1 if failed else 0}
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
@@ -184,7 +233,11 @@ def main():
     install = commands.add_parser('install')
     install.add_argument('--profile', required=True)
     install.add_argument('--apply', action='store_true')
-    for command in (show, check, install):
+    install.add_argument('--copyleft', action='store_true', help='also install GPL/AGPL tools in the profile')
+    setup = commands.add_parser('setup', help='plan (or --apply) every tool setup offers, in one go')
+    setup.add_argument('--apply', action='store_true')
+    setup.add_argument('--copyleft', action='store_true', help='also install the GPL/AGPL media tools')
+    for command in (show, check, install, setup):
         command.add_argument('--state-dir', type=Path, default=STATE)
     args = parser.parse_args()
     DATA = args.data_dir.expanduser().absolute()
@@ -212,8 +265,18 @@ def main():
     if args.command == 'doctor':
         print(json.dumps(doctor(catalog, args.profile, state)))
         return 0
-    steps, manual = install_steps(catalog, args.profile, state)
-    result = {'applied': False, 'steps': steps, 'manual': manual,
+    if args.command == 'setup':
+        plan = setup_plan(catalog, state, args.copyleft)
+        result = {'applied': False, **plan}
+        if args.apply:
+            result.update(apply_setup(plan, state))
+            result['applied'] = True
+        print(json.dumps(result))
+        return result.get('exit_code', 0)
+    skipped = []
+    steps, manual = install_steps(catalog, args.profile, state, args.copyleft, skipped)
+    manual += [t['id'] for t in skipped]
+    result = {'applied': False, 'steps': steps, 'manual': manual, 'copyleft_skipped': skipped,
               'note': 'Homebrew versions resolve at install time; Node dependencies use committed integrity locks. No MCP registration or server startup.'}
     if args.apply:
         # Preflight every selected dependency manager before the first mutation.

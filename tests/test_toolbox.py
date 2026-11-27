@@ -1,6 +1,8 @@
 """Public catalog behavior and selective installation boundaries."""
 import importlib.util
 import json
+import shutil
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +17,39 @@ CLI = ROOT / 'bin/toolbox.py'
 class ToolboxCLITests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, str(CLI), *args], capture_output=True, text=True)
+
+    def run_bare(self, *args):  # a Mac with none of the tools on PATH, and an empty state folder
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state)
+        return subprocess.run([sys.executable, str(CLI), *args, '--state-dir', state], capture_output=True,
+                              text=True, env={**os.environ, 'PATH': '/nonexistent'})
+
+    def test_copyleft_media_tools_need_an_explicit_flag(self):
+        plain = json.loads(self.run_bare('install', '--profile', 'media').stdout)
+        planned = {s['argv'][-1] for s in plain['steps']}
+        self.assertIn('homebrew/core/qpdf', planned)
+        self.assertFalse({'homebrew/core/ffmpeg', 'homebrew/core/mupdf-tools', 'homebrew/core/poppler'} & planned)
+        self.assertIn('ffmpeg', plain['manual'])
+        both = json.loads(self.run_bare('install', '--profile', 'media', '--copyleft').stdout)
+        self.assertIn('homebrew/core/ffmpeg', {s['argv'][-1] for s in both['steps']})
+
+    def test_setup_plans_every_offered_profile_once(self):
+        plan = json.loads(self.run_bare('setup').stdout)
+        self.assertEqual([g['profile'] for g in plan['groups']],
+                         ['core', 'code', 'data', 'media', 'browser', 'mcp', 'benchmark'])
+        keys = [s.get('profile') or s['argv'][-1] for s in plan['steps']]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual({t['id'] for t in plan['copyleft_skipped']}, {'mutool', 'pdftotext', 'ffmpeg', 'ffprobe'})
+        self.assertFalse([m for m in plan['manual'] if m.startswith('agentic-')])
+        self.assertEqual(plan['missing_managers'], ['brew', 'npm'])
+        added = {t['id'] for g in plan['groups'] for t in g['add']}
+        self.assertTrue({'ripgrep', 'ruff', 'duckdb', 'tesseract', 'agent-browser'} <= added)
+
+    def test_setup_apply_skips_steps_whose_manager_is_missing(self):
+        result = json.loads(self.run_bare('setup', '--apply').stdout)
+        self.assertTrue(result['applied'])
+        self.assertTrue(result['results'])
+        self.assertTrue(all(r.get('skipped') for r in result['results']))
 
     def test_query_mlx_lists_local_llm_entries(self):
         p = self.run_cli('list', '--query', 'mlx', '--limit', '50')
