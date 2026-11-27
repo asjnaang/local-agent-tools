@@ -3,10 +3,14 @@
 ## Unreleased
 
 - Field reports and fix logs now say where each problem happened and how far its fix should
-  reach: a `Where:` line (repository, checkout path, branch, agent) from the new
+  reach: a `Where:` line from the new
   `agentic-usage where`, and a `Scope:` line (`all-agents`, one harness, or one repository).
   A mistake only one agent makes is fixed in that agent's rules, not forced on every agent.
-  The repository name comes from the checkout folder, never the git remote or account.
+  Improvement repos (these tools, plus the paths in `AGENTIC_IMPROVEMENT_REPOS`, set in the
+  environment or `~/.config/local-agent-tools/env`)
+  get their name, path and branch; any other repo is a working repo and gets only a generic
+  kind (`--kind`), since its name, path or branch can identify the product. The git remote
+  and account are never read.
 
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
