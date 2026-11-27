@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Field reports and fix logs now say where each problem happened and how far its fix should
+  reach: a `Where:` line (repository, checkout path, branch, agent) from the new
+  `agentic-usage where`, and a `Scope:` line (`all-agents`, one harness, or one repository).
+  A mistake only one agent makes is fixed in that agent's rules, not forced on every agent.
+  The repository name comes from the checkout folder, never the git remote or account.
+
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
   tool selection and verification for each hook entry point.

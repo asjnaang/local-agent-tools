@@ -24,6 +24,11 @@ them; quote only the reviewed, de-identified case in a PR.
 4. `python3 benchmarks/efficiency/run.py --verbose`: the largest case by tokens, only when
    the inputs above are empty.
 
+Each record carries `Where:` (repository, path, branch, harness) and `Scope:`. Fix at that
+scope: an `all-agents` item in the tools or shared rules, a `<harness>-only` item in that
+harness's rules file, a `<repo>-only` item in that repository (not here). Before widening a
+scope, check the other records for the same problem from another harness or repository.
+
 ## Loop (one item per pass)
 
 1. Pick one item. Write its success check first: the failing test, the benchmark case, or the

@@ -110,6 +110,7 @@ agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task
 agentic-usage retro --harness claude --cwd "$PWD"   # this session's avoidable token cost
 agentic-usage state                          # where your retros and field reports are kept
+agentic-usage where                          # the Where: line for a field report or fix log
 agent-setup rules                            # preview the rules block for each agent
 ```
 
