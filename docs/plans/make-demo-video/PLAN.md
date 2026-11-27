@@ -73,6 +73,10 @@ don't rederive.
      registered skills, so routing to this one before it is registered would point at a missing file.
 7. **Agent hooks:** if `agentic-tools list` should show the skill, register it the way the other skills are.
    *Check:* `agentic-tools list --query video` lists it.
+   *Done 2026-11-27:* listed in `SKILLS`. The installer ships `scripts/`, `references/` and `examples/`, and the
+   uninstaller removes them through the manifest. A routing row and a catalog entry (`media` profile, needs node,
+   ffmpeg and agentic-media) are added. `bin/toolbox.py list --query video` and `--query demo` list it, and
+   `scripts/check-fresh-install.sh --like-new-mac` passes. This Mac's installed copy updates on the next `./install.sh`.
 8. **Commit** one coherent change per item, locally. Push only when the user says so.
 
 ## Done when

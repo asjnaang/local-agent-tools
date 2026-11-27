@@ -28,3 +28,6 @@ CLI help and project checks own exact flags. These optional third-party tools
 are indexed, not all installed by the profile. Use existing equivalents before
 adding large dependency trees. Artifact creation follows the installed format
 skill and its rendering/verification requirements.
+
+Scripted demo videos of a local web UI (drawn cursor, captions, cue sheet, `.srt`, frame QA) are made with the
+`make-demo-video` skill: read its `SKILL.md`. Needs Node, Chrome, `ffmpeg` and `agentic-media`; nothing is downloaded.
