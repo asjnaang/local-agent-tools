@@ -21,6 +21,9 @@ don't rederive.
 2. **Install the sample** into `$SAMPLES_DIR/datasette-demo/`: a venv with pinned `datasette==0.65.6` (and at most one
    chart plugin, also pinned), plus `make_data.py` for the synthetic data. *Check:* `datasette --version`, and
    `curl -s localhost:8001/-/versions.json` returns 200.
+   *Done 2026-11-27:* uv venv with a `--generate-hashes` lockfile (28 packages, no plugin yet), `make_data.py`
+   builds 400 sessions and 8,506 tool calls from a fixed seed, `metadata.json` sets facets and the canned query
+   `local_share_by_agent`. Both checks pass. Serve with `datasette serve agent_sessions.db -m metadata.json -p 8001`.
 3. **Engine** `skills/make-demo-video/scripts/demo-engine.cjs`, built from `seed/engine-sketch.cjs`:
    - It exports `run(tour, opts)`. The tour is a module exporting `async (t) => { await t.chapter(...); await t.point(...) }`.
    - Options: `APP_URL`, `SPEED`, `DRY`, `RECORD`, `VIEWPORT`.
