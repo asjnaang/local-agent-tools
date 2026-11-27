@@ -5,8 +5,8 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 
 ## In progress
 
-- **`ui-demo-video` skill: scripted, captioned UI demo videos and UI checks with local tools.** Intent, decisions,
-  steps and the app-neutral seed engine are in `docs/plans/ui-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
+- **`make-demo-video` skill: scripted, captioned UI demo videos and UI checks with local tools.** Intent, decisions,
+  steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
 ## Before the first public push
