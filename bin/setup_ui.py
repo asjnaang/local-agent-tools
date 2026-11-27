@@ -6,6 +6,9 @@ Runs on the system python3 (3.9 on a new Mac), so keep it 3.9-compatible and std
     setup_ui.py installed|preflight    summarize bin/install_runtime.py JSON
     setup_ui.py rules                  summarize `agent_setup.py rules --json`
     setup_ui.py rules-count KIND       print how many files are pending (KIND: direct|linked)
+    setup_ui.py tools [--copyleft]     summarize `toolbox.py setup` JSON: what, how, and why it saves tokens
+    setup_ui.py tools-done             summarize `toolbox.py setup --apply` JSON
+    setup_ui.py tools-count KIND       print how many installs are pending (KIND: steps|copyleft)
 """
 import json
 import os
@@ -106,6 +109,75 @@ def rules_count(kind):
     print(sum(1 for item in data.get('files', []) if want(item['action'])))
 
 
+# What each helper-tool group does for the agent, in the user's terms: (title, how it saves tokens).
+GROUPS = {
+    'core': ('Search and logs', 'scoped code search, so agents read matching lines instead of whole files'),
+    'code': ('Code checks', 'lint, structural search and secret scans run here; agents read the short result'),
+    'data': ('Data questions', 'DuckDB answers SQL over CSV, JSON and Parquet; agents read the answer, not the file'),
+    'media': ('PDFs, scans and images', 'the pdf and image skills read text and crops here instead of sending pages as images'),
+    'browser': ('Browser testing', 'agents drive pages through small accessibility snapshots instead of screenshots'),
+    'mcp': ('Browser tools for MCP agents', 'the same for agents that use MCP; registered only when you ask'),
+    'benchmark': ('Benchmarks', 'time commands here to check a change is really faster'),
+}
+COPYLEFT_WHY = ('video frames and search (agentic-media frames/watch, make-demo-video) and fast PDF text')
+
+
+def tools(copyleft=False):
+    data = read_json()
+    if data is None:
+        return
+    groups = [g for g in data.get('groups', []) if g['add']]
+    present = sum(len(g['present']) for g in data.get('groups', []))
+    for group in groups:
+        title, why = GROUPS.get(group['profile'], (group['profile'], ''))
+        print('   • %s: %s' % (title, ', '.join(t['id'] for t in group['add'])))
+        if why:
+            print('     ' + paint('dim', why))
+    if not groups:
+        print('   • ' + paint('dim', 'All %d helper tools are already on this Mac.' % present))
+    elif present:
+        print('   ' + paint('dim', 'Already on this Mac: %d more.' % present))
+    skipped = data.get('copyleft_skipped', [])
+    if skipped and not copyleft:
+        seen, names = set(), []
+        for t in skipped:  # one entry per formula: ffmpeg also provides ffprobe
+            if t.get('formula') not in seen:
+                seen.add(t.get('formula'))
+                names.append('%s (%s)' % (t['id'], t['license'].split('-')[0]))
+        names = ', '.join(names)
+        print('   • Optional, copyleft licences: ' + names)
+        print('     ' + paint('dim', 'for ' + COPYLEFT_WHY + '; installed only if you say so'))
+    managers = data.get('missing_managers', [])
+    if managers and data.get('steps'):
+        hint = {'brew': 'Homebrew (https://brew.sh)', 'npm': 'Node.js (brew install node)'}
+        print('   ' + paint('note', 'Needs %s first; those tools are skipped until then.'
+                            % ' and '.join(hint.get(m, m) for m in managers)))
+
+
+def tools_done():
+    data = read_json()
+    if data is None:
+        return
+    results = data.get('results', [])
+    done = [r for r in results if r.get('exit_code') == 0]
+    failed = [r for r in results if r.get('exit_code')]
+    waiting = [r for r in results if r.get('skipped')]
+    if not results:
+        print(paint('ok', 'Helper tools: all already installed.'))
+        return
+    if done:
+        print(paint('ok', 'Helper tools installed: %d.' % len(done)))
+    for item in failed:
+        print(paint('note', 'Could not install %s; log: %s' % (item['argv'][-1].split('/')[-1], tilde(item['log']))))
+    if waiting:
+        print(paint('note', '%d skipped (%s).' % (len(waiting), waiting[0]['skipped'])))
+
+
+def tools_count(kind):
+    data = read_json() or {}
+    print(len(data.get('steps', [])) if kind == 'steps' else len(data.get('copyleft_skipped', [])))
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -119,6 +191,12 @@ def main(argv):
         rules()
     elif command == 'rules-count':
         rules_count(argv[1])
+    elif command == 'tools':
+        tools('--copyleft' in argv[1:])
+    elif command == 'tools-done':
+        tools_done()
+    elif command == 'tools-count':
+        tools_count(argv[1])
     else:
         print('setup_ui: unknown command %s' % command, file=sys.stderr)
         return 2

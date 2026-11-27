@@ -1,8 +1,10 @@
 #!/bin/bash
 # local-agent-tools setup. Never overwrites your files: conflicts stop setup, edits are kept.
 #
-#   ./install.sh                 one-click: tools + skills, and the rules block in each agent's
+#   ./install.sh                 shows everything it will do and asks once: tools + skills, the
+#                                helper tools (Homebrew/npm) and the rules block in each agent's
 #                                rules file (backup first; symlinked/git-tracked files preview only)
+#   ./install.sh --yes           the same without the question (no copyleft tools unless asked)
 #   ./install.sh --plan          show everything it would do; change nothing
 #   ./install.sh --interactive   ask before each step and show each rules change first
 #   ./install.sh --uninstall     remove what setup installed (add --dry-run to preview)
@@ -12,6 +14,8 @@
 #   --llm               on-device model runtime (Python packages only; no model weights)
 #   --models            with --llm: also download the models this Mac's memory suits (text, agent, eyes, video)
 #   --with-autorepair   login agent that checks and repairs the install every 4 hours
+#   --copyleft-tools    also install the GPL/AGPL helper tools (ffmpeg, mupdf-tools, poppler)
+#   --no-tools          skip the Homebrew/npm helper tools
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -19,10 +23,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 TOOLS=ask COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
-        --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
+        --locked) LOCKED=1 ;;
+        --no-terminal) TOOLS=0; NOTERM=1 ;;  # internal: default run without a Terminal to ask in  # internal: this run already holds the install lock
         --expect-plan=*) APPROVED=(--expect-plan "${ARG#--expect-plan=}") ;;  # internal: the reviewed rules plan
         --plan) MODE=plan ;;
         --interactive) MODE=interactive ;;
@@ -32,8 +37,12 @@ for ARG in "$@"; do
         --models) LLM=1; MODELS=1 ;;
         --with-autorepair) AUTOREPAIR=1 ;;
         --no-rules) RULES=0 ;;
+        --yes) [[ "$TOOLS" == 0 ]] || TOOLS=1 ;;
+        --tools) TOOLS=1 ;;  # internal: the helper tools were approved
+        --no-tools) TOOLS=0 ;;
+        --copyleft-tools) COPYLEFT=1 ;;
         --include-linked) LINKED=(--include-linked) ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) ARGS+=("$ARG") ;;
     esac
 done
@@ -60,7 +69,17 @@ ask() {  # ask "question" default(y|n) -> 0 for yes
     fi
     reply="${reply:-$2}"; [[ "$reply" =~ ^[Yy] ]]
 }
-step() { echo; say header "Step $1 of 4 · $2"; }
+choose() {  # choose "question" -> prints y, a or n; same no-answer rule as ask
+    local reply
+    if ! read -r -p "   $1 [Y]es · [a]lso the copyleft tools · [n]o " reply </dev/tty; then
+        echo >&2; echo "Setup stopped: no answer was typed. Nothing was changed." >&2; exit 1
+    fi
+    case "${reply:-y}" in [Aa]*) echo a ;; [Yy]*) echo y ;; *) echo n ;; esac
+}
+step() { echo; say header "Step $1 of 5 · $2"; }
+TOOLBOX=(python3 "$ROOT/bin/toolbox.py" --data-dir "$ROOT/skills/local-agentic-tools/references")
+tools_plan() { "${TOOLBOX[@]}" setup $([[ "$COPYLEFT" == 1 ]] && echo --copyleft); }
+has_tty() { { : </dev/tty; } 2>/dev/null; }
 ram_gb() { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
 NOARGS=()
 for ARG in ${ARGS[@]+"${ARGS[@]}"}; do [[ "$ARG" == --check ]] || NOARGS+=("$ARG"); done
@@ -76,17 +95,20 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} | "${UI[@]}" preflight \
         || say note "Setup would stop here. The message above names the file that is in the way."
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
+    echo; echo "Helper tools (Homebrew and npm):"
+    tools_plan | "${UI[@]}" tools $([[ "$COPYLEFT" == 1 ]] && echo --copyleft)
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Optional, only if you ask for them:"
     echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
     echo "   --models            with the runtime, download the models this Mac's memory suits"
     echo "   --with-autorepair   check and repair the tools every 4 hours"
+    echo "   --copyleft-tools    also the GPL/AGPL helper tools (video frames, fast PDF text)"
     exit 0
 fi
 
 if [[ "$MODE" == interactive ]]; then
-    if ! { : </dev/tty; } 2>/dev/null; then
+    if ! has_tty; then
         echo "Interactive setup needs a Terminal window to ask its questions; nothing was changed." >&2
         echo "Run ./install.sh --interactive in Terminal, or ./install.sh --plan to preview." >&2
         exit 1
@@ -100,7 +122,7 @@ like reading PDFs, screenshots and long logs or searching code, to small tools t
 run here on your Mac. Less is sent to the cloud model, so sessions use fewer tokens
 and those files stay on this machine.
 
-Setup takes about a minute in 4 short steps. Press Return to accept the suggested
+Setup takes a few minutes in 5 short steps. Press Return to accept the suggested
 answer (the capital letter). You can remove everything later with one command.
 INTRO
     step 1 "Install the tools"
@@ -113,7 +135,21 @@ fi
 SETUP=(python3 "$ROOT/bin/agent_setup.py")
 
 if [[ "$MODE" == interactive ]]; then
-    step 2 "Let your agents know the tools exist"
+    step 2 "Helper tools"
+    if [[ "$TOOLS" == 0 ]]; then
+        echo "   Skipped: you chose --no-tools."
+    else
+        echo "   Small command-line programs the skills call, installed with Homebrew and npm."
+        echo "   Each one lets an agent get a short answer here instead of reading a whole file:"
+        echo
+        PLAN=$(tools_plan); "${UI[@]}" tools <<<"$PLAN"
+        TOOLS=0
+        if [[ $("${UI[@]}" tools-count steps <<<"$PLAN") != 0 ]] && ask "Install them?" y; then TOOLS=1; fi
+        if [[ "$COPYLEFT" == 0 && $("${UI[@]}" tools-count copyleft <<<"$PLAN") != 0 ]] \
+            && ask "Also install the copyleft tools (GPL/AGPL)?" n; then TOOLS=1; COPYLEFT=1; fi
+    fi
+
+    step 3 "Let your agents know the tools exist"
     if [[ "$RULES" == 0 ]]; then
         echo "   Skipped: you chose --no-rules, so agent instructions files are left alone."
     else
@@ -143,7 +179,7 @@ if [[ "$MODE" == interactive ]]; then
 
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
     if [[ "$RAM" -ge 16 ]]; then  # under 16 GB no local model is worth it: the step is not offered at all
-        step 3 "On-device models (recommended)"
+        step 4 "On-device models (recommended)"
         echo "   Models on this Mac summarize text, drive UI tests and give agents eyes (screenshots"
         echo "   and video) instead of the cloud. Picked for this Mac's $RAM GB of memory:"
         python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommended_set
@@ -154,7 +190,7 @@ print('   About %d GB to download once, into the Hugging Face cache; nothing run
         elif ask "Install only the model runtime (download models later)?" n; then LLM=1; fi
     fi
 
-    step 4 "Automatic health check (optional)"
+    step 5 "Automatic health check (optional)"
     echo "   Checks the tools every 4 hours and repairs them if an update breaks something."
     echo "   It runs as a small macOS login item; ./install.sh --uninstall removes it."
     if ask "Turn on the health check?" n; then AUTOREPAIR=1; fi
@@ -165,9 +201,53 @@ print('   About %d GB to download once, into the Hugging Face cache; nothing run
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
     [[ "$AUTOREPAIR" == 0 ]] || CHOSEN+=(--with-autorepair)
+    [[ "$TOOLS" == 1 ]] && CHOSEN+=(--tools) || CHOSEN+=(--no-tools)
+    [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft-tools)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
         ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
+fi
+
+# Default run: show the whole plan once and ask one question, then apply it all in the locked turn.
+if [[ "$LOCKED" == 0 && "$TOOLS" == ask ]]; then
+    if has_tty; then
+        python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null  # stop before asking
+        echo; say header "local-agent-tools setup"
+        echo "   Your agents hand bulky work (PDFs, screenshots, logs, code search) to tools on this Mac,"
+        echo "   so less goes to the cloud model. This is everything setup will do:"
+        echo; echo "Commands and skills:"
+        echo "   • agentic-* commands in ~/.local/bin and their skills in ~/.agents/skills"
+        echo "     $(say dim 'if a file of yours is already there, setup stops and keeps it')"
+        echo; echo "Helper tools (Homebrew and npm):"
+        PLAN=$(tools_plan); "${UI[@]}" tools <<<"$PLAN"
+        if [[ "$RULES" == 1 ]]; then
+            echo; echo "Agent instructions files (a short marked note; a backup is saved first):"
+            PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
+            APPROVED=(--expect-plan "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
+            "${UI[@]}" rules <<<"$PLAN_JSON"
+        fi
+        echo; echo "$(say dim 'Not included (ask with a flag): --llm on-device models, --with-autorepair health check.')"
+        echo "$(say dim 'Undo everything later: ./install.sh --uninstall. Step by step instead: ./install.sh --interactive')"
+        echo
+        if [[ $("${UI[@]}" tools-count copyleft <<<"$PLAN") == 0 || "$COPYLEFT" == 1 ]]; then
+            ask "Go ahead?" y && ANSWER=y || ANSWER=n
+        else
+            ANSWER=$(choose "Go ahead?")
+        fi
+        case "$ANSWER" in
+            a) TOOLS=1; COPYLEFT=1 ;;
+            y) TOOLS=1 ;;
+            *) echo; echo "No problem. Nothing was changed. Run this again any time."; exit 0 ;;
+        esac
+    else
+        TOOLS=0; NOTOOLS_REASON=terminal
+    fi
+    CHOSEN=(--tools)
+    [[ "$TOOLS" == 1 ]] || CHOSEN=(--no-tools)
+    [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft-tools)
+    [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
+    [[ -z "${NOTOOLS_REASON:-}" ]] || CHOSEN+=(--no-terminal)
+    exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@" ${CHOSEN[@]+"${CHOSEN[@]}"}
 fi
 
 # Install, rules, model runtime and health check run as one turn under the install lock.
@@ -180,6 +260,12 @@ echo; say header "Installing local-agent-tools"
 say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
 python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"} | "${UI[@]}" installed
 
+if [[ "$TOOLS" == 1 ]]; then
+    say dim "   Installing the helper tools with Homebrew and npm (a few minutes the first time)..."
+    if ! "${TOOLBOX[@]}" setup --apply $([[ "$COPYLEFT" == 1 ]] && echo --copyleft) | "${UI[@]}" tools-done; then
+        FAILED+=("helper tools")
+    fi
+fi
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
@@ -210,6 +296,7 @@ if [[ ${#FAILED[@]} -gt 0 ]]; then
     exit 1
 fi
 say ok "All set."
+[[ "${NOTERM:-0}" == 0 ]] || echo "   Helper tools were not installed (no Terminal to ask in). Add them: ./install.sh --yes"
 echo "   Next: restart your agent sessions, then ask any of them \"Which local tools do you have?\""
 echo "   Check the tools any time:  agentic-ready"
 echo "   Remove everything:         ${ROOT/#$HOME/$TILDE}/install.sh --uninstall"

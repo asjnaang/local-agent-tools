@@ -51,14 +51,15 @@ installs and setup says OCR is unavailable.
 git clone https://github.com/asjnaang/local-agent-tools.git
 cd local-agent-tools
 ./install.sh --plan          # see exactly what would change; nothing is written
-./install.sh                 # one-click install with safe defaults (or double-click Setup.command)
+./install.sh                 # shows the whole plan, asks once, installs (or double-click Setup.command)
 ```
 
-Prefer to approve each step? `./install.sh --interactive` walks through 4 short steps, says
+Prefer to approve each step? `./install.sh --interactive` walks through 5 short steps, says
 what each one is for and lists each file it would touch before asking. Remove everything later with `./install.sh --uninstall`
 (`--dry-run` to preview).
 
-**What the one-click install does:**
+**What the default install does** (after one question; `--yes` skips it, and without a Terminal
+it installs only the commands, skills and note):
 
 - Installs the commands into `~/.local/bin` and the skills into `~/.agents/skills` (plus a copy
   in the skill folder of any installed agent that doesn't read that one). A hash manifest
@@ -68,14 +69,20 @@ what each one is for and lists each file it would touch before asking. Remove ev
   `~/.codex/AGENTS.md`, ...) so agents use the tools without being asked. It saves a backup
   first (in `~/.local/state/local-agent-tools/rules-backups`, never beside the file), skips files that already point at the tools, and only previews symlinked files or
   files inside a git checkout. Details: [docs/ALL-AGENTS.md](docs/ALL-AGENTS.md).
+- Installs the helper tools the skills call, with Homebrew and npm: ripgrep, ast-grep, ruff,
+  ShellCheck, actionlint, gitleaks, DuckDB, qpdf, Tesseract, OCRmyPDF, ImageMagick, the Playwright
+  and agent-browser CLIs, the browser MCP packages and hyperfine. Each one lets an agent get a short
+  answer locally instead of reading a whole file. Answer `a` (or pass `--copyleft-tools`) to also
+  install the GPL/AGPL ones: ffmpeg (video frames, `make-demo-video`), mupdf-tools and poppler.
+  Without Homebrew or Node those steps are skipped and named. `--no-tools` skips them all.
 - Prints where your records (session retros, field reports) live.
 
 **What it never does unless you ask:** download model weights, install background services or
 login agents, register MCP servers, change agent permissions or settings, install Homebrew
-packages, or send anything off your machine.
+packages without your yes, or send anything off your machine.
 
 Optional extras: `--llm` (local text-model runtime; Python packages only, no weights),
-`--with-autorepair` (login agent that keeps the install healthy), `--no-rules`,
+`--with-autorepair` (login agent that keeps the install healthy), `--copyleft-tools`, `--no-tools`, `--no-rules`,
 `--include-linked`. Run `agentic-ready` any time to see the install status.
 
 To update, `git pull` and run `./install.sh` again; it changes only files it owns. If an update
@@ -122,7 +129,8 @@ Search is keyword OR, not semantic; zero matches don't prove absence. OCR can mi
 reading order, controls or table cells: verify critical values against the original pixels.
 
 `agentic-tools install --profile NAME` previews optional tool installs (`code`, `data`,
-`browser`, `mcp`, `benchmark`, `media`, `intelligence`); add `--apply` to install. Homebrew
+`browser`, `mcp`, `benchmark`, `media`, `intelligence`); add `--apply` to install, `--copyleft`
+for the GPL/AGPL ones. `agentic-tools setup` plans every profile setup offers at once. Homebrew
 versions resolve at install time; Node profiles use committed integrity locks.
 
 ## Local models (optional)

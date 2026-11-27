@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Setup installs the helper tools too. `./install.sh` shows everything it will do (commands and
+  skills, the Homebrew and npm helper tools with what each saves, the rules note) and asks once:
+  `Y` installs it all, `a` also the copyleft tools (ffmpeg, mupdf-tools, poppler), `n` changes
+  nothing. `--yes` skips the question; without a Terminal only the commands, skills and note
+  are installed, as before. `--interactive` gains a helper-tools step. qpdf, Tesseract,
+  OCRmyPDF and ImageMagick are now Homebrew-installable in the `media` profile; the GPL/AGPL
+  media tools need `--copyleft`. New: `agentic-tools setup [--apply] [--copyleft]`.
+
 - Fixed: `install.sh` showed "0 GB memory" and could not size `--llm`/`--models` on macOS's
   Python 3.9, because `llm_common.py` used 3.10-only type syntax. A test now runs the installer's
   memory probe with the system Python.

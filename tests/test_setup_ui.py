@@ -98,6 +98,13 @@ STUBS = {
                       "if '--apply' in sys.argv:\n    probe('rules')\n"
                       "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
                       "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
+    'toolbox.py': PROBE + "import json, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write('toolbox ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+                  "if '--apply' in sys.argv:\n    probe('tools')\n"
+                  "    print(json.dumps({'results': [{'argv': ['brew', 'install', 'homebrew/core/ruff'], 'exit_code': 0, 'log': 'l'}], 'exit_code': 0}))\n"
+                  "else:\n    print(json.dumps({'groups': [{'profile': 'code', 'add': [{'id': 'ruff', 'purpose': 'p', 'via': 'brew'}], 'present': []}],"
+                  " 'steps': [{'kind': 'brew', 'argv': ['brew', 'install', 'homebrew/core/ruff']}],"
+                  " 'copyleft_skipped': [{'id': 'ffmpeg', 'formula': 'ffmpeg', 'license': 'GPL-3.0-or-later', 'purpose': 'p'}],"
+                  " 'manual': [], 'missing_managers': []}))\n",
     'agentic_usage.py': "import json, os\nh = os.environ['HOME']\n"
                         "print(json.dumps({'state_dir': h + '/notes', 'retros': h + '/notes/retros/r.md'}))\n",
 }
@@ -126,10 +133,13 @@ class InstallWrapperTests(unittest.TestCase):
         return log.read_text() if log.exists() else ''
 
     def run_interactive(self, *args, answers):
+        return self.run_tty('--interactive', *args, answers=answers)
+
+    def run_tty(self, *args, answers):
         import pty
         pid, fd = pty.fork()  # the child gets a real controlling terminal, so /dev/tty works
         if pid == 0:
-            os.execve('/bin/bash', ['bash', str(self.root / 'install.sh'), '--interactive', *args], self.env)
+            os.execve('/bin/bash', ['bash', str(self.root / 'install.sh'), *args], self.env)
         os.write(fd, answers.encode())
         out = b''
         while True:
@@ -155,13 +165,47 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertIn('rules --apply --json --expect-plan p', self.calls())
         # Installing the tools and adding the note happen in one locked turn: an uninstall
         # started meanwhile can't slip in between them.
-        self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
+        self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\ntools locked\nrules locked\n')
+        self.assertIn('toolbox --data-dir', self.calls())
+        self.assertNotIn('--copyleft', self.calls())  # the copyleft question defaults to no
+
+    def test_default_run_shows_everything_and_asks_once(self):
+        code, out = self.run_tty(answers='\n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count('Go ahead?'), 1)
+        for part in ('Helper tools', 'ruff', 'copyleft', 'Agent instructions files', '--llm'):
+            self.assertIn(part, out)
+        self.assertIn('setup --apply', self.calls())
+        self.assertNotIn('--copyleft', self.calls())
+        self.assertIn('rules --apply --json --expect-plan p', self.calls())
+        self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\ntools locked\nrules locked\n')
+
+    def test_default_run_also_installs_copyleft_tools_on_a(self):
+        code, out = self.run_tty(answers='a\n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('setup --apply --copyleft', self.calls())
+
+    def test_default_run_changes_nothing_on_no(self):
+        code, out = self.run_tty(answers='n\n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Nothing was changed', out)
+        self.assertFalse((self.home / 'locks.log').exists())
+        self.assertNotIn('--apply', self.calls())
+
+    def test_yes_installs_helper_tools_without_a_terminal(self):
+        result = subprocess.run(['bash', str(self.root / 'install.sh'), '--yes'], env=self.env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('setup --apply', self.calls())
+        self.assertNotIn('--copyleft', self.calls())
 
     def test_one_click_install_holds_the_lock_throughout(self):
         result = subprocess.run(['bash', str(self.root / 'install.sh')], env=self.env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
+        self.assertNotIn('--apply --', self.calls().replace('rules --apply --json', ''))  # no Terminal: no helper tools
+        self.assertIn('./install.sh --yes', result.stdout)
 
     def test_setup_refuses_while_another_install_or_uninstall_runs(self):
         holder = subprocess.Popen([sys.executable, '-c', "import sys, time; sys.path.insert(0, sys.argv[1]);"
