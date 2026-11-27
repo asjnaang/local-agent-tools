@@ -13,7 +13,8 @@
   row pages, SQL, saved queries, a chart, the JSON API and settings. Captions persist across page
   loads, point labels sit under the chapter title, and tours can `select` options and `expect` states.
   `SKILL.md` documents the loop and tour API; `references/pipeline.md` and `show-me-pipeline.html`
-  explain the pipeline for agents and for people.
+  explain the pipeline for agents and for people. `./install.sh` installs the skill with its scripts,
+  references and example tours; `agentic-tools list --query video` and the router point to it.
 
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first

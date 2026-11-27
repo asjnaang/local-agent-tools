@@ -50,6 +50,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Local mlx-lm compact, classify, extract, rewrite | Read [local-compact](../local-compact/SKILL.md) or [local-llm](../local-llm/SKILL.md). |
 | Compare compact quality across models or agents | Read [local-compact-test](../local-compact-test/SKILL.md); inspect saved fixture scores and source artifacts. |
 | Screen recording or other video, any length | Read [image workflow](../image-efficient/SKILL.md) step 4: `agentic-media frames` for an overview sheet, `index` + `search` to find moments by on-screen words, `--start/--end` to zoom. |
+| Make a captioned walkthrough video of a local web UI (demo, onboarding, change evidence) | Read [make-demo-video](../make-demo-video/SKILL.md): tour file, dry run at 10×, background take, `assemble.py`, `qa_frames.py`; read one contact sheet. |
 | Audio/video metadata or other installed media utilities | Read [media tools](references/media.md); preserve originals and sample relevant intervals. |
 | Create/edit PDF, document, spreadsheet or slides | Discover the installed artifact skill for that format; it owns rendering/layout verification. This router does not replace it. |
 | `changelog.json`, `CHANGELOG.md`, version sync, or `history/*.gz` | Read [changelog](../changelog/SKILL.md) and run `agentic-changelog` from the project root. |
