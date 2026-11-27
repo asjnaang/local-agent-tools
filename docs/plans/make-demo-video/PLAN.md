@@ -67,6 +67,10 @@ don't rederive.
    - Add the skill to `skills/local-agentic-tools` routing and the catalog if the repo's conventions require it.
    - *Check:* the repo's own tests and skill linters pass (see `AGENTS.md`, `CONTRIBUTING.md`); `rg` finds no private
      product names in the new files.
+   - *Done 2026-11-27:* `SKILL.md` (44 lines), `references/pipeline.md` (2 Mermaid diagrams, commands, failure
+     table) and `references/show-me-pipeline.html` (renders on desktop/light and mobile/dark with no overflow or
+     console errors). `ui-verify.md` is deferred (D5). The routing row moves to step 7: the installer copies only
+     registered skills, so routing to this one before it is registered would point at a missing file.
 7. **Agent hooks:** if `agentic-tools list` should show the skill, register it the way the other skills are.
    *Check:* `agentic-tools list --query video` lists it.
 8. **Commit** one coherent change per item, locally. Push only when the user says so.
