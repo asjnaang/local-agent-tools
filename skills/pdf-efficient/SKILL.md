@@ -2,7 +2,7 @@
 name: pdf-efficient
 description: Use when inspecting existing local PDFs, scans, explorer timeline.pdf files, or other page evidence with cached extraction, search, or OCR.
 ---
-Enter from [local-agentic-tools](../local-agentic-tools/SKILL.md). Use `~/.local/bin/agentic-media` (`M`) so full PDFs stay on disk.
+Enter from [local-agent-tools](../local-agent-tools/SKILL.md). Use `~/.local/bin/agentic-media` (`M`) so full PDFs stay on disk.
 
 - `M index FILE` caches embedded text by SHA256 and reports page count, text_chars, and low-text candidates. Index before reading. A ~1-page / ~2KB file is usually a cover sheet; skip render.
 - `M search 'keywords' --file FILE` refreshes changed named sources and returns top five excerpts with 1-based pages. Matching is keyword OR, not semantic. Collection search without `--file` is an unverified snapshot.

@@ -33,7 +33,7 @@ class CompactPipeline(unittest.TestCase):
             src.write_text("Goal: publish a reliable toolkit.\n"
                            "Decision: Use a pinned browser package.\n"
                            "Constraint: Never download weights automatically.\n"
-                           "Touched skills/local-agentic-tools/references/browser.md and bin/llm_compact.py.\n"
+                           "Touched skills/local-agent-tools/references/browser.md and bin/llm_compact.py.\n"
                            "Test: 94 Python tests passed. Two UI baselines failed.\n"
                            "Next: compare the compact with its source.\n")
             def empty(prompt, model_id, max_tokens=1024):
@@ -46,7 +46,7 @@ class CompactPipeline(unittest.TestCase):
             self.assertEqual(doc["next_action"], "compare the compact with its source.")
             self.assertEqual(doc["decisions"], [{"text": "Use a pinned browser package.", "why": ""}])
             self.assertEqual(doc["constraints"], ["Never download weights automatically."])
-            self.assertEqual(doc["files_touched"], ["skills/local-agentic-tools/references/browser.md", "bin/llm_compact.py"])
+            self.assertEqual(doc["files_touched"], ["skills/local-agent-tools/references/browser.md", "bin/llm_compact.py"])
             self.assertEqual(doc["test_status"], "fail")
             self.assertNotIn("missing_goal", doc["gaps"])
 

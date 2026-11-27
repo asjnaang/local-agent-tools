@@ -40,7 +40,7 @@ class InstallTests(unittest.TestCase):
         for name in installer.SKILLS:
             self.assertEqual((mirror / name / 'SKILL.md').read_text(), (self.skills / name / 'SKILL.md').read_text())
         # Relative links from the entry skill must resolve inside the mirror too.
-        self.assertTrue((mirror / 'local-agentic-tools/references/code.md').is_file())
+        self.assertTrue((mirror / 'local-agent-tools/references/code.md').is_file())
         self.assertTrue((mirror / 'local-compact-test/cases/README.md').is_file())
         self.assertFalse((self.home / '.grok').exists())  # absent harnesses are not created
 
@@ -88,8 +88,8 @@ class InstallTests(unittest.TestCase):
 
     def test_fresh_install_and_repeat_preserve_cache(self):
         self.run_install()
-        entry = self.skills / 'local-agentic-tools/SKILL.md'
-        self.assertIn('name: local-agentic-tools', entry.read_text())
+        entry = self.skills / 'local-agent-tools/SKILL.md'
+        self.assertIn('name: local-agent-tools', entry.read_text())
         self.assertTrue((self.skills / 'local-llm/SKILL.md').is_file())
         self.assertTrue((self.skills / 'local-compact/SKILL.md').is_file())
         self.assertTrue((self.skills / 'local-compact-test/SKILL.md').is_file())
@@ -141,12 +141,12 @@ class InstallTests(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertIn('Structural', data['tool']['purpose'])
         self.assertTrue(Path(data['recipe_path']).is_relative_to(skills))
-        self.assertTrue((skills / 'local-agentic-tools/references/mcp/package-lock.json').is_file())
-        self.assertIn(str(command), (skills / 'local-agentic-tools/SKILL.md').read_text())
+        self.assertTrue((skills / 'local-agent-tools/references/mcp/package-lock.json').is_file())
+        self.assertIn(str(command), (skills / 'local-agent-tools/SKILL.md').read_text())
 
     def test_modified_catalog_recipe_stops_preflight_before_build(self):
         self.run_install()
-        recipe = self.skills / 'local-agentic-tools/references/code.md'
+        recipe = self.skills / 'local-agent-tools/references/code.md'
         recipe.write_text('personal recipe')
         with self.assertRaisesRegex(SystemExit, 'preserve existing file'):
             self.run_install('--check')
@@ -209,7 +209,7 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(usage.returncode, 0, command + ': ' + usage.stderr)
             self.assertIn('usage', usage.stdout.lower(), command)
         self.assertTrue(os.access(self.runtime / 'scripts/ask-local.sh', os.X_OK))
-        router = (self.skills / 'local-agentic-tools/references/browser.md').read_text()
+        router = (self.skills / 'local-agent-tools/references/browser.md').read_text()
         self.assertIn('agentic-web-agent --url', router)
         self.assertNotIn('scripts/local-web-agent.py', router)
 
@@ -225,7 +225,7 @@ class InstallTests(unittest.TestCase):
         bindir = self.home / 'commands with spaces'
         skills = self.home / 'shared skills'
         self.run_install('--runtime', str(runtime), '--bin-dir', str(bindir), '--skills-dir', str(skills))
-        self.assertTrue((skills / 'local-agentic-tools/SKILL.md').exists())
+        self.assertTrue((skills / 'local-agent-tools/SKILL.md').exists())
         # Execute the real generated launcher and check the selected cache root.
         env = {k: v for k, v in os.environ.items() if not k.startswith('AGENTIC_MEDIA_')}
         env['PYTHONPATH'] = sysconfig.get_path('purelib')

@@ -2,7 +2,7 @@
 name: make-demo-video
 description: Use when making a scripted, captioned walkthrough video of a local web UI (demo, onboarding, change review, evidence a flow works) with a drawn cursor, chapters, a cue sheet and subtitles, all recorded and checked locally.
 ---
-Enter from [local-agentic-tools](../local-agentic-tools/SKILL.md). `$SKILL` is this folder. Cloud tokens go to writing the tour and fixing what the local checks report; driving, recording, encoding, OCR and frame sampling stay local. Every command and diagram: [pipeline](references/pipeline.md). Worked example: `examples/datasette/` (Datasette over synthetic data).
+Enter from [local-agent-tools](../local-agent-tools/SKILL.md). `$SKILL` is this folder. Cloud tokens go to writing the tour and fixing what the local checks report; driving, recording, encoding, OCR and frame sampling stay local. Every command and diagram: [pipeline](references/pipeline.md). Worked example: `examples/datasette/` (Datasette over synthetic data).
 
 Needs Node, the agentic-tools browser runtime (`playwright-core`, or set `PLAYWRIGHT_MODULE`), Google Chrome (or `CHROME_PATH`), `ffmpeg`/`ffprobe` and `agentic-media`. Nothing is downloaded.
 

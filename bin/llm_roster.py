@@ -17,7 +17,7 @@ from llm_common import NO_GPU_HINT, hub_cache, llm_home, no_gpu
 def load_roster(path: Path | None = None) -> dict:
     if path is None:
         runtime = Path(__file__).with_name("llm-roster.json")
-        checkout = Path(__file__).resolve().parents[1] / "skills/local-agentic-tools/references/llm-roster.json"
+        checkout = Path(__file__).resolve().parents[1] / "skills/local-agent-tools/references/llm-roster.json"
         path = runtime if runtime.is_file() else checkout
     return json.loads(Path(path).read_text())
 

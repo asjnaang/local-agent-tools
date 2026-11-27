@@ -46,14 +46,14 @@ grep -q $'\r$' "$T/.codex/AGENTS.md" || fail "CRLF not preserved (codex)"
 "$T/.local/bin/agentic-run" -- true > /dev/null || fail "agentic-run"
 "$T/.local/bin/agent-setup" rules | grep -q unchanged || fail "rules not idempotent"
 "$T/.local/bin/agentic-usage" state > /dev/null || fail "agentic-usage state"
-[[ -f "$T/.agents/skills/local-agentic-tools/SKILL.md" ]] || fail "router skill missing"
-[[ -f "$T/.claude/skills/local-agentic-tools/SKILL.md" ]] || fail "claude skill mirror missing"
+[[ -f "$T/.agents/skills/local-agent-tools/SKILL.md" ]] || fail "router skill missing"
+[[ -f "$T/.claude/skills/local-agent-tools/SKILL.md" ]] || fail "claude skill mirror missing"
 grep -q /opt/other/tool "$T/Library/LaunchAgents/com.local.agentic-ready.plist" || fail "foreign login agent changed"
 "$ROOT/install.sh" > "$T/install2.log" 2>&1 || fail "repeat install"
 
 "$ROOT/install.sh" --uninstall > "$T/uninstall.json" || fail "uninstall"
 [[ ! -e "$T/.local/bin/agentic-media" ]] || fail "launcher left behind"
-[[ ! -e "$T/.agents/skills/local-agentic-tools" ]] || fail "skill left behind"
+[[ ! -e "$T/.agents/skills/local-agent-tools" ]] || fail "skill left behind"
 for f in .claude/CLAUDE.md .codex/AGENTS.md .agents/skills/my-own-skill/SKILL.md \
          .agents/skills/changelog/changelog_render.py Library/LaunchAgents/com.local.agentic-ready.plist; do
     after_line="$(cd "$T" && shasum "./$f")"

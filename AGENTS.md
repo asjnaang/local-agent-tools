@@ -6,7 +6,7 @@ losing output quality. Every change should keep or improve that, measurably.
 
 ## Using the tools while you work here
 
-Read `skills/local-agentic-tools/SKILL.md` and only the recipe the task needs. Prefer
+Read `skills/local-agent-tools/SKILL.md` and only the recipe the task needs. Prefer
 deterministic local tools and cached evidence; return bounded, verifiable results with
 source references. Preserve errors, coverage/truncation warnings, originals and user changes.
 Never silently use a remote model, download weights, accept terms or evict models.
