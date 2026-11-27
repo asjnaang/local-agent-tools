@@ -662,7 +662,12 @@ def improvement_roots():
     in AGENTIC_IMPROVEMENT_REPOS (':'-separated; environment or ~/.config/local-agent-tools/env),
     such as your shared rules and skills. Every other checkout counts as a working repo."""
     listed = os.environ.get("AGENTIC_IMPROVEMENT_REPOS") or user_setting("AGENTIC_IMPROVEMENT_REPOS") or ""
-    roots = [Path(__file__).resolve().parents[1]]
+    here = Path(__file__).resolve().parents[1]
+    roots = [here]
+    try:  # an installed copy runs from the runtime folder; install writes the checkout path here
+        roots += [Path(line.strip()) for line in (here / "source-repo").read_text().splitlines() if line.strip()]
+    except OSError:
+        pass
     roots += [Path(p).expanduser() for p in listed.split(":") if p]
     found = set()
     for root in roots:
