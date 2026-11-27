@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Check a demo MP4 against its cues: one frame per chapter, caption strip OCR, one contact sheet.
 
-Usage: python3 qa_frames.py VIDEO.mp4 cues.srt [--out DIR] [--offset 1.0] [--strip 0.14]
-For each SRT cue it grabs the frame OFFSET seconds after the cue starts (a later `point` label replaces the
-chapter caption, so the midpoint is unreliable), OCRs the bottom STRIP of the frame with `agentic-media text`
+Usage: python3 qa_frames.py VIDEO.mp4 cues.srt [--out DIR] [--offset SECONDS] [--strip 0.14]
+For each SRT cue it grabs the frame at the cue's midpoint (or OFFSET seconds after its start), OCRs the bottom STRIP of the frame with `agentic-media text`
 and passes when most words of the chapter title (text before " — ") are found. Writes DIR/qa.json and
 DIR/sheet.jpg (read the sheet, not the frames). Exits 1 when any chapter fails. Python 3.9 compatible.
 """
@@ -55,14 +54,15 @@ def main(argv=None):
     ap.add_argument('video', type=Path)
     ap.add_argument('srt', type=Path)
     ap.add_argument('--out', type=Path)
-    ap.add_argument('--offset', type=float, default=1.0)
+    ap.add_argument('--offset', type=float, help='seconds after the cue start; default: the midpoint')
     ap.add_argument('--strip', type=float, default=0.14, help='bottom fraction of the frame holding the caption')
     a = ap.parse_args(argv)
     out = a.out or a.video.with_name(a.video.stem + '-qa')
     out.mkdir(parents=True, exist_ok=True)
     results, frames = [], []
     for i, cue in enumerate(parse_srt(a.srt.read_text()), 1):
-        at = min(cue['start'] + a.offset, (cue['start'] + cue['end']) / 2)
+        mid = (cue['start'] + cue['end']) / 2
+        at = mid if a.offset is None else min(cue['start'] + a.offset, mid)
         frame, strip = out / ('chapter-%02d.jpg' % i), out / ('chapter-%02d-caption.png' % i)
         grab = ['ffmpeg', '-v', 'error', '-y', '-ss', '%.3f' % at, '-i', str(a.video), '-frames:v', '1']
         subprocess.run(grab + [str(frame)], check=True)

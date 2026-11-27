@@ -9,6 +9,9 @@
   `DRY=1 SPEED=0.1` checks every selector in seconds.
   `assemble.py` turns a recording into an MP4 of exactly the recorded length, and `qa_frames.py` OCRs
   each chapter's caption strip and builds one contact sheet to read instead of the frames.
+  A full Datasette example tour (about 11 minutes at `SPEED=1.3`) covers tables, facets, filters,
+  row pages, SQL, saved queries, a chart, the JSON API and settings. Captions persist across page
+  loads, point labels sit under the chapter title, and tours can `select` options and `expect` states.
 
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
