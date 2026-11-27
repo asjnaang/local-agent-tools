@@ -7,6 +7,8 @@
   records with a CDP screencast into frames for ffmpeg, and writes `problems.txt`, `cues.txt` and
   `cues.srt`. It uses the installed Playwright runtime and existing Chrome; nothing is downloaded.
   `DRY=1 SPEED=0.1` checks every selector in seconds.
+  `assemble.py` turns a recording into an MP4 of exactly the recorded length, and `qa_frames.py` OCRs
+  each chapter's caption strip and builds one contact sheet to read instead of the frames.
 
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
