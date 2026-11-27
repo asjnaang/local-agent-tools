@@ -107,6 +107,11 @@ class InstallTests(unittest.TestCase):
         self.assertIn('cua-driver', (self.skills / 'computer-use/SKILL.md').read_text())
         self.assertTrue(os.access(self.bin / 'computer-use', os.X_OK))
         self.assertIn('name: token-retro', (self.skills / 'token-retro/SKILL.md').read_text())
+        demo = self.skills / 'make-demo-video'
+        self.assertIn('name: make-demo-video', (demo / 'SKILL.md').read_text())
+        for part in ('scripts/demo-engine.cjs', 'scripts/assemble.py', 'scripts/qa_frames.py',
+                     'references/pipeline.md', 'examples/datasette/tour.cjs'):
+            self.assertTrue((demo / part).is_file(), part)
         for command in ('agentic-run', 'agentic-code', 'agentic-usage'):
             self.assertTrue(os.access(self.bin / command, os.X_OK), command)
             usage = subprocess.run([str(self.bin / command), '--help'], capture_output=True, text=True)

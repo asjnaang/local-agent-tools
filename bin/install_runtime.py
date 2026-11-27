@@ -215,6 +215,11 @@ def main():
         assets[skillsdir / name / 'SKILL.md'] = workflow.encode()
     for item in sorted((ROOT / 'skills' / 'changelog').glob('*.py')):
         assets[skillsdir / 'changelog' / item.name] = item.read_bytes()
+    demo = ROOT / 'skills/make-demo-video'  # engine, assembler, QA, references and the example tours
+    for folder in ('scripts', 'references', 'examples'):
+        for item in sorted((demo / folder).rglob('*')):
+            if item.is_file() and '__pycache__' not in item.parts:
+                assets[skillsdir / 'make-demo-video' / item.relative_to(demo)] = item.read_bytes()
     suite = ROOT / 'benchmarks/compact/cases'
     for item in suite.rglob('*'):
         if item.is_file():
