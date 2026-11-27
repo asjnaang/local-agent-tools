@@ -29,6 +29,11 @@ don't rederive.
    - Options: `APP_URL`, `SPEED`, `DRY`, `RECORD`, `VIEWPORT`.
    - Built in: `bypassCSP`, CDP screencast recording, `problems.txt`, `cues.txt` and `cues.srt`.
    - *Check:* a 30-second tour of the sample's home page records, and `problems.txt` is empty.
+   - *Done 2026-11-27:* `examples/datasette/home-tour.cjs` records 29.6 s (184 frames) with 0 problems; three dry runs
+     at `SPEED=0.1` take 3.6 s each with 0 problems. A click that navigates used to destroy the page context during the
+     overlay re-inject; the overlay now waits for the load and retries, and is re-added on every page load.
+     Unit tests: `tests/test_demo_engine.py`. Found for step 4: the seed `assemble.py` made a 33.6 s MP4 from 29.5 s
+     of frames.
 4. **Assembler and QA scripts:** `scripts/assemble.py` (from the seed) and `scripts/qa-frames.sh` (it samples a frame
    at each chapter's midpoint, builds an `agentic-media sheet`, and OCRs the caption strip). *Check:* `ffprobe` gives
    the expected duration; the OCR text of each sampled frame contains its chapter's caption.

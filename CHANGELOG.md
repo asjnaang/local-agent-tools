@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added the `make-demo-video` engine (`skills/make-demo-video/scripts/demo-engine.cjs`, in progress):
+  runs a short tour file against a local web app with a drawn cursor, captions and title cards,
+  records with a CDP screencast into frames for ffmpeg, and writes `problems.txt`, `cues.txt` and
+  `cues.srt`. It uses the installed Playwright runtime and existing Chrome; nothing is downloaded.
+  `DRY=1 SPEED=0.1` checks every selector in seconds.
+
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
   tool selection and verification for each hook entry point.
