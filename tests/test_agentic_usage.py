@@ -317,6 +317,22 @@ class WhereTests(unittest.TestCase):
             self.assertTrue(info["improvement"])
             self.assertEqual(info["repo"], SCRIPT.resolve().parents[1].name)
 
+    def test_an_installed_copy_still_knows_its_source_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            repo = self.make_repo(home, "code/tool-checkout")
+            runtime = home / ".local/share/runtime"
+            (runtime / "bin").mkdir(parents=True)
+            copy = runtime / "bin/agentic_usage.py"
+            copy.write_bytes(SCRIPT.read_bytes())
+            (runtime / "source-repo").write_text(f"{repo}\n")
+            base = {k: v for k, v in os.environ.items()
+                    if k not in ("AGENTIC_IMPROVEMENT_REPOS", "LOCAL_AGENT_TOOLS_ENV", "CLAUDECODE")}
+            base.update(HOME=str(home), LOCAL_AGENT_TOOLS_ENV=str(home / "none"))
+            line = subprocess.run([sys.executable, str(copy), "where", str(repo), "--harness", "codex"],
+                                  env=base, capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(line, "Where: tool-checkout · ~/code/tool-checkout · branch feature/x · codex")
+
     def test_outside_git_is_treated_as_a_working_folder(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp).resolve()
