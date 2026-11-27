@@ -333,6 +333,15 @@ class WhereTests(unittest.TestCase):
                                   env=base, capture_output=True, text=True, check=True).stdout.strip()
             self.assertEqual(line, "Where: tool-checkout · ~/code/tool-checkout · branch feature/x · codex")
 
+    def test_a_listed_folder_outside_git_is_named_without_a_branch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            skills = home / ".agents/skills"
+            (skills / "token-retro").mkdir(parents=True)
+            line = self.run_where(skills / "token-retro", home, "--harness", "grok",
+                                  AGENTIC_IMPROVEMENT_REPOS=f"{home}/prompts:{skills}").stdout.strip()
+            self.assertEqual(line, "Where: skills · ~/.agents/skills (in token-retro) · grok")
+
     def test_outside_git_is_treated_as_a_working_folder(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp).resolve()

@@ -695,6 +695,9 @@ def where(path=None, harness=None, kind=None):
     harness = harness or current_harness()
     root = Path(top).resolve() if top else None
     roots = improvement_roots()
+    if root is None:  # not a checkout: an improvement folder (such as a skills folder) is named by itself
+        root = next((r for r in sorted(roots, key=lambda r: len(r.parts), reverse=True)
+                     if folder == r or r in folder.parents), None)
     if root is None or not any(root == r or r in root.parents for r in roots):
         return {"improvement": False, "kind": kind or GENERIC_KIND, "repo": "", "path": "", "subdir": "",
                 "branch": "", "harness": harness}
