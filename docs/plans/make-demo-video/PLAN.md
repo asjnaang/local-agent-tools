@@ -37,6 +37,12 @@ don't rederive.
 4. **Assembler and QA scripts:** `scripts/assemble.py` (from the seed) and `scripts/qa-frames.sh` (it samples a frame
    at each chapter's midpoint, builds an `agentic-media sheet`, and OCRs the caption strip). *Check:* `ffprobe` gives
    the expected duration; the OCR text of each sampled frame contains its chapter's caption.
+   *Done 2026-11-27:* `scripts/assemble.py` caps the encode at the recorded span (`-t`): current ffmpeg plays the
+   repeated last concat entry for its full duration, which made the seed's MP4 one final dwell too long (33.6 s for
+   29.5 s). It now prints expected vs actual and exits 1 past two frames (home take: 29.540 vs 29.533 s). The QA script
+   is `scripts/qa_frames.py`, not `.sh`, because it parses the SRT and OCR JSON. It samples 1 s after each cue starts,
+   not the midpoint, because a `point` label replaces the chapter caption. Matching tolerates OCR misspellings. The home
+   take passes 3/3; a late sample fails as it should.
 5. **Sample tour** `examples/datasette/tour.cjs`, 10–12 minutes:
    - Open the database, then a table, facets and filters.
    - A row page.
