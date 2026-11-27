@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: the router skill is now `local-agent-tools` (was `local-agentic-tools`), matching the repo name.
+  Agents read `~/.agents/skills/local-agent-tools/SKILL.md`. Re-run `./install.sh`: it installs the new
+  folder and removes the old unchanged copies.
+
 - Fixed: `install.sh` showed "0 GB memory" and could not size `--llm`/`--models` on macOS's
   Python 3.9, because `llm_common.py` used 3.10-only type syntax. A test now runs the installer's
   memory probe with the system Python.

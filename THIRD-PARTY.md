@@ -24,7 +24,7 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 
 Optional Node distributions include transitive dependencies with their own
 licenses. Their exact versions/integrity are recorded in the two profile
-`package-lock.json` files under `skills/local-agentic-tools/references/`.
+`package-lock.json` files under `skills/local-agent-tools/references/`.
 Homebrew formula metadata records its dependency/license information separately;
 formula resolution is not a reproducible dependency lock. These tools are not
 vendored or enabled as services by this repository. The catalog's wider index

@@ -2,7 +2,7 @@
 name: image-efficient
 description: Use when inspecting local screenshots, rendered PDF pages, diagrams, or visual diffs with metadata, crops, native OCR, or optional local vision.
 ---
-Enter from [local-agentic-tools](../local-agentic-tools/SKILL.md). PDF pixels come from [pdf-efficient](../pdf-efficient/SKILL.md) `M render`. Use `~/.local/bin/agentic-media` (`M`). `M doctor` checks executables, not model readiness.
+Enter from [local-agent-tools](../local-agent-tools/SKILL.md). PDF pixels come from [pdf-efficient](../pdf-efficient/SKILL.md) `M render`. Use `~/.local/bin/agentic-media` (`M`). `M doctor` checks executables, not model readiness.
 
 1. `M info FILE` for width/height. `M crop FILE NEW.png --box left,top,right,bottom` is a source-preserving crop (top-left origin). Crop the region of interest **before** OCR. On explorer timeline pages the phone is the right-hand pane; the left pane is logs. Confirm with `info` rather than guessing. Keep fine text readable.
 2. `M text FILE --chars 3000` is cached Apple OCR (`--mode document` adds paragraphs/tables). Full text and bounds stay in the JSON artifact. Return excerpts plus the path. `--offset` continues.

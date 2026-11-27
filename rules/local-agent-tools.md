@@ -2,7 +2,7 @@
 
 When the harness and task allow the same work locally, start with the tools in
 `~/.local/bin`. Keep full input and output local and return the smallest evidence
-that proves the result. Read `~/.agents/skills/local-agentic-tools/SKILL.md` once and
+that proves the result. Read `~/.agents/skills/local-agent-tools/SKILL.md` once and
 open only the recipe the task needs. Follow the harness's tool and permission rules.
 
 | Task | Use first |

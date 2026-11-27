@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-DATA = Path(__file__).resolve().parents[1] / 'skills/local-agentic-tools/references'
+DATA = Path(__file__).resolve().parents[1] / 'skills/local-agent-tools/references'
 STATE = Path.home() / '.local/share/agentic-tools'
 
 

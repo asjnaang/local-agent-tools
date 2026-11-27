@@ -12,7 +12,7 @@ The `local-llm` MCP (`iterate`, `chat`) works for any agent: its built-in text s
 "Codex" because the pinned upstream server is written for Codex. Read it as "you".
 
 Run `agentic-llm doctor` and `agentic-llm roster --task TASK` before generation.
-The roster at [llm-roster.json](../local-agentic-tools/references/llm-roster.json)
+The roster at [llm-roster.json](../local-agent-tools/references/llm-roster.json)
 discloses model IDs and RAM floors. Doctor reports availability, not answer
 quality. Use the task's recommended ID only when its snapshot is present.
 

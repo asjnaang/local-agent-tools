@@ -157,7 +157,7 @@ def main():
     tools_body = ('#!/usr/bin/env python3\nimport os, sys\n'
                   + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
                   + repr(str(runtime / 'bin/toolbox.py')) + ', "--data-dir", '
-                  + repr(str(skillsdir / 'local-agentic-tools/references'))
+                  + repr(str(skillsdir / 'local-agent-tools/references'))
                   + '] + sys.argv[1:])\n').encode()
     assets[tools_launcher] = tools_body
     changelog_launcher = bindir / 'agentic-changelog'
@@ -197,7 +197,7 @@ def main():
     for module in ('llm_client.py', 'llm_roster.py', 'llm_common.py', 'install_lock.py', 'eyes_client.py'):
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
     assets[runtime / 'bin/llm-roster.json'] = \
-        (ROOT / 'skills/local-agentic-tools/references/llm-roster.json').read_bytes()
+        (ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_bytes()
     assets[runtime / 'scripts/ask-local.sh'] = (ROOT / 'scripts/ask-local.sh').read_bytes()  # web-sweep --triage
     executables = [runtime / 'scripts/ask-local.sh']
     for command, script in (('agentic-web-sweep', 'web-sweep.py'), ('agentic-web-agent', 'local-web-agent.py'),
@@ -224,7 +224,7 @@ def main():
     for item in suite.rglob('*'):
         if item.is_file():
             assets[skillsdir / 'local-compact-test/cases' / item.relative_to(suite)] = item.read_bytes()
-    references = ROOT / 'skills/local-agentic-tools/references'
+    references = ROOT / 'skills/local-agent-tools/references'
     # Only distributable references/locks, never node_modules or generated data.
     files = [*references.glob('*.md'), references / 'catalog.json', references / 'llm-roster.json']
     files += [references / profile / name for profile in ('browser', 'mcp')
@@ -234,7 +234,7 @@ def main():
         if bindir != Path.home() / '.local/bin':
             content = content.replace('~/.local/bin/agentic-media', shlex.quote(str(launcher)))
             content = content.replace('~/.local/bin/agentic-tools', shlex.quote(str(tools_launcher)))
-        assets[skillsdir / 'local-agentic-tools/references' / item.relative_to(references)] = content.encode()
+        assets[skillsdir / 'local-agent-tools/references' / item.relative_to(references)] = content.encode()
     # Harnesses that never read skillsdir get a full copy in a folder they do read; see harnesses.py.
     harnesses.mirror(assets, skillsdir, Path.home())
     # A skill can be owned by the LLM installer too; its manifest proves ownership as well.

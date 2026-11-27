@@ -205,7 +205,7 @@ def init_project(root, project):
 BLOCK_VERSION = 1
 BEGIN = re.compile(r"<!-- local-agent-tools:begin v(\d+) sha=([0-9a-f]{12})(?: gap=(\d))? -->\r?\n")
 END = "<!-- local-agent-tools:end -->"
-ROUTER = "local-agentic-tools/SKILL.md"
+ROUTER = "local-agent-tools/SKILL.md"
 
 
 def block_text(root=ROOT, gap=0):

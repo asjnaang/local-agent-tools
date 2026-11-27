@@ -88,7 +88,7 @@ it should reach for `agentic-media` instead of reading the file.
 
 | Skill | For |
 | --- | --- |
-| [local-agentic-tools](skills/local-agentic-tools/SKILL.md) | The router: picks the right recipe for code, data, logs, media, browser, benchmarks, local models |
+| [local-agent-tools](skills/local-agent-tools/SKILL.md) | The router: picks the right recipe for code, data, logs, media, browser, benchmarks, local models |
 | [pdf-efficient](skills/pdf-efficient/SKILL.md) | Index first, then search and read only the pages needed |
 | [image-efficient](skills/image-efficient/SKILL.md) | Metadata, crops, diffs, on-device OCR, optional local vision |
 | [local-llm](skills/local-llm/SKILL.md), [local-compact](skills/local-compact/SKILL.md) | Bounded text jobs and session handoffs on a local MLX model |

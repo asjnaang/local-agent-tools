@@ -40,7 +40,7 @@ def vlm_python():
 def video_model():
     """The roster's video model when this Mac has the memory for it."""
     roster = next((p for p in (llm_home() / 'bin/llm-roster.json',
-                               Path(__file__).resolve().parents[1] / 'skills/local-agentic-tools/references/llm-roster.json')
+                               Path(__file__).resolve().parents[1] / 'skills/local-agent-tools/references/llm-roster.json')
                    if p.is_file()), None)
     if roster is None:
         return DEFAULT_MODEL

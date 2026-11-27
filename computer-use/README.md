@@ -8,7 +8,7 @@ connect helper. It does not vendor a second MCP next to `cua-driver`.
 | --- | --- |
 | CLI | `computer-use/cli.py` |
 | Skill | `skills/computer-use/SKILL.md` |
-| Recipe | `skills/local-agentic-tools/references/computer-use.md` |
+| Recipe | `skills/local-agent-tools/references/computer-use.md` |
 | Catalog | `desktop` profile, tool id `cua-driver` |
 | Trials | `computer-use/trials/` |
 | Tests | `tests/test_computer_use.py` |

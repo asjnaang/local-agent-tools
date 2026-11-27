@@ -64,7 +64,7 @@ don't rederive.
    - `references/pipeline.md`: every command, with Mermaid diagrams.
    - `references/show-me-pipeline.html`: per the show-me skill, using the Datasette example only.
    - A UI-verification recipe in `references/ui-verify.md`.
-   - Add the skill to `skills/local-agentic-tools` routing and the catalog if the repo's conventions require it.
+   - Add the skill to `skills/local-agent-tools` routing and the catalog if the repo's conventions require it.
    - *Check:* the repo's own tests and skill linters pass (see `AGENTS.md`, `CONTRIBUTING.md`); `rg` finds no private
      product names in the new files.
    - *Done 2026-11-27:* `SKILL.md` (44 lines), `references/pipeline.md` (2 Mermaid diagrams, commands, failure

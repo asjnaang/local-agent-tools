@@ -1,5 +1,5 @@
 ---
-name: local-agentic-tools
+name: local-agent-tools
 description: Choose local tools and cached evidence for code search and diagnostics, data queries, logs, PDFs, images, UI testing, browser debugging, benchmarks and on-device inference.
 ---
 # Local Agentic Tools

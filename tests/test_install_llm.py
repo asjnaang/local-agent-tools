@@ -41,7 +41,7 @@ class InstallLlmTests(unittest.TestCase):
         (self.source / 'bin').mkdir(parents=True)
         for name in ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py'):
             (self.source / 'bin' / name).write_text(f'# {name}\n')
-        roster = self.source / 'skills/local-agentic-tools/references/llm-roster.json'
+        roster = self.source / 'skills/local-agent-tools/references/llm-roster.json'
         roster.parent.mkdir(parents=True)
         roster.write_text('{}')
         for name in ('local-llm', 'local-compact', 'local-compact-test'):
