@@ -84,8 +84,13 @@ def links(source, home, codex_home=None, grok_home=None, link_dirs=()):
     return targets
 
 
-def install(source, home, codex_home=None, grok_home=None, link_dirs=()):
+def install(source, home, codex_home=None, grok_home=None, link_dirs=(), skip_conflicts=False):
     targets = links(source, home, codex_home, grok_home, link_dirs)
+    if skip_conflicts:  # setup: link what is free and name the rest; never touch a file that is there
+        for alias in [a for a, t in targets.items() if (a.exists() or a.is_symlink())
+                      and not (a.is_symlink() and a.resolve() == t.resolve())]:
+            print(f"kept {alias}: a file is already there; move it aside and run again to link it", file=sys.stderr)
+            del targets[alias]
     # Detect conflicts for the whole operation before creating any files.
     for alias, target in targets.items():
         for parent in alias.parents:
@@ -431,6 +436,25 @@ def rules_command(args, home):
     return 0
 
 
+def links_plan(home, codex_home=None, grok_home=None, environ=os.environ):
+    """What `install` would link from the recorded rules folder, for setup to show and apply.
+    No configured source is not an error: most people use the rules block instead."""
+    try:
+        source = resolve_source(None, home, environ)
+    except ValueError as error:
+        configured = bool(environ.get("AGENT_SETUP_SOURCE")) or (home / SOURCE_RECORD).is_file()
+        return {"source": None, "error": str(error) if configured else None, "missing": [], "conflicts": [], "linked": 0}
+    plan = {"source": str(source), "error": None, "missing": [], "conflicts": [], "linked": 0}
+    for alias, target in links(source, home, codex_home, grok_home, recorded_link_dirs(home)).items():
+        if alias.is_symlink() and alias.resolve() == target.resolve():
+            plan["linked"] += 1
+        elif alias.exists() or alias.is_symlink():
+            plan["conflicts"].append(str(alias))
+        elif target.exists():
+            plan["missing"].append(str(alias))
+    return plan
+
+
 def check(source, home, codex_home=None, grok_home=None, link_dirs=()):
     failures = []
     for alias, target in links(source, home, codex_home, grok_home, link_dirs).items():
@@ -491,6 +515,9 @@ def main():
         command = commands.add_parser(name, help=text)
         command.add_argument("--source", type=Path, help="folder with your shared AGENTS.md "
                              "(default: $AGENT_SETUP_SOURCE, then ~/.config/agent-setup/source)")
+        if name == "install":
+            command.add_argument("--skip-conflicts", action="store_true",
+                                 help="link what is free and report files already in the way")
         command.add_argument("--link-dir", action="append", default=None, metavar="NAME",
                              help="also link ~/NAME to DIR/NAME (repeatable; remembered)")
     rules = commands.add_parser("rules", help="add (or with --remove, take out) the local-agent-tools "
@@ -503,6 +530,8 @@ def main():
     rules.add_argument("--json", action="store_true")
     rules.add_argument("--expect-plan", metavar="ID",
                        help="with --apply: write only if the plan still matches this plan_id from a preview")
+    plan = commands.add_parser("links-plan", help="JSON: which shared-rules links install would add "
+                               "and which files are in the way")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
     init.add_argument("project", type=Path, nargs="?", default=Path("."))
     args = parser.parse_args()
@@ -512,10 +541,13 @@ def main():
     try:
         if args.command == "rules":
             return rules_command(args, home)
+        if args.command == "links-plan":
+            print(json.dumps(links_plan(home, codex_home, grok_home)))
+            return 0
         link_dirs = args.link_dir if getattr(args, "link_dir", None) is not None else recorded_link_dirs(home)
         if args.command == "install":
             source = resolve_source(args.source, home)
-            failures = install(source, home, codex_home, grok_home, link_dirs)
+            failures = install(source, home, codex_home, grok_home, link_dirs, args.skip_conflicts)
             record_source(home, source, link_dirs)
             return 1 if failures else 0
         elif args.command == "check":

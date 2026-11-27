@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Setup links a shared rules folder it knows about. When `~/.config/agent-setup/source` (or
+  `AGENT_SETUP_SOURCE`) names one, the summary lists the missing `~/AGENTS.md`, Codex, Claude,
+  Grok and Gemini links and creates them before adding the note; a file already in the way is
+  kept and named. Before, such a Mac quietly kept stale standalone copies. New:
+  `agent-setup links-plan` (JSON) and `agent-setup install --skip-conflicts`.
+
 - Setup installs the helper tools too. `./install.sh` shows everything it will do (commands and
   skills, the Homebrew and npm helper tools with what each saves, the rules note) and asks once:
   `Y` installs it all, `a` also the copyleft tools (ffmpeg, mupdf-tools, poppler), `n` changes

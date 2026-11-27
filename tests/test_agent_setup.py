@@ -32,6 +32,31 @@ class SetupTests(unittest.TestCase):
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
 
+    def test_links_plan_names_missing_links_and_files_in_the_way(self):
+        env = {}
+        self.assertEqual(self.module.links_plan(self.home, environ=env)["source"], None)  # nothing configured
+        self.module.record_source(self.home, self.source)
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude/CLAUDE.md").write_text("my own rules\n")
+        plan = self.module.links_plan(self.home, environ=env)
+        self.assertEqual(plan["source"], str(self.source.resolve()))
+        self.assertIn(str(self.home / ".claude/CLAUDE.md"), plan["conflicts"])
+        self.assertIn(str(self.home / "AGENTS.md"), plan["missing"])
+
+    def test_skip_conflicts_links_the_rest_and_keeps_the_users_file(self):
+        (self.home / ".claude").mkdir()
+        mine = self.home / ".claude/CLAUDE.md"
+        mine.write_text("my own rules\n")
+        with self.assertRaises(ValueError):
+            self.module.install(self.source, self.home)  # the strict default still refuses
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.module.install(self.source, self.home, skip_conflicts=True)
+        self.assertIn("kept", err.getvalue())
+        self.assertEqual(mine.read_text(), "my own rules\n")
+        self.assertFalse(mine.is_symlink())
+        self.assertTrue((self.home / "AGENTS.md").is_symlink())
+        self.assertTrue((self.home / ".codex/AGENTS.md").is_symlink())
+
     def test_install_is_repeatable_and_global_updates_propagate(self):
         core = self.source / "AGENTS.md"
         core.write_text("first")

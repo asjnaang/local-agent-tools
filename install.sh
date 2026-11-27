@@ -97,6 +97,10 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
     echo; echo "Helper tools (Homebrew and npm):"
     tools_plan | "${UI[@]}" tools $([[ "$COPYLEFT" == 1 ]] && echo --copyleft)
+    LINKS_JSON=$(python3 "$ROOT/bin/agent_setup.py" links-plan)
+    if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+        echo; echo "Shared rules links:"; "${UI[@]}" links <<<"$LINKS_JSON"
+    fi
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Optional, only if you ask for them:"
@@ -156,6 +160,11 @@ if [[ "$MODE" == interactive ]]; then
         echo "   Agents only use tools they are told about. Setup can add a short note (about"
         echo "   20 lines, clearly marked) to each agent's instructions file. A backup of each"
         echo "   file is saved first, and the rest of the file is untouched."
+        LINKS_JSON=$("${SETUP[@]}" links-plan)
+        if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+            echo; echo "   You keep your own rules in one folder. Setup links each agent's rules file to it:"
+            "${UI[@]}" links <<<"$LINKS_JSON"
+        fi
         echo
         PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
         APPROVED=(--expect-plan "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
@@ -220,6 +229,10 @@ if [[ "$LOCKED" == 0 && "$TOOLS" == ask ]]; then
         echo "     $(say dim 'if a file of yours is already there, setup stops and keeps it')"
         echo; echo "Helper tools (Homebrew and npm):"
         PLAN=$(tools_plan); "${UI[@]}" tools <<<"$PLAN"
+        LINKS_JSON=$("${SETUP[@]}" links-plan)
+        if [[ "$RULES" == 1 && $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+            echo; echo "Shared rules links:"; "${UI[@]}" links <<<"$LINKS_JSON"
+        fi
         if [[ "$RULES" == 1 ]]; then
             echo; echo "Agent instructions files (a short marked note; a backup is saved first):"
             PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
@@ -265,6 +278,10 @@ if [[ "$TOOLS" == 1 ]]; then
     if ! "${TOOLBOX[@]}" setup --apply $([[ "$COPYLEFT" == 1 ]] && echo --copyleft) | "${UI[@]}" tools-done; then
         FAILED+=("helper tools")
     fi
+fi
+if [[ "$RULES" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
+    echo "Shared rules links:"
+    if "${SETUP[@]}" install --skip-conflicts 2>&1 | sed "s|$HOME|~|g; s/^/   /"; then :; else FAILED+=("shared rules links"); fi
 fi
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"

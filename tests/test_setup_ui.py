@@ -95,6 +95,10 @@ STUBS = {
                           "install_lock.run_locked(main, sys.argv[1:])\n",
     'install_llm.py': "import sys\nif '--check' not in sys.argv:\n    sys.exit('stub: dependency sync failed')\n",
     'agent_setup.py': PROBE + "import json, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                      "if 'links-plan' in sys.argv:\n    h = os.environ['HOME']\n"
+                      "    print(json.dumps({'source': h + '/rules', 'error': None, 'missing': [h + '/AGENTS.md'] if os.environ.get('STUB_LINKS') else [],"
+                      " 'conflicts': [], 'linked': 0}))\n    sys.exit(0)\n"
+                      "if 'install' in sys.argv:\n    sys.exit(0)\n"
                       "if '--apply' in sys.argv:\n    probe('rules')\n"
                       "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
                       "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
@@ -179,6 +183,16 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertNotIn('--copyleft', self.calls())
         self.assertIn('rules --apply --json --expect-plan p', self.calls())
         self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\ntools locked\nrules locked\n')
+
+    def test_default_run_links_a_configured_rules_folder_before_the_note(self):
+        self.env['STUB_LINKS'] = '1'
+        code, out = self.run_tty(answers='\n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Shared rules links', out)
+        self.assertIn('will link ~/AGENTS.md', out)
+        calls = self.calls()
+        self.assertIn('install --skip-conflicts', calls)
+        self.assertLess(calls.index('install --skip-conflicts'), calls.index('rules --apply'))
 
     def test_default_run_also_installs_copyleft_tools_on_a(self):
         code, out = self.run_tty(answers='a\n')
