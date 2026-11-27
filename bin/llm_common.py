@@ -1,5 +1,7 @@
 """Shared local LLM paths and conservative secret redaction."""
 
+from __future__ import annotations  # install.sh imports this through llm_roster with macOS Python 3.9
+
 import os
 import re
 from pathlib import Path
