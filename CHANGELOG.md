@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Field reports and fix logs now say where each problem happened and how far its fix should
+  reach: a `Where:` line (repository, checkout path, branch, agent) from the new
+  `agentic-usage where`, and a `Scope:` line (`all-agents`, one harness, or one repository).
+  A mistake only one agent makes is fixed in that agent's rules, not forced on every agent.
+  The repository name comes from the checkout folder, never the git remote or account.
+
 - Added the `make-demo-video` engine (`skills/make-demo-video/scripts/demo-engine.cjs`, in progress):
   runs a short tour file against a local web app with a drawn cursor, captions and title cards,
   records with a CDP screencast into frames for ffmpeg, and writes `problems.txt`, `cues.txt` and
