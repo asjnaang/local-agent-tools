@@ -7,6 +7,8 @@ Runs on the system python3 (3.9 on a new Mac), so keep it 3.9-compatible and std
     setup_ui.py receipt               check the installed launchers and offer a first task
     setup_ui.py rules                  summarize `agent_setup.py rules --json`
     setup_ui.py rules-count KIND       print how many files are pending (KIND: direct|linked)
+    setup_ui.py links                  summarize `agent_setup.py links-plan` JSON (shared rules folder)
+    setup_ui.py links-count            print how many links are missing or blocked
 """
 import json
 import os
@@ -143,6 +145,28 @@ def rules_count(kind):
     print(sum(1 for item in data.get('files', []) if want(item['action'])))
 
 
+def links():
+    data = read_json() or {}
+    if data.get('error'):
+        print('   ' + paint('note', 'Your shared rules folder is set but unusable: ' + data['error']))
+        return
+    if not data.get('source'):
+        return
+    print('   Your shared rules folder: ' + tilde(data['source']))
+    if data['missing']:
+        print('   • will link %s to its AGENTS.md' % ', '.join(tilde(a) for a in data['missing']))
+    for alias in data['conflicts']:
+        print('   ' + paint('note', '%s is your own file, so it is kept and not linked; move it aside and'
+                            ' run setup again to link it' % tilde(alias)))
+    if not data['missing'] and not data['conflicts']:
+        print('   • ' + paint('dim', 'all %d links already in place' % data['linked']))
+
+
+def links_count():
+    data = read_json() or {}
+    print(len(data.get('missing', [])) + len(data.get('conflicts', [])) + (1 if data.get('error') else 0))
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -158,6 +182,10 @@ def main(argv):
         return receipt()
     elif command == 'rules-count':
         rules_count(argv[1])
+    elif command == 'links':
+        links()
+    elif command == 'links-count':
+        links_count()
     else:
         print('setup_ui: unknown command %s' % command, file=sys.stderr)
         return 2

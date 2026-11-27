@@ -89,6 +89,10 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
         || say note "Setup would stop here. The message above names the file that is in the way."
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
     [[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check || true
+    LINKS_JSON=$(python3 "$ROOT/bin/agent_setup.py" links-plan)
+    if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+        echo; echo "Shared rules links:"; "${UI[@]}" links <<<"$LINKS_JSON"
+    fi
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
@@ -140,6 +144,11 @@ if [[ "$MODE" == interactive ]]; then
         echo "   Agents only use tools they are told about. Setup can add a short note (about"
         echo "   20 lines, clearly marked) to each agent's instructions file. A backup of each"
         echo "   file is saved first, and the rest of the file is untouched."
+        LINKS_JSON=$("${SETUP[@]}" links-plan)
+        if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+            echo; echo "   You keep your own rules in one folder. Setup links each agent's rules file to it:"
+            "${UI[@]}" links <<<"$LINKS_JSON"
+        fi
         echo
         PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
         APPROVED=(--expect-plan "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
@@ -225,6 +234,10 @@ say dim "   Setting up the tools' Python environment (the first run can take a m
 INSTALL_JSON=$(python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
 "${UI[@]}" installed <<<"$INSTALL_JSON"
 
+if [[ "$RULES" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
+    echo "Shared rules links:"
+    if "${SETUP[@]}" install --skip-conflicts 2>&1 | sed "s|$HOME|~|g; s/^/   /"; then :; else FAILED+=("shared rules links"); fi
+fi
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
