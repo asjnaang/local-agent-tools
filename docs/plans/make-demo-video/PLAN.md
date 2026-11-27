@@ -52,6 +52,13 @@ don't rederive.
    - Settings and plugins.
    - *Check:* the dry run at `SPEED=0.1` has 0 problems; the full take falls in the target length; every QA frame
      matches its caption.
+   - *Done 2026-11-27:* `examples/datasette/tour.cjs` has 11 chapters. Pinned `datasette-vega==0.7` (Apache-2.0) is
+     the chart plugin. The dry run at `SPEED=0.1` takes 59 s with 0 problems. The take at `SPEED=1.3` runs 10:54
+     (654.5 s, 3,754 frames) with 0 problems; the MP4 length matches to 7 ms, and QA passes 11/11 at chapter midpoints.
+     The first take ran 8:19 at `SPEED=1` and failed QA on 9 chapters, which exposed two engine bugs. Captions were lost
+     on page loads, and point labels replaced the chapter title. Now the caption is restored after every load, and
+     labels and `t.note()` fill line 2 under the chapter title. The engine also gained `select` and `expect`.
+     Weak spot: raw JSON pages show as one small line.
 6. **Docs:**
    - `skills/make-demo-video/SKILL.md`: when to use it, the loop, commands and gotchas, under the repo's skill size limits.
    - `references/pipeline.md`: every command, with Mermaid diagrams.

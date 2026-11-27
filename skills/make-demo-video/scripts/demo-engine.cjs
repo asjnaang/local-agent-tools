@@ -118,6 +118,7 @@ async function run(tour, opts = options()) {
     try {
       await page.evaluate(installOverlay, OVERLAY_CSS);
       await page.evaluate(([x, y]) => window.__cur && window.__cur(x, y), [cx, cy]);
+      if (cap[0]) await showCaption();
     } catch (e) {
       if (!retry || !/context was destroyed|navigat/i.test(e.message)) return problem('overlay', e);
       await page.waitForLoadState('load').catch(() => {});
@@ -125,10 +126,15 @@ async function run(tour, opts = options()) {
     }
   };
   page.on('load', () => { overlay(false).catch(() => {}); });
-  const caption = (a, b = '') => page.evaluate(([x, y]) => window.__cap && window.__cap(x, y), [a, b]).catch(() => {});
+  // The caption survives navigations: overlay() re-applies it on every new page.
+  // Line 1 is the chapter title; line 2 is the chapter subtitle or the latest point label / note.
+  let cap = ['', ''], chap = ['', ''];
+  const showCaption = () => page.evaluate(([x, y]) => window.__cap && window.__cap(x, y), cap).catch(() => {});
+  const caption = (a, b = '') => { cap = [a, b || '']; return showCaption(); };
+  const note = (text) => caption(chap[0], text || chap[1]);
 
   const t = {
-    page, opts: o, wait, overlay, caption, problems,
+    page, opts: o, wait, overlay, caption, note, problems,
     async goto(p, { dwell = 1 } = {}) {
       try {
         const res = await page.goto(/^https?:/.test(p) ? p : o.appUrl + p, { waitUntil: 'load' });
@@ -138,6 +144,7 @@ async function run(tour, opts = options()) {
     },
     async chapter(title, sub) {
       cues.push({ at: now(), text: sub ? `${title} — ${sub}` : title });
+      chap = [title, sub || ''];
       await overlay(); await caption(title, sub || '');
     },
     async title(a, b, { dwell = 3 } = {}) {
@@ -163,7 +170,7 @@ async function run(tour, opts = options()) {
         const b = await loc.boundingBox();
         if (!b) throw new Error('element has no box');
         await overlay();
-        if (label) await caption(label, sub);
+        if (label) await note(sub ? `${label} · ${sub}` : label);
         await t.glide(b.x + Math.min(b.width / 2, 60), b.y + b.height / 2);
         if (click) {
           await page.evaluate(([a, c]) => window.__ring(a, c), [cx, cy]);
@@ -184,6 +191,21 @@ async function run(tour, opts = options()) {
         await page.keyboard.type(text, { delay: Math.max(1, 45 * o.speed) });
         await wait(dwell); return true;
       } catch (e) { problem(`type into ${loc}`, e); return false; }
+    },
+    // Point at a <select> and choose a value (option value or label)
+    async select(loc, value, { dwell = 1.2, label } = {}) {
+      loc = typeof loc === 'string' ? page.locator(loc) : loc;
+      if (!(await t.point(loc, { dwell: 0.4, label }))) return false;
+      try {
+        await loc.first().selectOption(value, { timeout: 4000 }).catch(() => loc.first().selectOption({ label: value }, { timeout: 4000 }));
+        await wait(dwell); return true;
+      } catch (e) { problem(`select ${value} in ${loc}`, e); return false; }
+    },
+    // Wait for the state that really changes (a result table, a chart); a problem when it never shows
+    async expect(loc, what, { timeout = 8000 } = {}) {
+      loc = typeof loc === 'string' ? page.locator(loc) : loc;
+      try { await loc.first().waitFor({ state: 'visible', timeout }); return true; }
+      catch (e) { problem(`expected ${what || loc}`, e); return false; }
     },
     // Sweep the cursor over the visible items of a list, pausing on each
     async sweep(sel, { max = 6, dwell = 1.6 } = {}) {
