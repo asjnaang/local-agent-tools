@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>make-demo-video: how a demo video gets made locally</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --ink:#1b1f27; --muted:#5d6675; --line:#d9dde4;
+          --local:#1f7a4d; --local-bg:#e6f4ec; --cloud:#7a4dc2; --cloud-bg:#efe8fa; --warn:#b5561b; --accent:#276fbf; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151b; --card:#1b2029; --ink:#e7eaf0; --muted:#9aa3b2; --line:#2e3542;
+            --local:#5cc98f; --local-bg:#16301f; --cloud:#b89af0; --cloud-bg:#2a2140; --warn:#f0a066; --accent:#6aa8ec; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 56px; }
+  h1 { font-size: clamp(26px, 4vw, 36px); margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; }
+  p.lead { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  code { font: 13.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--line) 45%, transparent);
+         padding: 1px 5px; border-radius: 5px; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:14px; color:var(--muted); }
+  .chip { display:inline-block; padding:2px 10px; border-radius:999px; font-weight:600; font-size:13px; }
+  .chip.local { background:var(--local-bg); color:var(--local); } .chip.cloud { background:var(--cloud-bg); color:var(--cloud); }
+
+  /* the loop */
+  ol.flow { list-style:none; padding:0; margin:16px 0 0; display:grid; gap:12px;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); counter-reset: step; }
+  ol.flow li { counter-increment: step; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px 16px;
+               position:relative; border-top:4px solid var(--local); }
+  ol.flow li.cloud { border-top-color: var(--cloud); }
+  ol.flow li::before { content: counter(step); position:absolute; top:12px; right:14px; font-weight:700; color:var(--muted); }
+  ol.flow h3 { margin:0 0 4px; font-size:16px; padding-right:24px; }
+  ol.flow p { margin:0 0 8px; color:var(--muted); font-size:14.5px; }
+  ol.flow .check { font-size:13.5px; color:var(--ink); }
+  ol.flow .check b { color: var(--local); }
+  .back { margin-top:10px; font-size:14px; color:var(--warn); }
+
+  /* frame strip */
+  .strip { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+  .frame { aspect-ratio: 16/9; background:var(--card); border:1px solid var(--line); border-radius:8px; position:relative; overflow:hidden; }
+  .frame .bar { height:12%; background: color-mix(in srgb, var(--accent) 70%, transparent); }
+  .frame .rows { position:absolute; inset:22% 8% 30% 8%; background:
+                 repeating-linear-gradient(var(--line) 0 2px, transparent 2px 9px); opacity:.9; }
+  .frame .cur { position:absolute; width:11px; height:16px; background:var(--ink);
+                clip-path: polygon(0 0, 0 85%, 30% 62%, 52% 100%, 66% 93%, 45% 57%, 82% 57%); }
+  .frame .cap { position:absolute; left:50%; bottom:7%; transform:translateX(-50%); background:rgba(20,24,33,.9); color:#fff;
+                font-size:10.5px; font-weight:600; padding:3px 8px; border-radius:6px; white-space:nowrap; text-align:center; line-height:1.25; }
+  .frame .cap small { display:block; font-weight:400; opacity:.8; font-size:9px; }
+  .frame .t { position:absolute; top:16%; left:6%; font: 10px ui-monospace, monospace; color:var(--muted); }
+
+  /* numbers */
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:14.5px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); vertical-align: top; }
+  th { color:var(--muted); font-weight:600; font-size:13px; }
+  tr:last-child td { border-bottom:0; }
+  td.num { font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .ok { color: var(--local); font-weight:600; }
+  .split { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px; }
+  .panel h3 { margin:0 0 6px; font-size:15px; }
+  .panel ul { margin:0; padding-left:18px; color:var(--muted); font-size:14.5px; }
+  @media (max-width: 640px) { .split { grid-template-columns: 1fr; } th:nth-child(3), td:nth-child(3) { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>How a demo video gets made, locally</h1>
+  <p class="lead">The <code>make-demo-video</code> skill turns a short tour file into a captioned 1080p walkthrough with a cue sheet
+    and subtitles. Shown here with Datasette over synthetic agent-session data. The cloud model only writes and fixes the tour.</p>
+  <div class="legend"><span><span class="chip local">local</span> runs on the Mac, free</span>
+    <span><span class="chip cloud">cloud</span> model judgment, paid tokens</span></div>
+
+  <h2>The loop</h2>
+  <ol class="flow">
+    <li><h3>App up</h3><p><code>curl</code> the app before every long job.</p><div class="check"><b>✓</b> HTTP 200</div></li>
+    <li><h3>Selectors as text</h3><p><code>curl | rg</code> on the HTML, one DOM dump for JS parts.</p><div class="check"><b>✓</b> no guessed selectors</div></li>
+    <li class="cloud"><h3>Write the tour</h3><p>Chapters, pointer targets, captions, dwell per narration beat.</p><div class="check"><b>✓</b> one short <code>tour.cjs</code></div></li>
+    <li><h3>Dry run at 10×</h3><p><code>SPEED=0.1 DRY=1</code>: no recording, every step tried.</p><div class="check"><b>✓</b> <code>problems.txt</code> empty</div>
+      <div class="back">↺ otherwise fix the tour</div></li>
+    <li><h3>Full take</h3><p>Headless Chrome, drawn cursor, CDP screencast frames, in the background.</p><div class="check"><b>✓</b> 0 problems, target length</div></li>
+    <li><h3>Assemble</h3><p><code>assemble.py</code>: frames to H.264 MP4 at 30 fps with the system ffmpeg.</p><div class="check"><b>✓</b> length = recording ± 2 frames</div></li>
+    <li><h3>Frame QA</h3><p><code>qa_frames.py</code>: OCR the caption strip at each chapter's midpoint, one contact sheet.</p><div class="check"><b>✓</b> every caption found</div>
+      <div class="back">↺ a miss goes back to the tour</div></li>
+    <li class="cloud"><h3>Read one sheet</h3><p>The model looks at a single small image, not the video.</p><div class="check"><b>✓</b> looks right</div></li>
+  </ol>
+
+  <h2>What QA samples: one frame per chapter</h2>
+  <div class="strip" aria-label="Contact sheet sketch">
+    <div class="frame"><div class="bar"></div><div class="rows"></div><span class="t">00:29</span><span class="cur" style="left:30%;top:30%"></span><div class="cap">One database, two tables<small>agent_sessions.db</small></div></div>
+    <div class="frame"><div class="bar"></div><div class="rows"></div><span class="t">02:55</span><span class="cur" style="left:44%;top:40%"></span><div class="cap">Facets<small>Filter to one agent</small></div></div>
+    <div class="frame"><div class="bar"></div><div class="rows"></div><span class="t">07:15</span><span class="cur" style="left:20%;top:55%"></span><div class="cap">Custom SQL<small>The SQL editor</small></div></div>
+    <div class="frame"><div class="bar"></div><div class="rows" style="inset:22% 55% 20% 8%"></div><span class="t">08:48</span><span class="cur" style="left:60%;top:50%"></span><div class="cap">Charts<small>Bar: share kept local</small></div></div>
+  </div>
+
+  <h2>Measured on the Datasette example</h2>
+  <table>
+    <tr><th>Run</th><th>Result</th><th>Checks</th></tr>
+    <tr><td>Home tour, <code>SPEED=1</code></td><td class="num">29.5 s · 184 frames</td><td><span class="ok">0 problems · QA 3/3</span></td></tr>
+    <tr><td>Full tour dry run, <code>SPEED=0.1</code></td><td class="num">59 s wall clock</td><td><span class="ok">0 problems</span></td></tr>
+    <tr><td>Full tour take, <code>SPEED=1.3</code></td><td class="num">10:54 · 3,754 frames</td><td><span class="ok">0 problems · length ±7 ms · QA 11/11</span></td></tr>
+  </table>
+
+  <h2>What the first take caught</h2>
+  <div class="split">
+    <div class="panel"><h3>Captions lost on page loads</h3><ul><li>9 of 11 chapters failed QA in the first full take.</li>
+      <li>The engine now keeps the caption and restores it after each load.</li></ul></div>
+    <div class="panel"><h3>Video one dwell too long</h3><ul><li>ffmpeg played the repeated last frame again: 33.6 s from 29.5 s.</li>
+      <li><code>assemble.py</code> now caps the encode and checks the length.</li></ul></div>
+  </div>
+</main>
+</body>
+</html>

@@ -12,6 +12,8 @@
   A full Datasette example tour (about 11 minutes at `SPEED=1.3`) covers tables, facets, filters,
   row pages, SQL, saved queries, a chart, the JSON API and settings. Captions persist across page
   loads, point labels sit under the chapter title, and tours can `select` options and `expect` states.
+  `SKILL.md` documents the loop and tour API; `references/pipeline.md` and `show-me-pipeline.html`
+  explain the pipeline for agents and for people.
 
 - Added Gemini direct-read and Codex plain-cat/image hook adapters to `agentic-guard`.
   Large direct text reads now require a limit of 1–60 lines. Documented local-first
