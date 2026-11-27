@@ -11,6 +11,7 @@ Runs on the system python3 (3.9 on a new Mac), so keep it 3.9-compatible and std
     setup_ui.py tools-count KIND       print how many installs are pending (KIND: steps|copyleft)
     setup_ui.py links                  summarize `agent_setup.py links-plan` JSON (shared rules folder)
     setup_ui.py links-count            print how many links are missing or blocked
+    setup_ui.py guard                  summarize `agent_setup.py guard --json` (Claude read guard)
 """
 import json
 import os
@@ -202,6 +203,21 @@ def links_count():
     print(len(data.get('missing', [])) + len(data.get('conflicts', [])) + (1 if data.get('error') else 0))
 
 
+def guard():
+    data = read_json() or {}
+    action = data.get('action')
+    if action == 'add':
+        print('   • adds a Read hook to %s (backup first): it stops whole-PDF, video and very large'
+              % tilde(data['file']))
+        print('     ' + paint('dim', 'file reads and names the local command instead, so they never reach the model'))
+    elif action == 'added':
+        print(paint('ok', 'Read guard added to %s.' % tilde(data['file'])))
+    elif action == 'unchanged':
+        print('   • ' + paint('dim', 'Read guard already on in %s' % tilde(data['file'])))
+    elif data.get('reason'):
+        print('   • ' + paint('dim', 'Read guard skipped: ' + data['reason']))
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -215,6 +231,8 @@ def main(argv):
         rules()
     elif command == 'rules-count':
         rules_count(argv[1])
+    elif command == 'guard':
+        guard()
     elif command == 'links':
         links()
     elif command == 'links-count':

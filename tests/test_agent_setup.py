@@ -2,6 +2,7 @@
 import importlib.util
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -56,6 +57,32 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(mine.is_symlink())
         self.assertTrue((self.home / "AGENTS.md").is_symlink())
         self.assertTrue((self.home / ".codex/AGENTS.md").is_symlink())
+
+    def test_guard_is_added_once_with_a_backup_and_other_settings_kept(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"model": "m", "hooks": {"Stop": [{"hooks": []}]}}')
+        guard = self.home / ".local/bin/agentic-guard"
+        self.assertEqual(self.module.guard_plan(self.home, guard)["action"], "add")
+        result = self.module.apply_guard(self.home, guard, stamp="t")
+        self.assertEqual(result["action"], "added")
+        data = json.loads(settings.read_text())
+        self.assertEqual(data["model"], "m")
+        self.assertEqual(len(data["hooks"]["Stop"]), 1)
+        self.assertEqual(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"], str(guard))
+        self.assertTrue(Path(result["backup"]).is_file())
+        self.assertEqual(self.module.apply_guard(self.home, guard)["action"], "unchanged")
+
+    def test_guard_leaves_linked_or_broken_settings_alone(self):
+        (self.home / ".claude").mkdir()
+        settings = self.home / ".claude/settings.json"
+        settings.write_text("{not json")
+        self.assertEqual(self.module.apply_guard(self.home, "g")["action"], "skip")
+        self.assertEqual(settings.read_text(), "{not json")
+        settings.unlink()
+        settings.symlink_to(self.base / "elsewhere.json")
+        self.assertEqual(self.module.guard_plan(self.home, "g")["action"], "skip")
+        self.assertEqual(self.module.guard_plan(self.base / "no-claude", "g")["action"], "skip")
 
     def test_install_is_repeatable_and_global_updates_propagate(self):
         core = self.source / "AGENTS.md"

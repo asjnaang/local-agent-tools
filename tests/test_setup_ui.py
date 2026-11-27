@@ -99,6 +99,8 @@ STUBS = {
                       "    print(json.dumps({'source': h + '/rules', 'error': None, 'missing': [h + '/AGENTS.md'] if os.environ.get('STUB_LINKS') else [],"
                       " 'conflicts': [], 'linked': 0}))\n    sys.exit(0)\n"
                       "if 'install' in sys.argv:\n    sys.exit(0)\n"
+                      "if 'guard' in sys.argv:\n    print(json.dumps({'action': 'added' if '--apply' in sys.argv else 'add',"
+                      " 'file': os.environ['HOME'] + '/.claude/settings.json', 'command': 'g', 'reason': None}))\n    sys.exit(0)\n"
                       "if '--apply' in sys.argv:\n    probe('rules')\n"
                       "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
                       "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
@@ -183,6 +185,13 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertNotIn('--copyleft', self.calls())
         self.assertIn('rules --apply --json --expect-plan p', self.calls())
         self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\ntools locked\nrules locked\n')
+        self.assertIn('Read guard for Claude Code', out)
+        self.assertIn('guard --apply', self.calls())
+
+    def test_no_guard_leaves_claude_settings_alone(self):
+        code, out = self.run_tty('--no-guard', answers='\n')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('guard --apply', self.calls())
 
     def test_default_run_links_a_configured_rules_folder_before_the_note(self):
         self.env['STUB_LINKS'] = '1'
@@ -212,6 +221,7 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('setup --apply', self.calls())
         self.assertNotIn('--copyleft', self.calls())
+        self.assertIn('guard --apply', self.calls())
 
     def test_one_click_install_holds_the_lock_throughout(self):
         result = subprocess.run(['bash', str(self.root / 'install.sh')], env=self.env, stdin=subprocess.DEVNULL,
@@ -220,6 +230,7 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
         self.assertNotIn('--apply --', self.calls().replace('rules --apply --json', ''))  # no Terminal: no helper tools
         self.assertIn('./install.sh --yes', result.stdout)
+        self.assertNotIn('guard --apply', self.calls())  # settings change needs a yes
 
     def test_setup_refuses_while_another_install_or_uninstall_runs(self):
         holder = subprocess.Popen([sys.executable, '-c', "import sys, time; sys.path.insert(0, sys.argv[1]);"

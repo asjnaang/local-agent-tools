@@ -75,6 +75,8 @@ it installs only the commands, skills and note):
   answer locally instead of reading a whole file. Answer `a` (or pass `--copyleft-tools`) to also
   install the GPL/AGPL ones: ffmpeg (video frames, `make-demo-video`), mupdf-tools and poppler.
   Without Homebrew or Node those steps are skipped and named. `--no-tools` skips them all.
+- Adds the read guard to Claude Code's settings (a `Read` hook, backup first) so a whole PDF, video
+  or very large file is stopped and the local command named instead. `--no-guard` skips it.
 - Prints where your records (session retros, field reports) live.
 
 **What it never does unless you ask:** download model weights, install background services or
@@ -82,7 +84,7 @@ login agents, register MCP servers, change agent permissions or settings, instal
 packages without your yes, or send anything off your machine.
 
 Optional extras: `--llm` (local text-model runtime; Python packages only, no weights),
-`--with-autorepair` (login agent that keeps the install healthy), `--copyleft-tools`, `--no-tools`, `--no-rules`,
+`--with-autorepair` (login agent that keeps the install healthy), `--copyleft-tools`, `--no-tools`, `--no-guard`, `--no-rules`,
 `--include-linked`. Run `agentic-ready` any time to see the install status.
 
 To update, `git pull` and run `./install.sh` again; it changes only files it owns. If an update

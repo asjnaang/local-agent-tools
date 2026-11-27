@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Setup offers the read guard for Claude Code. The summary (and a step in `--interactive`) lists the
+  `PreToolUse` `^Read$` hook it would add to `~/.claude/settings.json`; on your yes it is added
+  with a backup, keeping every other setting, so a fresh install no longer fails
+  `agentic-ready`'s guard check. A linked or invalid settings file is left alone. `--no-guard`
+  skips it; without a Terminal it is not added. New: `agent-setup guard [--apply] [--json]`.
+
 - Setup links a shared rules folder it knows about. When `~/.config/agent-setup/source` (or
   `AGENT_SETUP_SOURCE`) names one, the summary lists the missing `~/AGENTS.md`, Codex, Claude,
   Grok and Gemini links and creates them before adding the note; a file already in the way is

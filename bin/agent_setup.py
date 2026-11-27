@@ -335,6 +335,53 @@ def backup_root(home=None):
     return (home or Path.home()) / ".local/state/local-agent-tools/rules-backups"
 
 
+GUARD_MATCHER = "^Read$"
+
+
+def guard_plan(home, command):
+    """Whether Claude Code's user settings run agentic-guard before Read, and what setup would do."""
+    settings = home / ".claude/settings.json"
+    plan = {"file": str(settings), "command": str(command), "action": "add", "reason": None}
+    if not (home / ".claude").is_dir():
+        plan.update(action="skip", reason="Claude Code is not set up on this Mac")
+    elif settings.is_symlink():
+        plan.update(action="skip", reason="shared file (a link), left alone; add the hook there yourself")
+    elif settings.exists():
+        try:
+            data = json.loads(settings.read_text() or "{}")
+        except ValueError:
+            return {**plan, "action": "skip", "reason": "not valid JSON, left alone"}
+        entries = (data.get("hooks") or {}).get("PreToolUse") or []
+        if any("agentic-guard" in str(h.get("command", "")) for e in entries for h in e.get("hooks", [])):
+            plan.update(action="unchanged")
+    return plan
+
+
+def apply_guard(home, command, stamp=None):
+    plan = guard_plan(home, command)
+    if plan["action"] != "add":
+        return plan
+    settings = Path(plan["file"])
+    original = settings.read_bytes() if settings.exists() else None
+    data = json.loads(original or b"{}")
+    hooks = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    hooks.append({"matcher": GUARD_MATCHER, "hooks": [{"type": "command", "command": str(command)}]})
+    if original is not None:  # same private, per-run backup layout as the rules files
+        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S")) / settings.relative_to(settings.anchor)
+        backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(original)
+        plan["backup"] = str(backup)
+    temporary = settings.with_name(settings.name + ".agent-setup-" + uuid.uuid4().hex)
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
+    if original is not None:
+        os.chmod(temporary, settings.stat().st_mode & 0o777)
+    os.replace(temporary, settings)
+    plan["action"] = "added"
+    return plan
+
+
 def apply_rules(plans, stamp=None, home=None):
     """Write planned changes. Every target must still be byte-identical to what was planned (or
     still absent); otherwise nothing is written and the caller is told to preview again."""
@@ -530,6 +577,11 @@ def main():
     rules.add_argument("--json", action="store_true")
     rules.add_argument("--expect-plan", metavar="ID",
                        help="with --apply: write only if the plan still matches this plan_id from a preview")
+    guard = commands.add_parser("guard", help="add agentic-guard as Claude Code's Read hook (preview unless --apply)")
+    guard.add_argument("--apply", action="store_true")
+    guard.add_argument("--json", action="store_true")
+    guard.add_argument("--command", dest="guard_command", type=Path, default=None,
+                       help="guard path (default ~/.local/bin/agentic-guard)")
     plan = commands.add_parser("links-plan", help="JSON: which shared-rules links install would add "
                                "and which files are in the way")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
@@ -541,6 +593,12 @@ def main():
     try:
         if args.command == "rules":
             return rules_command(args, home)
+        if args.command == "guard":
+            path = args.guard_command
+            result = (apply_guard if args.apply else guard_plan)(home, path or home / ".local/bin/agentic-guard")
+            print(json.dumps(result) if args.json else f"{result['action']}: {result['file']}"
+                  + (f" ({result['reason']})" if result.get("reason") else ""))
+            return 0
         if args.command == "links-plan":
             print(json.dumps(links_plan(home, codex_home, grok_home)))
             return 0

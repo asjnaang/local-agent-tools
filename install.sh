@@ -16,6 +16,7 @@
 #   --with-autorepair   login agent that checks and repairs the install every 4 hours
 #   --copyleft-tools    also install the GPL/AGPL helper tools (ffmpeg, mupdf-tools, poppler)
 #   --no-tools          skip the Homebrew/npm helper tools
+#   --no-guard          do not add the read guard hook to Claude Code's settings
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -23,11 +24,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 TOOLS=ask COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 TOOLS=ask COPYLEFT=0 GUARD=ask LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;
-        --no-terminal) TOOLS=0; NOTERM=1 ;;  # internal: default run without a Terminal to ask in  # internal: this run already holds the install lock
+        --no-terminal) TOOLS=0; GUARD=0; NOTERM=1 ;;  # internal: default run without a Terminal to ask in  # internal: this run already holds the install lock
         --expect-plan=*) APPROVED=(--expect-plan "${ARG#--expect-plan=}") ;;  # internal: the reviewed rules plan
         --plan) MODE=plan ;;
         --interactive) MODE=interactive ;;
@@ -37,12 +38,14 @@ for ARG in "$@"; do
         --models) LLM=1; MODELS=1 ;;
         --with-autorepair) AUTOREPAIR=1 ;;
         --no-rules) RULES=0 ;;
-        --yes) [[ "$TOOLS" == 0 ]] || TOOLS=1 ;;
+        --yes) [[ "$TOOLS" == 0 ]] || TOOLS=1; [[ "$GUARD" == 0 ]] || GUARD=1 ;;
+        --guard) GUARD=1 ;;  # internal: the read guard was approved
+        --no-guard) GUARD=0 ;;
         --tools) TOOLS=1 ;;  # internal: the helper tools were approved
         --no-tools) TOOLS=0 ;;
         --copyleft-tools) COPYLEFT=1 ;;
         --include-linked) LINKED=(--include-linked) ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) ARGS+=("$ARG") ;;
     esac
 done
@@ -103,6 +106,8 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     fi
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+    echo; echo "Read guard for Claude Code:"
+    python3 "$ROOT/bin/agent_setup.py" guard --json | "${UI[@]}" guard
     echo; echo "Optional, only if you ask for them:"
     echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
     echo "   --models            with the runtime, download the models this Mac's memory suits"
@@ -186,6 +191,15 @@ if [[ "$MODE" == interactive ]]; then
         fi
     fi
 
+    if [[ "$GUARD" != 0 ]]; then
+        GUARD_JSON=$("${SETUP[@]}" guard --json); GUARD=0
+        if [[ "$GUARD_JSON" == *'"action": "add"'* ]]; then
+            echo; echo "   Claude Code can also be stopped before it reads a whole PDF, video or huge file:"
+            "${UI[@]}" guard <<<"$GUARD_JSON"
+            if ask "Add the read guard?" y; then GUARD=1; fi
+        fi
+    fi
+
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
     if [[ "$RAM" -ge 16 ]]; then  # under 16 GB no local model is worth it: the step is not offered at all
         step 4 "On-device models (recommended)"
@@ -212,6 +226,7 @@ print('   About %d GB to download once, into the Hugging Face cache; nothing run
     [[ "$AUTOREPAIR" == 0 ]] || CHOSEN+=(--with-autorepair)
     [[ "$TOOLS" == 1 ]] && CHOSEN+=(--tools) || CHOSEN+=(--no-tools)
     [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft-tools)
+    [[ "$GUARD" == 1 ]] && CHOSEN+=(--guard) || CHOSEN+=(--no-guard)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
         ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
@@ -239,6 +254,12 @@ if [[ "$LOCKED" == 0 && "$TOOLS" == ask ]]; then
             APPROVED=(--expect-plan "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
             "${UI[@]}" rules <<<"$PLAN_JSON"
         fi
+        if [[ "$GUARD" != 0 ]]; then
+            GUARD_JSON=$("${SETUP[@]}" guard --json)
+            if [[ "$GUARD_JSON" == *'"action": "add"'* ]]; then
+                echo; echo "Read guard for Claude Code:"; "${UI[@]}" guard <<<"$GUARD_JSON"
+            fi
+        fi
         echo; echo "$(say dim 'Not included (ask with a flag): --llm on-device models, --with-autorepair health check.')"
         echo "$(say dim 'Undo everything later: ./install.sh --uninstall. Step by step instead: ./install.sh --interactive')"
         echo
@@ -248,17 +269,18 @@ if [[ "$LOCKED" == 0 && "$TOOLS" == ask ]]; then
             ANSWER=$(choose "Go ahead?")
         fi
         case "$ANSWER" in
-            a) TOOLS=1; COPYLEFT=1 ;;
-            y) TOOLS=1 ;;
+            a) TOOLS=1; COPYLEFT=1; [[ "$GUARD" == 0 ]] || GUARD=1 ;;
+            y) TOOLS=1; [[ "$GUARD" == 0 ]] || GUARD=1 ;;
             *) echo; echo "No problem. Nothing was changed. Run this again any time."; exit 0 ;;
         esac
     else
-        TOOLS=0; NOTOOLS_REASON=terminal
+        TOOLS=0; GUARD=0; NOTOOLS_REASON=terminal
     fi
     CHOSEN=(--tools)
     [[ "$TOOLS" == 1 ]] || CHOSEN=(--no-tools)
     [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft-tools)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
+    [[ "$GUARD" == 1 ]] && CHOSEN+=(--guard) || CHOSEN+=(--no-guard)
     [[ -z "${NOTOOLS_REASON:-}" ]] || CHOSEN+=(--no-terminal)
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@" ${CHOSEN[@]+"${CHOSEN[@]}"}
 fi
@@ -286,6 +308,9 @@ fi
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+fi
+if [[ "$GUARD" == 1 ]]; then
+    "${SETUP[@]}" guard --apply --json | "${UI[@]}" guard || FAILED+=("read guard")
 fi
 if [[ "$LLM" == 1 ]]; then
     python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
