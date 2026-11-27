@@ -68,6 +68,11 @@ command names and file basenames reach your context.
      `agentic-usage state` and append one entry at the top of the `field_reports`
      file it prints, using the template in that file. Tell the user the path. Include the concrete case,
      the measured cost and what would have helped. Skip findings already listed.
+   - Every entry, here and in any `FIX-LOG.md`, starts with the line `agentic-usage where`
+     prints (repository, checkout path, branch, harness) and a `Scope:` line: `all-agents`,
+     `<harness>-only` or `<repo>-only`, with the evidence. A miss seen only in one harness is
+     fixed in that harness's own rules file; it becomes `all-agents` once a second harness
+     shows it. Never write a git remote URL or account name into these records.
    - Project findings (missing run/test/device scripts, unclear docs that cost a
      round trip): append an open item to that project's `docs/FIX-LOG.md`.
    - Repeated work: run `agentic-usage repeats --since <30 days ago>`. A job you or other

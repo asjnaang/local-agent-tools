@@ -262,6 +262,39 @@ class RetroTests(unittest.TestCase):
         self.assertIn("No matching session", result.stderr)
 
 
+class WhereTests(unittest.TestCase):
+    """Field reports and fix logs name the repo, path, branch and agent, never the remote owner."""
+
+    def run_where(self, folder, home, *extra, **env):
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GEMINI_CLI")}
+        base.update(HOME=str(home), **env)
+        return subprocess.run([sys.executable, str(SCRIPT), "where", str(folder), *extra], env=base,
+                              capture_output=True, text=True, check=True)
+
+    def test_repo_path_branch_and_harness_without_remote_owner(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            repo = home / "code/demo-repo"
+            (repo / "src").mkdir(parents=True)
+            git = ["git", "-C", str(repo)]
+            subprocess.run([*git, "init", "-q", "-b", "feature/x"], check=True)
+            subprocess.run([*git, "remote", "add", "origin", "git@example.com:secret-owner/demo-repo.git"],
+                           check=True)
+            line = self.run_where(repo / "src", home, CLAUDECODE="1").stdout.strip()
+            self.assertEqual(line, "Where: demo-repo · ~/code/demo-repo (in src) · branch feature/x · claude")
+            info = json.loads(self.run_where(repo, home, "--json", "--harness", "grok").stdout)
+            self.assertEqual((info["repo"], info["path"], info["harness"]), ("demo-repo", "~/code/demo-repo", "grok"))
+            self.assertNotIn("secret-owner", line + json.dumps(info))
+
+    def test_outside_git_still_names_the_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            (home / "notes").mkdir()
+            line = self.run_where(home / "notes", home, CODEX_THREAD_ID="t1").stdout.strip()
+            self.assertEqual(line, "Where: (not a git repository) · ~/notes · codex")
+
+
 class StateTests(unittest.TestCase):
     def run_state(self, **env):
         base = {k: v for k, v in os.environ.items()
@@ -276,7 +309,10 @@ class StateTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             paths = json.loads(result.stdout)
             self.assertEqual(paths["state_dir"], str(Path(temp) / "local-agent-tools-notes"))
-            self.assertIn("Template", Path(paths["field_reports"]).read_text())
+            reports = Path(paths["field_reports"]).read_text()
+            self.assertIn("Template", reports)
+            self.assertIn("Where:", reports)
+            self.assertIn("Scope:", reports)
             self.assertIn("Trigger:", Path(paths["instincts"]).read_text())
             self.assertTrue((Path(paths["state_dir"]) / "README.md").is_file())
             self.assertTrue(Path(paths["improvements"]).read_text().startswith("date\t"))
