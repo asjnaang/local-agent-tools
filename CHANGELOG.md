@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: web sweep checks the full label and visible text before clicking a button, tab or disclosure, including button captions on inputs.
+
 - Changed: the router skill is now `local-agent-tools` (was `local-agentic-tools`), matching the repo name.
   Agents read `~/.agents/skills/local-agent-tools/SKILL.md`. Re-run `./install.sh`: it installs the new
   folder and removes the old unchanged copies.

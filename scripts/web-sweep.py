@@ -6,12 +6,12 @@
 
 For each top-level tab (buttons inside <nav>, or --tabs CSS) the sweep finds the visible controls and, one
 control at a time: tries each <select> option, toggles checkboxes, clicks radios, enters an empty and an
-invalid value into text fields (then restores them), opens <details>, and clicks buttons whose label does
+invalid value into text fields (then restores them), opens <details>, and clicks buttons whose label and visible text do
 not match --deny. After each action it waits for the page's fetches to settle and records the delta:
 new status/alert/validation text, console errors, uncaught page errors, HTTP >= 400 responses, changes in
 --watch elements, and controls appearing or disappearing. Records go to --out (JSON); stdout gets a short
 summary. --triage asks the local model (ask-local.sh) to group the anomalies; the raw report stays the
-evidence. Safety comes from the caller: --deny skips destructive buttons by label, --block aborts and
+evidence. Safety comes from the caller: --deny skips destructive buttons by label or visible text, --block aborts and
 --fake answers matching requests inside the browser, and the server should run against a sandbox.
 """
 import argparse
@@ -35,12 +35,28 @@ const ce=console.error;console.error=(...a)=>{push('errors',a.join(' '));ce(...a
 const f=window.fetch;window.fetch=async(...a)=>{sw.inflight++;try{const r=await f(...a);if(r.status>=400){let t='';try{t=await r.clone().text()}catch(_){}
 sw.http.push({url:String(a[0]).slice(0,120),status:r.status,body:t.slice(0,240)})}return r}catch(e){sw.http.push({url:String(a[0]).slice(0,120),status:0,body:String(e).slice(0,160)});throw e}finally{sw.inflight--}};
 const vis=e=>!!(e&&e.offsetParent!==null&&!e.closest('[hidden],[inert]'));
-const label=e=>{const l=e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||e.title||e.placeholder||e.innerText||e.name||e.id||'';return l.replace(/\s+/g,' ').trim().slice(0,80)};
+const fullLabel=e=>{const l=e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||e.title||e.placeholder||e.innerText||e.name||e.id||'';return l.replace(/\s+/g,' ').trim()};
+const label=e=>fullLabel(e).slice(0,80);
+const denied=e=>sw.deny.test(fullLabel(e))||sw.deny.test((e.matches('input[type=button]')?e.value:e.innerText||'').replace(/\s+/g,' ').trim());
+sw.navigationSkips=new Map();
+const navigationDenied=(e,type)=>{
+ if(!denied(e))return false;
+ const key=type+'|'+(e.id||label(e));
+ sw.navigationSkips.set(key,{key,label:label(e),type,skipped:'denied'});
+ return true;
+};
+sw.openTab=async(selector,text,restore)=>{
+ const tab=[...document.querySelectorAll(selector)].find(b=>b.innerText.trim()===text);
+ if(!tab||navigationDenied(tab,'tab'))return false;
+ if(!restore||(tab.getAttribute('aria-current')!=='page'&&!tab.classList.contains('active')))tab.click();
+ if(restore)sw.expand();
+ await sw.idle();return true;
+};
 sw.scope=()=>{const v=[...document.querySelectorAll('main section, main [role=region], section')].filter(s=>vis(s)&&s.querySelector('h1'));return v[0]||document.body};
 sw.controls=()=>{const out=[];const seen={};for(const e of sw.scope().querySelectorAll('select,input,textarea,button,summary')){if(!vis(e)||e.disabled||e.closest('nav')||e.hasAttribute('aria-expanded')||e.tagName==='SUMMARY')continue;
  const t=e.tagName==='INPUT'?(e.type||'text'):e.tagName.toLowerCase();if(['hidden','file','submit','image'].includes(t))continue;
  const l=label(e);const k=t+'|'+(e.id||l);seen[k]=(seen[k]||0)+1;out.push({key:k+'#'+seen[k],type:t,label:l,id:e.id,labelled:!!(e.getAttribute('aria-label')||(e.labels&&e.labels.length)||e.title||(t==='button'||t==='summary')&&e.innerText.trim())})}return out};
-sw.expand=()=>{let n=0;for(const e of sw.scope().querySelectorAll('[aria-expanded=false],details:not([open])>summary')){if(vis(e)&&!e.disabled&&!e.closest('nav')){e.click();n++}}return n};
+sw.expand=()=>{let n=0;for(const e of sw.scope().querySelectorAll('[aria-expanded=false],details:not([open])>summary')){if(vis(e)&&!e.disabled&&!e.closest('nav')&&!navigationDenied(e,'disclosure')){e.click();n++}}return n};
 sw.find=key=>sw.controls().map((c,i)=>[c,i]).find(([c])=>c.key===key);
 sw.el=key=>{const r=sw.find(key);if(!r)return null;let n=-1;for(const e of sw.scope().querySelectorAll('select,input,textarea,button,summary')){if(!vis(e)||e.disabled||e.closest('nav')||e.hasAttribute('aria-expanded')||e.tagName==='SUMMARY')continue;const t=e.tagName==='INPUT'?(e.type||'text'):e.tagName.toLowerCase();if(['hidden','file','submit','image'].includes(t))continue;n++;if(n===r[1])return e}return null};
 sw.msgs=()=>[...document.querySelectorAll('[role=status],[role=alert],[aria-live],.error,.invalid,[aria-invalid=true]')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||'invalid:'+label(e)).trim()).filter(Boolean).map(s=>s.slice(0,200));
@@ -48,7 +64,7 @@ sw.state=w=>({msgs:sw.msgs(),watch:w.map(s=>{const e=document.querySelector(s);r
 sw.idle=async()=>{await new Promise(r=>setTimeout(r,250));const t=Date.now();while(sw.inflight>0&&Date.now()-t<8000)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,150))};
 sw.delta=(a,b)=>({new_msgs:b.msgs.filter(m=>!a.msgs.includes(m)),errors:sw.errors.slice(a.e),http:sw.http.slice(a.h),watch_changed:a.watch.map((v,i)=>v!==b.watch[i]),controls:b.n-a.n});
 sw.set=(e,v)=>{const p=Object.getPrototypeOf(e);const d=Object.getOwnPropertyDescriptor(p,'value');d&&d.set?d.set.call(e,v):e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))};
-sw.act=async(key,w,deny,maxOpt)=>{const e=sw.el(key);if(!e)return [{key,skipped:'gone'}];const c=sw.find(key)[0];const res=[];
+sw.act=async(key,w,maxOpt)=>{const e=sw.el(key);if(!e)return [{key,skipped:'gone'}];const c=sw.find(key)[0];const res=[];
  const step=async(what,fn)=>{const a=sw.state(w);try{await fn()}catch(x){sw.errors.push('action threw: '+x.message)}await sw.idle();const b=sw.state(w);res.push({key,label:c.label,type:c.type,action:what,...sw.delta(a,b)})};
  if(c.type==='select'){const orig=e.value;for(const o of [...e.options].slice(0,maxOpt)){if(o.disabled)continue;await step('select '+(o.text||o.value).slice(0,60),()=>sw.set(e,o.value))}const e2=sw.el(key);if(e2&&e2.value!==orig)sw.set(e2,orig);await sw.idle()}
  else if(c.type==='checkbox'){await step('toggle',()=>e.click());const e2=sw.el(key);if(e2)await step('toggle back',()=>e2.click())}
@@ -57,7 +73,7 @@ sw.act=async(key,w,deny,maxOpt)=>{const e=sw.el(key);if(!e)return [{key,skipped:
   await step('empty',()=>sw.set(e,''));const e2=sw.el(key);if(e2)await step('invalid',()=>sw.set(e2,c.type==='number'?'-1':'../../etc/passwd'));
   const e3=sw.el(key);if(e3){sw.set(e3,orig);await sw.idle()}}
  else if(c.type==='summary'){await step('open',()=>e.click())}
- else if(c.type==='button'){if(new RegExp(deny,'i').test(c.label))return [{key,label:c.label,type:c.type,skipped:'denied'}];await step('click',()=>e.click())}
+ else if(c.type==='button'){if(denied(e))return [{key,label:c.label,type:c.type,skipped:'denied'}];await step('click',()=>e.click())}
  else return [{key,label:c.label,type:c.type,skipped:'unhandled type'}];
  return res};return 'ok'})()"""
 
@@ -83,7 +99,7 @@ def main():
     ap.add_argument('--session', default=f'sweep-{os.getpid()}')
     ap.add_argument('--tabs', default='nav button', help='CSS for top-level tab buttons (default: nav button)')
     ap.add_argument('--only', action='append', default=[], help='sweep only tabs whose label matches (repeat)')
-    ap.add_argument('--deny', default=DENY, help='regex of button labels never clicked')
+    ap.add_argument('--deny', default=DENY, help='skip buttons matching this regex by label or visible text')
     ap.add_argument('--block', action='append', default=[], help='URL glob aborted in the browser (repeat)')
     ap.add_argument('--fake', action='append', default=[], help='GLOB=JSON answered in the browser (repeat)')
     ap.add_argument('--watch', action='append', default=[], help='CSS whose text/value changes are recorded')
@@ -103,13 +119,15 @@ def main():
         glob, _, body = item.partition('=')
         ab(a.session, 'network', 'route', glob, '--body', body)
     js(a.session, HOOKS)
+    js(a.session, f"window.__sw.deny=new RegExp({json.dumps(a.deny)},'i');true")
     tabs = js(a.session, f"[...document.querySelectorAll({json.dumps(a.tabs)})].map(b=>b.innerText.trim()).filter(Boolean)")
     tabs = [t for t in tabs if not a.only or any(o.lower() in t.lower() for o in a.only)]
     records, inventory = [], {}
     for tab in tabs:
-        js(a.session, f"(async()=>{{const b=[...document.querySelectorAll({json.dumps(a.tabs)})].find(b=>b.innerText.trim()==={json.dumps(tab)});b&&b.click();await window.__sw.idle();return 1}})()")
+        tab_args = f"{json.dumps(a.tabs)},{json.dumps(tab)}"
+        opened = js(a.session, f"window.__sw.openTab({tab_args},false)")
         done, inventory[tab] = set(), []
-        for _ in range(6):  # controls revealed by earlier actions join later passes
+        for _ in range(6 if opened else 0):  # controls revealed by earlier actions join later passes
             js(a.session, "(async()=>{window.__sw.expand();await window.__sw.idle();return 1})()")
             todo = [c for c in js(a.session, 'window.__sw.controls()') if c['key'] not in done]
             if not todo:
@@ -117,7 +135,7 @@ def main():
             for c in todo:
                 done.add(c['key'])
                 inventory[tab].append(c)
-                code = f"window.__sw.act({json.dumps(c['key'])},{json.dumps(a.watch)},{json.dumps(a.deny)},{a.max_options})"
+                code = f"window.__sw.act({json.dumps(c['key'])},{json.dumps(a.watch)},{a.max_options})"
                 try:
                     got = js(a.session, code, timeout=120)
                 except (RuntimeError, subprocess.TimeoutExpired) as error:
@@ -126,8 +144,10 @@ def main():
                     r['tab'] = tab
                     records.append(r)
                 # an action may switch views or collapse sections: reopen the tab and its disclosures
-                js(a.session, f"(async()=>{{const b=[...document.querySelectorAll({json.dumps(a.tabs)})].find(b=>b.innerText.trim()==={json.dumps(tab)});"
-                              f"if(b&&b.getAttribute('aria-current')!=='page'&&!b.classList.contains('active'))b.click();window.__sw.expand();await window.__sw.idle();return 1}})()")
+                js(a.session, f"window.__sw.openTab({tab_args},true)")
+        skips = js(a.session, '[...window.__sw.navigationSkips.values()]')
+        records.extend(dict(skip, tab=tab) for skip in skips)
+        js(a.session, 'window.__sw.navigationSkips.clear();true')
     env = re.compile(os.environ.get('WEB_SWEEP_ENV_ERRORS', r'Clipboard|clipboard|permission denied|NotAllowedError'))
     for r in records:  # headless-browser permission limits are environment, not app defects
         r['env_errors'] = [e for e in r.get('errors', []) if env.search(e)]
