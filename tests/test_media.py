@@ -267,6 +267,24 @@ class MediaCLI(unittest.TestCase):
                          env={'AGENTIC_VLM_PYTHON': str(self.folder / 'missing')})['error']
         self.assertIn('AGENTIC_VLM_PYTHON', error)
 
+    def test_multiclip_watch_keeps_order_and_counts_quiet_clips(self):
+        video = self.recording('AAAAAABBBBBBCCCCCCDDDDDD')
+        worker = self.folder / 'worker'
+        worker.write_text(
+            '#!/usr/bin/env python3\nimport json, os, sys\n'
+            'assert os.environ["HF_HUB_OFFLINE"] == "1"\n'
+            'jobs = json.load(sys.stdin)["jobs"]\n'
+            'assert len(jobs) == 3\n'
+            'print(json.dumps(["first", "nothing.", "third"]))\n')
+        worker.chmod(0o755)
+        result = self.cli('watch', video, 'What changed?', '--clip', 5,
+                          '--model', 'mlx-community/Qwen3-VL-8B-Instruct-4bit',
+                          env={'AGENTIC_VLM_PYTHON': str(worker), 'HF_HUB_CACHE': str(self.folder)})
+        self.assertEqual(result['clips_watched'], 3)
+        self.assertEqual(result['clips_with_nothing'], 1)
+        self.assertEqual([a['answer'] for a in result['answers']], ['first', 'third'])
+        self.assertLess(result['answers'][0]['end'], result['answers'][1]['start'])
+
     def test_look_needs_a_loopback_vision_server(self):
         shot = self.folder / 's.png'; Image.new('RGB', (40, 30), 'white').save(shot)
         error = self.cli('look', shot, '--ask', 'what is here?', ok=False, env={'AGENTIC_EYES_PORT': '9'})['error']
