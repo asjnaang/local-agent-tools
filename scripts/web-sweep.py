@@ -38,25 +38,17 @@ const vis=e=>!!(e&&e.offsetParent!==null&&!e.closest('[hidden],[inert]'));
 const fullLabel=e=>{const l=e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||e.title||e.placeholder||e.innerText||e.name||e.id||'';return l.replace(/\s+/g,' ').trim()};
 const label=e=>fullLabel(e).slice(0,80);
 const denied=e=>sw.deny.test(fullLabel(e))||sw.deny.test((e.matches('input[type=button]')?e.value:e.innerText||'').replace(/\s+/g,' ').trim());
-sw.navigationSkips=new Map();
-const navigationDenied=(e,type)=>{
- if(!denied(e))return false;
- const key=type+'|'+(e.id||label(e));
- sw.navigationSkips.set(key,{key,label:label(e),type,skipped:'denied'});
- return true;
-};
 sw.openTab=async(selector,text,restore)=>{
  const tab=[...document.querySelectorAll(selector)].find(b=>b.innerText.trim()===text);
- if(!tab||navigationDenied(tab,'tab'))return false;
- if(!restore||(tab.getAttribute('aria-current')!=='page'&&!tab.classList.contains('active')))tab.click();
+ if(tab&&(!restore||(tab.getAttribute('aria-current')!=='page'&&!tab.classList.contains('active'))))tab.click();
  if(restore)sw.expand();
- await sw.idle();return true;
+ await sw.idle();return !!tab;
 };
 sw.scope=()=>{const v=[...document.querySelectorAll('main section, main [role=region], section')].filter(s=>vis(s)&&s.querySelector('h1'));return v[0]||document.body};
 sw.controls=()=>{const out=[];const seen={};for(const e of sw.scope().querySelectorAll('select,input,textarea,button,summary')){if(!vis(e)||e.disabled||e.closest('nav')||e.hasAttribute('aria-expanded')||e.tagName==='SUMMARY')continue;
  const t=e.tagName==='INPUT'?(e.type||'text'):e.tagName.toLowerCase();if(['hidden','file','submit','image'].includes(t))continue;
  const l=label(e);const k=t+'|'+(e.id||l);seen[k]=(seen[k]||0)+1;out.push({key:k+'#'+seen[k],type:t,label:l,id:e.id,labelled:!!(e.getAttribute('aria-label')||(e.labels&&e.labels.length)||e.title||(t==='button'||t==='summary')&&e.innerText.trim())})}return out};
-sw.expand=()=>{let n=0;for(const e of sw.scope().querySelectorAll('[aria-expanded=false],details:not([open])>summary')){if(vis(e)&&!e.disabled&&!e.closest('nav')&&!navigationDenied(e,'disclosure')){e.click();n++}}return n};
+sw.expand=()=>{let n=0;for(const e of sw.scope().querySelectorAll('[aria-expanded=false],details:not([open])>summary')){if(vis(e)&&!e.disabled&&!e.closest('nav')){e.click();n++}}return n};
 sw.find=key=>sw.controls().map((c,i)=>[c,i]).find(([c])=>c.key===key);
 sw.el=key=>{const r=sw.find(key);if(!r)return null;let n=-1;for(const e of sw.scope().querySelectorAll('select,input,textarea,button,summary')){if(!vis(e)||e.disabled||e.closest('nav')||e.hasAttribute('aria-expanded')||e.tagName==='SUMMARY')continue;const t=e.tagName==='INPUT'?(e.type||'text'):e.tagName.toLowerCase();if(['hidden','file','submit','image'].includes(t))continue;n++;if(n===r[1])return e}return null};
 sw.msgs=()=>[...document.querySelectorAll('[role=status],[role=alert],[aria-live],.error,.invalid,[aria-invalid=true]')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||'invalid:'+label(e)).trim()).filter(Boolean).map(s=>s.slice(0,200));
@@ -99,7 +91,7 @@ def main():
     ap.add_argument('--session', default=f'sweep-{os.getpid()}')
     ap.add_argument('--tabs', default='nav button', help='CSS for top-level tab buttons (default: nav button)')
     ap.add_argument('--only', action='append', default=[], help='sweep only tabs whose label matches (repeat)')
-    ap.add_argument('--deny', default=DENY, help='skip buttons matching this regex by label or visible text')
+    ap.add_argument('--deny', default=DENY, help='skip matching action buttons by label or visible text (tabs and disclosures are traversed)')
     ap.add_argument('--block', action='append', default=[], help='URL glob aborted in the browser (repeat)')
     ap.add_argument('--fake', action='append', default=[], help='GLOB=JSON answered in the browser (repeat)')
     ap.add_argument('--watch', action='append', default=[], help='CSS whose text/value changes are recorded')
@@ -145,9 +137,6 @@ def main():
                     records.append(r)
                 # an action may switch views or collapse sections: reopen the tab and its disclosures
                 js(a.session, f"window.__sw.openTab({tab_args},true)")
-        skips = js(a.session, '[...window.__sw.navigationSkips.values()]')
-        records.extend(dict(skip, tab=tab) for skip in skips)
-        js(a.session, 'window.__sw.navigationSkips.clear();true')
     env = re.compile(os.environ.get('WEB_SWEEP_ENV_ERRORS', r'Clipboard|clipboard|permission denied|NotAllowedError'))
     for r in records:  # headless-browser permission limits are environment, not app defects
         r['env_errors'] = [e for e in r.get('errors', []) if env.search(e)]
