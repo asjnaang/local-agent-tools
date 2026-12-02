@@ -146,6 +146,9 @@ class ToolAttributionTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("agent_usage", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        command = "sed -n '10,20p' sample.py"
+        wrapped = 'tools.exec_command({cmd:"' + command + '"})'
+        self.assertEqual(module.describe("exec", wrapped), ("sed", command))
         kind = module.command_kind
         self.assertEqual(kind("Bash", {"command": "f=$(ls -t x | head -1); jq . $f"}), "ls")
         self.assertEqual(kind("Bash", {"command": "for f in a b; do cat $f; done"}), "cat")
