@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated the code and local-model recipes with measured guidance for declaration lookups, source checks and concurrent local requests.
+
 - Fixed: the local-model trust check grades answers on stdout and reports diagnostics separately.
 
 - Added `agentic-ask` for source-backed questions from any shell-capable agent. Piped input now reaches the model, reads honor the per-source byte limit, and stderr identifies truncated sources.
