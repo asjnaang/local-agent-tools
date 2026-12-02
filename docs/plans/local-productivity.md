@@ -1,12 +1,24 @@
 # Local productivity plan
 
-Slice 1 approved. Review the observed click counts before starting slice 2. Later slices are candidates and can change order as field reports accumulate.
+The owner approved continuing through coherent items with a local commit for each. The results below record which changes earned a place in the tools and which questions remain open.
 
 ## First review
 
 Reviewed `origin/install-catalog-tools` through `f131540`. Its four commits cover installer choices, shared-rule links and an optional Claude guard. The first two experiments run on the existing installation. Leave the installer branch separate and revisit its setup changes when evaluating cross-harness discovery.
 
 The CLI regression fixture reproduced two unwanted requests on the original code. After the change the only action request was the allowed check. The report identified five distinct denied controls across buttons, navigation and disclosures. A separate inert page recorded zero denied clicks and one allowed click. Local evidence is in the ignored `artifacts/sweep-deny-proof/` directory. A replay on the originally reported application is still unverified.
+
+## Results from the productivity pass
+
+| Experiment | Observed result | Decision |
+| --- | --- | --- |
+| Source reads | Reviewed ten high-cost reads per available harness. Quoted shell arguments disappeared from Codex attribution. Fixing the parser recovered ranges and filenames. Ten declaration-location questions derived from existing read windows on frozen copies returned 414 characters versus 34,446. All ten answers matched Python's syntax tree. | Add the signature lookup to the code recipe. These tasks have known symbol names. Historical intent, missing context for behavior questions and billing savings remain unmeasured. |
+| Agent discovery | Setup reported all ten skills visible to Codex, Claude, Gemini and Grok. Recorded command metadata showed local tool usage in three harnesses. The available Gemini trace contained no tool calls. A disposable installation exposed the local question command through catalog search and answered from stdin outside the repository. | Offer one shell command usable by each harness. Actual selection on identical prompts across four agents remains open until comparable executions are available. |
+| Model trust | The stdout-only grader accepted seven of eight tasks on the resident server. The model missed an evaluator path in a document. Searching for the task concepts cut the input from 4,182 to 974 bytes and the model then returned both required identifiers. | Treat an absence claim as a reason to inspect the source. Keep diagnostics outside the answer grade. |
+| Hardware | On two known-error logs, literal search returned both answers in 0.011 seconds. Two warm sequential inference trials took 3.38–3.96 seconds per pair. Two concurrent trials took 3.07–3.08 seconds. All answers passed their fact checks and measured swap growth was zero. Trial order was reversed for the second pair of trials. | Use search for recognizable failure markers. Benchmark concurrency for jobs that actually need inference. Cold start, interactive latency and GPU memory were not measured. |
+| Catalog | DuckDB grouped a local JSON fixture correctly using the existing recipe. The sampled histories did not establish three independent sessions needing a new Xcode-result or log-viewer command. | Keep the existing data recipe. Defer those dependencies. Add the proven missing local-model command to the intelligence catalog. |
+
+The paired efficiency run used the same temporary checkout path for both revisions. Both scored 793 with nine correct cases. Printed paths and process IDs affect the absolute score. Raw replay scripts are machine-local in the ignored artifacts directory.
 
 ## Starting evidence
 
@@ -42,4 +54,4 @@ The repository already has a CLI catalog, harness discovery table, bounded build
 
 ## Review sequence
 
-For each accepted slice, retain a small before/after table and the local evidence location. The usage CLI currently covers Claude, Codex and Grok. Collect Gemini task evidence separately until a supported local trace is verified. Separate routing failures, tool failures and incomplete telemetry. If an existing recipe wins, improve its discovery. Add a command only when replay establishes a missing operation. Review each result before committing to another slice.
+For each accepted slice, retain a small before/after table and the local evidence location. The usage CLI currently covers Claude, Codex and Grok. Collect Gemini task evidence separately until a supported local trace is verified. Separate routing failures, tool failures and incomplete telemetry. If an existing recipe wins, improve its discovery. Add a command only when replay establishes a missing operation. Record the result before advancing to the next item.
