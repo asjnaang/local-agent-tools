@@ -4,9 +4,11 @@ Start with project tests/configuration and scoped `git diff`. Use `rg --files`,
 `rg -n -F`, `rg -l` or `rg -q` for discovery. Exit 1 means no match; 2 means error.
 Read selected ranges. Keep complete failure logs and their command exit codes.
 
-Read definitions, not files. Each read stays in context for every later turn:
+For a Python declaration location, return the matching signature with its line number.
+For behavior, return the body and inspect relevant callers. For example:
 
 ```sh
+rg -n '^\s*(async\s+)?def parse_config\s*\(' src  # location; check every match
 agentic-code outline src/app.py              # definitions with line ranges
 agentic-code symbol parse_config src         # one definition, numbered, capped
 agentic-code symbol Parser.parse src --max-lines 80
