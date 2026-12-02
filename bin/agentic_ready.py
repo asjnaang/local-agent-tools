@@ -30,7 +30,7 @@ STATE = HOME / '.local/state/agentic-tools/ready.json'
 BIN = HOME / '.local/bin'
 COMMANDS = ('agentic-media', 'agentic-tools', 'agentic-run', 'agentic-code', 'agentic-usage',
             'agent-setup', 'agentic-guard', 'agentic-changelog', 'agentic-ready',
-            'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent')
+            'agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent')
 SIDEKICK = 'com.local.sidekick'
 AGENT = 'com.local.agentic-ready'
 UID = os.getuid()

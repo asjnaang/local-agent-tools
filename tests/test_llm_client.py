@@ -2,6 +2,7 @@
 import http.server
 import json
 import os
+import subprocess
 import sys
 import threading
 import unittest
@@ -85,6 +86,17 @@ class TransportTests(unittest.TestCase):
         patcher = patch.dict(os.environ, clean, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_ask_passes_bounded_stdin_and_reports_truncation(self):
+        ask = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
+        result = subprocess.run([str(ask), 'Which marker?', '-'], input='ééé-hidden',
+                                text=True, capture_output=True,
+                                env={**os.environ, 'LOCAL_LLM_URL': self.url, 'ASK_MAX_BYTES': '6'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prompt = Server.seen[-1]['body']['messages'][-1]['content']
+        self.assertIn('1| ééé', prompt)
+        self.assertNotIn('hidden', prompt)
+        self.assertIn('truncated', result.stderr)
 
     def test_chat_ignores_proxy_settings_and_sends_key_only_locally(self):
         with patch.dict(os.environ, {'HTTP_PROXY': 'http://127.0.0.1:9', 'http_proxy': 'http://127.0.0.1:9',

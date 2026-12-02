@@ -4,6 +4,12 @@ description: Use when choosing a local model for bounded text transforms, mlx-lm
 ---
 # Local LLM
 
+For a source-backed question, any shell-capable agent can run
+`agentic-ask "Which test failed? Cite its assertion and file:line." build.log`.
+Pass `-` to read a bounded excerpt from stdin. Use a running local model.
+The default input limit is 60000 bytes per source. Check truncation on stderr,
+verify cited lines in the original, and use a focused excerpt for missing evidence.
+
 Use deterministic tools first: `rg`, `jq`, tests, OCR and `git` answer many
 questions without inference. For session compact, read
 [local-compact](../local-compact/SKILL.md).

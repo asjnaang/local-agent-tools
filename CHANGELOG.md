@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `agentic-ask` for source-backed questions from any shell-capable agent. Piped input now reaches the model, reads honor the per-source byte limit, and stderr identifies truncated sources.
+
 - Fixed: usage reports preserve quoted shell ranges inside Codex command wrappers.
 
 - Fixed: web sweep checks the full label and visible text before clicking a button, tab or disclosure, including button captions on inputs.

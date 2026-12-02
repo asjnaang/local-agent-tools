@@ -200,7 +200,7 @@ def main():
         (ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_bytes()
     assets[runtime / 'scripts/ask-local.sh'] = (ROOT / 'scripts/ask-local.sh').read_bytes()  # web-sweep --triage
     executables = [runtime / 'scripts/ask-local.sh']
-    for command, script in (('agentic-web-sweep', 'web-sweep.py'), ('agentic-web-agent', 'local-web-agent.py'),
+    for command, script in (('agentic-ask', 'ask-local.py'), ('agentic-web-sweep', 'web-sweep.py'), ('agentic-web-agent', 'local-web-agent.py'),
                             ('agentic-ui-agent', 'local-ui-agent.py')):
         assets[runtime / 'scripts' / script] = (ROOT / 'scripts' / script).read_bytes()
         assets[bindir / command] = ('#!/usr/bin/env python3\nimport os, sys\n'
