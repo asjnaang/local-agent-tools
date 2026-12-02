@@ -127,7 +127,7 @@ def grok_sessions(directory):
 IMAGE_TOKENS = 1500
 SHELL_TOOLS = {"exec", "exec_command", "shell", "local_shell", "bash", "Bash", "run_terminal_cmd",
                "run_command", "terminal"}
-SHELL_PREFIX = re.compile(r"^\s*(?:(?:cd|export|source|set)\b[^;&|]*(?:&&|;)\s*|[A-Z_][A-Z0-9_]*=\S*\s+)*")
+SHELL_PREFIX = re.compile(r"^\s*(?:(?:cd|export|source|set)\b[^;&|\n]*(?:&&|;|\n)\s*|[A-Z_][A-Z0-9_]*=\S*\s+)*")
 LOCAL_TOOLS = re.compile(r"(?:^|[\s;&|(\'\"/])(agentic-(?:run|code|media|llm|ask|tools|changelog|usage)|agent-browser|"
                          r"cua-driver)(?=\s|$)")
 
@@ -158,10 +158,13 @@ def describe(tool, arguments):
                 command = parsed.get("command") or parsed.get("cmd")
         except ValueError:
             # Codex wraps calls in JavaScript: tools.exec_command({cmd:"sed -n ..."}).
-            match = re.search(r"""\b(?:cmd|command)\s*[:=]\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1""",
+            # The closing delimiter can be missing in a truncated transcript.
+            match = re.search(r"""\b(?:cmd|command)\s*[:=]\s*(["'`])((?:\\.|(?!\1)[^\\])*)""",
                               arguments, re.DOTALL)
             if match:
-                command = match.group(2)
+                escapes = {"n": "\n", "r": "\r", "t": "\t"}
+                command = re.sub(r"""\\([nrt"'`\\])""",
+                                 lambda m: escapes.get(m[1], m[1]), match.group(2))
             else:
                 wrapped = re.search(r"tools\.(\w+)\(", arguments)
                 if wrapped:
