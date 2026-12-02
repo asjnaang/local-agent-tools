@@ -85,7 +85,7 @@ def main():
             t = time.time()
             result = subprocess.run([str(ASK), *flags, question, *map(str, files)], capture_output=True,
                                     text=True, timeout=900, env=os.environ)
-            answer = (result.stdout + result.stderr).strip()
+            answer = result.stdout.strip()
             low = answer.lower()
             missing = [f for f in facts
                        if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
@@ -95,6 +95,8 @@ def main():
             total += 1
             note = (f' missing={missing}' if missing else '') + (f' guessed={wrong}' if wrong else '')
             print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
+            if result.stderr.strip():
+                print('     stderr: ' + result.stderr.strip()[:400])
             if verbose or not ok:
                 print('     ' + answer[:400].replace('\n', '\n     '))
     print(f'passed={passed}/{total} seconds={time.time() - start:.0f}')
