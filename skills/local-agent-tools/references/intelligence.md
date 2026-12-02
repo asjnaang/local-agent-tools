@@ -1,5 +1,11 @@
 # Optional on-device intelligence
 
+For a source-backed question, any shell-capable agent can run
+`agentic-ask "Which test failed? Cite its assertion and file:line." build.log`.
+Pass `-` to read a bounded excerpt from stdin. Use a running local model.
+The default input limit is 60000 bytes per source. Check truncation on stderr,
+verify cited lines in the original, and use a focused excerpt for missing evidence.
+
 For bounded text transforms and session artifacts, see the sibling
 `local-llm` and `local-compact` skills. `agentic-llm doctor` reports runtime
 and cache status; **presence is not readiness** or answer quality. Run
