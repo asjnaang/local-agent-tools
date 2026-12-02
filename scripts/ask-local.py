@@ -14,7 +14,20 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--think', action='store_true', help='allow a larger reasoning budget')
 parser.add_argument('question')
 parser.add_argument('files', nargs='+', metavar='FILE', help='source path or - for stdin')
-args = parser.parse_args()
+# Only the leading option belongs to the helper. Questions and paths can start with '-'.
+argv = sys.argv[1:]
+prefix = ['--think'] if argv[:1] == ['--think'] else []
+operands = argv[len(prefix):]
+if operands in (['-h'], ['--help']):
+    parser.print_help()
+    sys.exit(0)
+if operands[:1] == ['--']:
+    operands = operands[1:]
+args = parser.parse_args(prefix + ['--'] + operands)
+if args.files.count('-') > 1:
+    parser.error('stdin (-) can be supplied only once')
+if '-' in args.files and (sys.stdin is None or sys.stdin.closed):
+    parser.error('stdin is closed')
 try:
     max_bytes = int(os.environ.get('ASK_MAX_BYTES', '60000'))
     max_tokens = int(os.environ.get('ASK_MAX_TOKENS', '8000' if args.think else '800'))

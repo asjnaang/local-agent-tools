@@ -98,6 +98,30 @@ class TransportTests(unittest.TestCase):
         self.assertNotIn('hidden', prompt)
         self.assertIn('truncated', result.stderr)
 
+    def test_ask_accepts_flag_questions(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
+        for question in ('-v flag: what does it do?', '-v', '--version?'):
+            with self.subTest(question=question):
+                result = subprocess.run([str(script), question, '-'], input='flag help', text=True,
+                                        capture_output=True, env={**os.environ, 'LOCAL_LLM_URL': self.url})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(Server.seen[-1]['body']['messages'][-1]['content'].endswith(question))
+
+    def test_ask_rejects_duplicate_or_closed_stdin(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
+        for cmd, message in [([str(script), 'Question', '-', '-'], 'once'),
+                             (['sh', '-c', 'exec "$@" 0<&-', 'sh', sys.executable,
+                               str(script.with_suffix('.py')), 'Question', '-'], 'closed')]:
+            with self.subTest(message=message):
+                result = subprocess.run(cmd, input='', text=True, capture_output=True,
+                                        env={**os.environ, 'LOCAL_LLM_URL': self.url})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+
+    def test_ask_script_is_executable(self):
+        self.assertTrue(os.access(Path(__file__).resolve().parents[1] / 'scripts/ask-local.py', os.X_OK))
+
     def test_chat_ignores_proxy_settings_and_sends_key_only_locally(self):
         with patch.dict(os.environ, {'HTTP_PROXY': 'http://127.0.0.1:9', 'http_proxy': 'http://127.0.0.1:9',
                                      'NO_PROXY': '', 'LOCAL_LLM_KEY': 'k'}):

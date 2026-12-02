@@ -6,7 +6,7 @@
 
 - Fixed: the local-model trust check grades answers on stdout and reports diagnostics separately.
 
-- Added `agentic-ask` for source-backed questions from any shell-capable agent. Piped input now reaches the model, reads honor the per-source byte limit, and stderr identifies truncated sources.
+- Added `agentic-ask` for source-backed questions from any shell-capable agent. Flag-like questions are accepted. Repeated or closed stdin is reported before generation. Piped input reaches the model, reads honor the per-source byte limit, and stderr identifies truncated sources.
 
 - Fixed: usage reports preserve quoted shell ranges, recover command prefixes from truncated Codex wrappers, and recognize escaped newlines after shell setup commands.
 
