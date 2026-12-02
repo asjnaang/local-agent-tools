@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a local second reading for ambiguous screenshot text to the image-efficient skill.
+
 - Updated the code and local-model recipes with measured guidance for declaration lookups, source checks and concurrent local requests.
 
 - Fixed: the local-model trust check grades answers on stdout and reports diagnostics separately.
