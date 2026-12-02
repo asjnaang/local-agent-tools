@@ -21,11 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 AB = Path(os.environ.get('AGENT_BROWSER') or
           Path.home() / '.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
 
-PAGE = b"""<!doctype html><title>fixture</title><nav aria-label="Pages"><button id="t1">Form</button>
-<button aria-label="DELETE" onclick="fetch('/api/tab',{method:'POST'})">Tools</button></nav>
+PAGE = b"""<!doctype html><title>fixture</title><nav aria-label="Pages"><button id="t1">Form</button></nav>
 <section><h1>Form</h1><form id="f">
 <label>Mode <select id="mode"><option value="a">Alpha</option><option value="b">Beta</option></select></label>
-<button type="button" aria-expanded="false" aria-label="Panel" onclick="fetch('/api/panel',{method:'POST'})">Remove</button>
 <details><summary>More</summary><label>Limit <input id="limit" type="number"></label></details>
 <label>Password <input id="pw" type="password"></label>
 <textarea id="command" aria-label="Command"></textarea>
@@ -112,12 +110,36 @@ class WebUiToolTests(unittest.TestCase):
         self.assertNotIn('/api/start', Handler.posts)
         self.assertEqual(Handler.posts, ['/api/check'])
         denied = {r['label'] for r in report['skipped'] if r['skipped'] == 'denied'}
-        self.assertEqual(denied, {'Start run', 'Choose item', 'Pick file', 'DELETE', 'Panel'})
+        self.assertEqual(denied, {'Start run', 'Choose item', 'Pick file'})
         self.assertEqual(len(report['silent_rejections']), 1)
         labels = {r.get('label') for r in report['records']}
         self.assertIn('Limit', labels)  # reached inside closed <details>
         mode = [r for r in report['records'] if r.get('label', '').startswith('Mode') and r.get('action', '').startswith('select')]
         self.assertTrue(any(r['watch_changed'][0] for r in mode))
+
+    def test_sweep_exercises_navigation_disclosures_and_rerendered_controls(self):
+        cases = {
+            'tab': ('Export', "<button id='exercise'>Check</button>"),
+            'disclosure': ('Form', "<details><summary>Advanced export options</summary>"
+                                   "<button id='exercise'>Check</button></details>"),
+            'restore': ('Form', """<button onclick="document.querySelector('nav').remove();
+                                   document.querySelector('details').open=false">Refresh</button>
+                                   <details><summary>Options</summary>
+                                   <button id='exercise'>Check</button></details>"""),
+        }
+        for case, (tab, body) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                Handler.posts.clear()
+                page = (f'<nav><button onclick="view.hidden=false">{tab}</button></nav>'
+                        f'<section id="view" hidden><h1>Fixture</h1>{body}</section>'
+                        "<script>exercise.onclick=()=>{if(exercise.checkVisibility())"
+                        "fetch('/checked',{method:'POST'})}</script>")
+                out = Path(tmp) / 'report.json'
+                with patch.dict(globals(), PAGE=page.encode()):
+                    proc = self.run_script('web-sweep.py', self.url, '--out', str(out))
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(Handler.posts, ['/checked'])
+                self.assertFalse(any(r.get('skipped') == 'gone' for r in json.loads(out.read_text())['records']))
 
     def test_agent_passes_only_on_script_check_and_refuses_denied_click(self):
         Handler.posts.clear()

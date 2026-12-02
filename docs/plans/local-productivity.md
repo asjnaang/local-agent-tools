@@ -6,7 +6,7 @@ The owner approved continuing through coherent items with a local commit for eac
 
 Reviewed `origin/install-catalog-tools` through `f131540`. Its four commits cover installer choices, shared-rule links and an optional Claude guard. The first two experiments run on the existing installation. Leave the installer branch separate and revisit its setup changes when evaluating cross-harness discovery.
 
-The CLI regression fixture reproduced two unwanted requests on the original code. After the change the only action request was the allowed check. The report identified five distinct denied controls across buttons, navigation and disclosures. A separate inert page recorded zero denied clicks and one allowed click. Local evidence is in the ignored `artifacts/sweep-deny-proof/` directory. A replay on the originally reported application is still unverified.
+The CLI regression fixture reproduced two unwanted requests on the original code. After the change the only action request was the allowed check. That first test also asserted skips for navigation and disclosures. Review found those expectations hid valid controls. The regression suite now verifies action-button denials separately from navigation, disclosure and re-render coverage. A separate inert page recorded zero denied clicks and one allowed click. Local evidence is in the ignored `artifacts/sweep-deny-proof/` directory. A replay on the originally reported application is still unverified.
 
 ## Results from the productivity pass
 
