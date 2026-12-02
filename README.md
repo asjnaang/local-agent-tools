@@ -138,7 +138,7 @@ or redirects; a remote URL is refused unless you set `LOCAL_LLM_ALLOW_REMOTE=1`.
   works (LM Studio :1234, Ollama :11434, llama.cpp or `mlx_lm.server` :8080).
   `scripts/local-sidekick.sh setup` sets one up with MLX (downloads the model for your RAM
   and installs a login agent: run it only if you want that). Then
-  `scripts/ask-local.sh "question" FILE...` answers from files with `file:line` citations.
+  `agentic-ask "question" FILE...` answers from files with `file:line` citations.
 - **Vision**: `agentic-media vision crop.png 'question' --backend apple` (on-device system
   model) or `--backend lmstudio` (a vision model you have loaded in LM Studio).
 - **UI agents**: `agentic-web-agent` drives a web page or Electron app;

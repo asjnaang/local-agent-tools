@@ -738,6 +738,26 @@
       "source": "https://www.7-zip.org/"
     },
     {
+      "id": "agentic-ask",
+      "purpose": "Ask a resident local model for evidence from files or piped logs",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "agentic-ask"
+      ],
+      "requires": [
+        "agentic-ask"
+      ],
+      "aliases": [
+        "stdin",
+        "ask local",
+        "log extraction"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://platform.openai.com/docs/api-reference/chat/create"
+    },
+    {
       "id": "agentic-llm",
       "purpose": "Optional local mlx-lm text transforms and compact artifacts",
       "profiles": [

@@ -128,7 +128,7 @@ IMAGE_TOKENS = 1500
 SHELL_TOOLS = {"exec", "exec_command", "shell", "local_shell", "bash", "Bash", "run_terminal_cmd",
                "run_command", "terminal"}
 SHELL_PREFIX = re.compile(r"^\s*(?:(?:cd|export|source|set)\b[^;&|]*(?:&&|;)\s*|[A-Z_][A-Z0-9_]*=\S*\s+)*")
-LOCAL_TOOLS = re.compile(r"(?:^|[\s;&|(\'\"/])(agentic-(?:run|code|media|llm|tools|changelog|usage)|agent-browser|"
+LOCAL_TOOLS = re.compile(r"(?:^|[\s;&|(\'\"/])(agentic-(?:run|code|media|llm|ask|tools|changelog|usage)|agent-browser|"
                          r"cua-driver)(?=\s|$)")
 
 
