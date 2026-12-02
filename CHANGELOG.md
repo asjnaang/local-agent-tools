@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added 1-based table cell lookup to `agentic-media text --cell TABLE ROW COLUMN` for scans and PDF pages.
+
 - Added a local second reading for ambiguous screenshot text to the image-efficient skill.
 
 - Updated the code and local-model recipes with measured guidance for declaration lookups, source checks and concurrent local requests.

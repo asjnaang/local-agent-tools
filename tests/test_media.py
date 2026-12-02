@@ -56,6 +56,31 @@ class MediaCLI(unittest.TestCase):
         self.assertFalse(self.cli('search', 'alpha', '--file', p)['matches'])
         self.assertIn('beta', self.cli('search', 'beta', '--file', p)['matches'][0]['excerpt'])
 
+    def test_document_cell_uses_ranges_and_distinguishes_missing_from_blank(self):
+        p = self.pdf('Table')
+        run = self.folder / 'vision'
+        cells = [
+            dict(text='Merged', rowRange=[0, 1], columnRange=[0, 0], bounds=[0, 0, 1, 1]),
+            dict(text='', rowRange=[1, 1], columnRange=[1, 1], bounds=[0, 0, 1, 1]),
+        ]
+        data = dict(text='Unrelated private text', coordinates='normalized-bottom-left',
+                    engine='apple-vision-document', tables=[dict(rows=[cells])])
+        run.write_text('#!/usr/bin/env python3\nimport sys\nassert sys.argv[-1] == "document"\n'
+                       + 'print(' + repr(json.dumps(data)) + ')\n')
+        run.chmod(0o755)
+        env = {'AGENTIC_MEDIA_NATIVE': str(run)}
+        args = ('text', p, '--page', 1, '--cell', 1, 2)
+        result = self.cli(*args, 1, '--chars', 3, env=env)
+        self.assertEqual(result['text'], 'Mer')
+        self.assertEqual(result['next_offset'], 3)
+        self.assertEqual(result['cell'], [1, 2, 1])
+        self.assertEqual(result['bounds'], cells[0]['bounds'])
+        self.assertEqual(self.cli(*args, 1, '--offset', 3, env=env)['text'], 'ged')
+        blank = self.cli(*args, 2, env=env)
+        self.assertTrue(blank['cached'])
+        self.assertEqual(blank['text'], '')
+        self.assertIn('No recognized cell', self.cli(*args, 3, ok=False, env=env)['error'])
+
     def test_pages_budget_and_continuation(self):
         p = self.pdf('alpha beta gamma ' * 20, count=3)
         result = self.cli('pages', p, '1,2,3', '--chars', 30)

@@ -35,13 +35,15 @@ def main():
     p = sub.add_parser('frames', help='distinct screens of a screen recording plus one contact sheet'); p.add_argument('file'); p.add_argument('outdir'); p.add_argument('--fps', type=float, default=3.0, help='samples examined per second'); p.add_argument('--width', type=int, default=0, help='scale saved screens to this width (default: source width)'); p.add_argument('--max-frames', type=int, default=24); p.add_argument('--min-change', type=float, default=0.003, help='changed-pixel fraction that makes a new screen'); p.add_argument('--start', help='scan from this time (150, 2:30, 1:02:30)'); p.add_argument('--end', help='scan up to this time'); p.add_argument('--at', help='comma-separated times to grab instead of scanning'); p.add_argument('--even', type=int, default=0, help='grab N evenly spaced frames, first to last, instead of scanning')
     p = sub.add_parser('watch', help='on-device video model answers a question for each clip where the screen changes'); p.add_argument('file'); p.add_argument('question'); p.add_argument('--start'); p.add_argument('--end'); p.add_argument('--clip', type=float, default=20.0, help='max clip seconds'); p.add_argument('--fps', type=float, default=2.0); p.add_argument('--width', type=int, default=1280); p.add_argument('--model'); p.add_argument('--max-tokens', type=int, default=200)
     p = sub.add_parser('look', help='ask the on-device vision model about 1-4 screenshots, or --point to find a click target'); p.add_argument('files', nargs='+'); p.add_argument('--ask', dest='question'); p.add_argument('--point'); p.add_argument('--max-tokens', type=int, default=150)
-    p = sub.add_parser('text'); p.add_argument('file'); p.add_argument('--mode', choices=['text', 'document'], default='text'); p.add_argument('--page', type=int); p.add_argument('--chars', type=int, default=3000); p.add_argument('--offset', type=int, default=0)
+    p = sub.add_parser('text'); p.add_argument('file'); p.add_argument('--mode', choices=['text', 'document']); p.add_argument('--page', type=int); p.add_argument('--chars', type=int, default=3000); p.add_argument('--offset', type=int, default=0)
+    p.add_argument('--cell', type=int, nargs=3, metavar=('TABLE', 'ROW', 'COLUMN'),
+                   help='return one recognized document cell (1-based, including headers)')
     p = sub.add_parser('vision'); p.add_argument('file'); p.add_argument('question'); p.add_argument('--backend', choices=['apple', 'lmstudio'], default='apple'); p.add_argument('--model'); p.add_argument('--url', default='http://127.0.0.1:1234'); p.add_argument('--chars', type=int, default=1800)
     sub.add_parser('doctor')
     x = parser.parse_args()
     try:
         if x.command == 'doctor': out = doctor()
-        elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset)
+        elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset, x.cell)
         elif x.command == 'vision': out = image_analyze(x.file, x.question, x.backend, x.model, x.url, x.chars)
         elif x.command == 'index': out = index_video(x.file, x.force)[0] if is_video(x.file) else index_pdf(x.file, x.force)
         elif x.command == 'search' and x.file and is_video(x.file): out = search_video(x.query, x.file, x.limit, min(x.chars, 1000))
