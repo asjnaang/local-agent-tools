@@ -26,7 +26,23 @@ def native_binary():
                        './install.sh after updating). PDF text, search and the image tools still work.')
 
 
-def native_text(filename, mode='text', page=None, chars=3000, offset=0):
+def recognized_cell(tables, location):
+    table, row, column = location
+    if table > len(tables):
+        raise ValueError(f'Found {len(tables)} recognized tables; requested table {table}')
+    # Vision encodes inclusive zero-based spans, including merged cells.
+    for cells in tables[table - 1]['rows']:
+        for cell in cells:
+            if (cell['rowRange'][0] <= row - 1 <= cell['rowRange'][1] and
+                    cell['columnRange'][0] <= column - 1 <= cell['columnRange'][1]):
+                return cell
+    raise ValueError(f'No recognized cell in table {table} at row {row}, column {column}')
+
+
+def native_text(filename, mode=None, page=None, chars=3000, offset=0, cell=None):
+    if cell and (min(cell) < 1 or mode == 'text'):
+        raise ValueError('--cell requires positive table, row and column numbers and document mode')
+    mode = mode or ('document' if cell else 'text')
     bounded(chars)
     bounded(offset, minimum=0, maximum=10000000)
     original = source(filename)
@@ -50,10 +66,12 @@ def native_text(filename, mode='text', page=None, chars=3000, offset=0):
             raise RuntimeError(f'Apple Vision failed: {proc.stderr[-2000:]}')
         cache_json(artifact, json.loads(proc.stdout))
     data = json.loads(artifact.read_text())
-    body = data['text']
+    selected = recognized_cell(data['tables'], cell) if cell else None
+    body = selected['text'] if selected else data['text']
     part = body[offset:offset + chars]
     # Full geometry/table evidence is kept in the artifact, not dumped into context.
     return {'file': str(original), 'page': page, 'engine': data['engine'], 'cached': cached,
+            **({'cell': cell, 'bounds': selected['bounds']} if selected else {}),
             'text': part, 'offset': offset, 'total_chars': len(body),
             'truncated': offset > 0 or offset + len(part) < len(body),
             'next_offset': offset + len(part) if offset + len(part) < len(body) else None,
