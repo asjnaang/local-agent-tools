@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a tested offline Unlimited-OCR-2 recipe for disputed cells in scanned tables.
+
 - Multi-clip video questions reuse the cached Qwen3-VL-8B 4-bit model within one `agentic-media watch` command.
 
 - Added 1-based table cell lookup to `agentic-media text --cell TABLE ROW COLUMN` for scans and PDF pages.
