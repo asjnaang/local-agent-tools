@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Multi-clip video questions reuse the cached Qwen3-VL-8B 4-bit model within one `agentic-media watch` command.
+
 - Added 1-based table cell lookup to `agentic-media text --cell TABLE ROW COLUMN` for scans and PDF pages.
 
 - Added a local second reading for ambiguous screenshot text to the image-efficient skill.

@@ -67,15 +67,15 @@ def clips(events, begin, stop, length):
     return [(round(a, 2), round(b, 2)) for a, b in spans if b - a >= 1]
 
 
-def ask(python, model, clip, question, fps, max_tokens, start, end):
+def clip_prompt(question, start, end):
     # Question first: with the escape hatch first the model answers "nothing" too readily (measured).
-    prompt = (f'{question} Times you give are seconds from the start of this {end - start:.0f}-second clip. '
-              f'Answer in one or two sentences; if the clip shows nothing relevant, reply only: {NOTHING}')
+    return (f'{question} Times you give are seconds from the start of this {end - start:.0f}-second clip. '
+            f'Answer in one or two sentences; if the clip shows nothing relevant, reply only: {NOTHING}')
+
+
+def model_output(command, payload=None, timeout=900):
     env = {**os.environ, 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
-    run = subprocess.run([python, '-m', 'mlx_vlm.generate', '--model', model, '--video', str(clip),
-                          '--fps', str(fps), '--max-tokens', str(max_tokens), '--temperature', '0',
-                          '--no-enable-thinking', '--prompt', prompt],
-                         capture_output=True, text=True, timeout=900, env=env)
+    run = subprocess.run(command, input=payload, capture_output=True, text=True, timeout=timeout, env=env)
     if run.returncode:
         if 'No Metal device available' in run.stderr or 'MTLCompilerService' in run.stderr:
             raise RuntimeError(NO_GPU_HINT)
@@ -97,7 +97,7 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     model = model or os.environ.get('AGENTIC_VLM_MODEL') or video_model()
     snap = hub_cache() / f"models--{model.replace('/', '--')}" / 'snapshots'
     snap = max(snap.iterdir(), default=None) if snap.is_dir() else None
-    warning = memory_guard(model_need_gb(snap), 'the video model')  # each clip loads it afresh
+    warning = memory_guard(model_need_gb(snap), 'the video model')
     info = probe(src)
     begin = seconds(start) if start is not None else 0.0
     stop = seconds(end) if end is not None else info['duration']
@@ -111,6 +111,9 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     spans = clips(changes, begin, stop, length) or [(begin, min(stop, begin + length))]
     answers, quiet = [], 0
     with tempfile.TemporaryDirectory(prefix='agentic-watch-') as temp:
+        jobs = []
+        replies = []
+        reuse = len(spans) > 1 and model == 'mlx-community/Qwen3-VL-8B-Instruct-4bit'
         for i, (a, b) in enumerate(spans):
             clip = Path(temp) / f'clip{i}.mp4'
             cut = subprocess.run([_tool('ffmpeg'), '-nostdin', '-v', 'error', '-ss', f'{a:.3f}', '-to', f'{b:.3f}',
@@ -118,7 +121,21 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
                                   '-crf', '18', str(clip)], capture_output=True, text=True, timeout=300)
             if cut.returncode:
                 raise RuntimeError('ffmpeg could not cut a clip: ' + cut.stderr.strip()[-300:])
-            reply = ask(python, model, clip, question, fps, max_tokens, a, b)
+            prompt = clip_prompt(question, a, b)
+            if reuse:
+                jobs.append((str(clip), prompt))
+            else:
+                replies.append(model_output([python, '-m', 'mlx_vlm.generate', '--model', model,
+                                             '--video', str(clip), '--fps', str(fps), '--max-tokens',
+                                             str(max_tokens), '--temperature', '0', '--no-enable-thinking',
+                                             '--prompt', prompt]))
+        if reuse:
+            request = dict(model=model, fps=fps, max_tokens=max_tokens, jobs=jobs)
+            worker = Path(__file__).with_name('media_watch_worker.py')
+            replies = json.loads(model_output([python, str(worker)], json.dumps(request), 900 * (len(jobs) + 1)))
+            if len(replies) != len(spans):
+                raise RuntimeError('video model returned an incomplete set of answers')
+        for (a, b), reply in zip(spans, replies):
             if reply.strip().strip('.').lower() == NOTHING:
                 quiet += 1
                 continue
