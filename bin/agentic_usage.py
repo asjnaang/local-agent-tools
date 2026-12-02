@@ -158,9 +158,10 @@ def describe(tool, arguments):
                 command = parsed.get("command") or parsed.get("cmd")
         except ValueError:
             # Codex wraps calls in JavaScript: tools.exec_command({cmd:"sed -n ..."}).
-            match = re.search(r"\b(?:cmd|command)\s*[:=]\s*[\"'`]([^\"'`]+)", arguments)
+            match = re.search(r"""\b(?:cmd|command)\s*[:=]\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1""",
+                              arguments, re.DOTALL)
             if match:
-                command = match.group(1)
+                command = match.group(2)
             else:
                 wrapped = re.search(r"tools\.(\w+)\(", arguments)
                 if wrapped:

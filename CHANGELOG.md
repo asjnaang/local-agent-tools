@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: usage reports preserve quoted shell ranges inside Codex command wrappers.
+
 - Fixed: web sweep checks the full label and visible text before clicking a button, tab or disclosure, including button captions on inputs.
 
 - Changed: the router skill is now `local-agent-tools` (was `local-agentic-tools`), matching the repo name.
