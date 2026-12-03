@@ -6,7 +6,6 @@
                                   clean repo checkout, restart the local LLM login agent
     agentic-ready --cached --quiet   for agent session-start hooks: print only problems, from
                                   the last status (rechecks when it is over 6 hours old)
-    agentic-ready install-agent   run --repair --notify at every login and every 4 hours
 
 Never downloads models, installs new tools or edits rules; those are reported with the command
 to run. Status: ~/.local/state/agentic-tools/ready.json. Stdlib only.
@@ -17,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import sys
 import time
@@ -27,7 +27,8 @@ import harnesses  # noqa: E402
 
 HOME = Path.home()
 STATE = HOME / '.local/state/agentic-tools/ready.json'
-BIN = HOME / '.local/bin'
+BIN = Path(os.environ.get('AGENTIC_READY_BIN_DIR', HOME / '.local/bin'))
+SKILLS_DIR = Path(os.environ.get('AGENTIC_READY_SKILLS_DIR', HOME / '.agents/skills'))
 COMMANDS = ('agentic-media', 'agentic-tools', 'agentic-run', 'agentic-code', 'agentic-usage',
             'agent-setup', 'agentic-guard', 'agentic-changelog', 'agentic-ready',
             'agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent')
@@ -60,26 +61,52 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check():
-    """Return a list of {item, ok, detail, repair} rows."""
-    rows, rt, src = [], runtime(), repo()
+def core_checks():
+    """Probe the core tools without starting any models or services."""
+    rows, rt = [], runtime()
 
-    def add(item, ok, detail='', repair=None):
-        rows.append({'item': item, 'ok': ok, 'detail': detail, 'repair': repair})
+    def add(item, ok, detail='', repair=None, status=None):
+        rows.append({'item': item, 'ok': ok, 'detail': detail, 'repair': repair,
+                     'status': status or ('ready' if ok else 'needs attention')})
 
     missing = [c for c in COMMANDS if not os.access(BIN / c, os.X_OK)]
     add('launchers', not missing, ', '.join(missing) and 'missing: ' + ', '.join(missing), 'install')
+    media = shutil.which('agentic-media')
+    if media and Path(media).resolve() == (BIN / 'agentic-media').resolve():
+        add('shell PATH', True)
+    else:
+        add('shell PATH', True, f'Commands are not on PATH from {BIN}; use the full path or update PATH.',
+            status='needs attention')
     if rt:
         code, out = sh([str(rt / '.venv/bin/python'), '-c', 'import PIL, pypdfium2'])
         add('media runtime', code == 0, '' if code == 0 else out[-200:], 'install')
-        add('native vision', os.access(rt / 'bin/native-vision', os.X_OK), '', 'install')
     else:
         add('media runtime', False, 'not installed; run install.sh in local-agent-tools', None)
+    if rt and os.access(rt / 'bin/native-vision', os.X_OK):
+        add('native vision', True)
+    else:
+        add('native vision', True, 'Native OCR needs macOS 26 and its SDK. Embedded PDF text still works.',
+            status='unavailable')
+    llm = Path(os.environ.get('AGENTIC_LLM_HOME', HOME / '.local/share/agentic-llm'))
+    if (llm / '.venv/bin/python').is_file():
+        add('on-device models', True, 'Runtime installed; check weights and memory when needed.', status='optional')
+    else:
+        add('on-device models', True, 'Model runtime is disabled; core tools need no weights.', status='optional')
+    return rows
+
+
+def check():
+    """Check the core and the configured harnesses and optional integrations."""
+    rows, src = core_checks(), repo()
+
+    def add(item, ok, detail='', repair=None):
+        rows.append({'item': item, 'ok': ok, 'detail': detail, 'repair': repair,
+                     'status': 'ready' if ok else 'needs attention'})
+
     stale = []
     if src:
-        canonical = HOME / '.agents/skills'
         for skill in harnesses.SKILLS:
-            mine, theirs = src / 'skills' / skill / 'SKILL.md', canonical / skill / 'SKILL.md'
+            mine, theirs = src / 'skills' / skill / 'SKILL.md', SKILLS_DIR / skill / 'SKILL.md'
             if mine.exists() and (not theirs.exists() or sha(mine) != sha(theirs)):
                 stale.append(skill)
     add('skills current', not stale, stale and 'repo is newer: ' + ', '.join(stale), 'install')
@@ -130,7 +157,9 @@ def repair(rows):
             elif code or dirty:
                 done.append('reinstall skipped: repo has uncommitted bin/ or skills/ changes')
             else:
-                code, out = sh([sys.executable, str(src / 'bin/install_runtime.py')], timeout=900)
+                code, out = sh([sys.executable, str(src / 'bin/install_runtime.py'),
+                                '--runtime', str(runtime()), '--bin-dir', str(BIN),
+                                '--skills-dir', str(SKILLS_DIR)], timeout=900)
                 done.append('reinstalled' if code == 0 else 'reinstall failed: ' + out[-300:])
     if any(not r['ok'] and r['repair'] == 'sidekick' for r in rows):
         plist = HOME / f'Library/LaunchAgents/{SIDEKICK}.plist'
@@ -146,30 +175,12 @@ def save(rows, actions):
 
 
 def owns_agent_plist(plist):
-    """True only for a plist this tool wrote: our label running our launcher."""
+    """Recognize legacy jobs so uninstall can remove only those owned by the pack."""
     try:
         data = plistlib.loads(plist.read_bytes())
         return data.get('Label') == AGENT and (data.get('ProgramArguments') or [''])[0] == str(BIN / 'agentic-ready')
     except (OSError, ValueError, plistlib.InvalidFileException):
         return False
-
-
-def install_agent():
-    plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
-    if plist.exists() and not owns_agent_plist(plist):
-        print(f'refusing to replace {plist}: not written by agentic-ready; move it aside first')
-        return 1
-    log = HOME / 'Library/Logs/agentic-ready.log'
-    data = {'Label': AGENT, 'ProgramArguments': [str(BIN / 'agentic-ready'), '--repair', '--notify'],
-            'RunAtLoad': True, 'StartInterval': 4 * 3600, 'StandardOutPath': str(log),
-            'StandardErrorPath': str(log), 'EnvironmentVariables': {
-                'PATH': f'{BIN}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'}}
-    plist.parent.mkdir(parents=True, exist_ok=True)
-    plist.write_bytes(plistlib.dumps(data))
-    sh(['launchctl', 'bootout', f'gui/{UID}/{AGENT}'])
-    code, out = sh(['launchctl', 'bootstrap', f'gui/{UID}', str(plist)])
-    print(f'login agent {plist}: ' + ('loaded' if code == 0 else 'load failed: ' + out))
-    return code
 
 
 def main():
@@ -179,11 +190,16 @@ def main():
     parser.add_argument('--quiet', action='store_true', help='print only problems')
     parser.add_argument('--cached', action='store_true', help='reuse a status under 6 hours old')
     parser.add_argument('--notify', action='store_true', help='macOS notification on problems')
+    parser.add_argument('--core', action='store_true', help='check launcher and runtime basics without writing a cache')
+    parser.add_argument('--json', action='store_true', help='emit the readiness rows as JSON')
     args = parser.parse_args()
     if args.command == 'install-agent':
-        return install_agent()
+        print('Automatic reinstall was removed. Run agentic-ready to check the tools.', file=sys.stderr)
+        return 2
     rows, actions = None, []
-    if args.cached and STATE.exists():
+    if args.core:
+        rows = core_checks()
+    elif args.cached and STATE.exists():
         try:
             status = json.loads(STATE.read_text())
             if time.time() - status['checked'] < 6 * 3600:
@@ -192,13 +208,20 @@ def main():
             rows = None
     if rows is None:
         rows = check()
-        if args.repair and any(not r['ok'] for r in rows):
+        # Older login jobs pass both flags. Scheduled checks must never repair.
+        if args.repair and not args.notify and any(not r['ok'] for r in rows):
             actions = repair(rows)
             rows = check()
         save(rows, actions)
     bad = [r for r in rows if not r['ok']]
+    if args.json:
+        print(json.dumps({'rows': rows, 'repairs': actions}))
+        return int(bool(bad))
     for r in rows if not args.quiet else bad:
-        print(f"{'ok  ' if r['ok'] else 'FAIL'} {r['item']}" + (f": {r['detail']}" if r['detail'] else ''))
+        label = 'ok  ' if r['ok'] else 'FAIL'
+        if r['ok'] and r.get('status', 'ready') != 'ready':
+            label = 'note'
+        print(f"{label} {r['item']}" + (f": {r['detail']}" if r['detail'] else ''))
     if bad and args.quiet:
         print('agentic-ready: local tools degraded; run `agentic-ready --repair` or tell the user.')
     for action in actions if not args.quiet else []:

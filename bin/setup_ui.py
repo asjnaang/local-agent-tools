@@ -4,11 +4,14 @@ Runs on the system python3 (3.9 on a new Mac), so keep it 3.9-compatible and std
 
     setup_ui.py style KIND TEXT        print TEXT as a header/ok/note/dim line
     setup_ui.py installed|preflight    summarize bin/install_runtime.py JSON
+    setup_ui.py receipt               check the installed launchers and offer a first task
     setup_ui.py rules                  summarize `agent_setup.py rules --json`
     setup_ui.py rules-count KIND       print how many files are pending (KIND: direct|linked)
 """
 import json
 import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,16 +52,50 @@ def runtime(kind):
     if not data:
         return
     ocr = data.get('ocr')
-    ocr_text = 'on' if ocr is True else 'not available on this Mac (everything else works)'
+    ocr_text = 'on' if ocr is True else ocr if isinstance(ocr, str) else 'not available on this Mac'
     if kind == 'preflight':
         print(paint('ok', 'Ready to install. Nothing on this Mac is in the way.'))
-        print('   Commands go to %s, skills to %s.' % (tilde(Path.home() / '.local/bin'),
+        print('   Commands go to %s, skills to %s.' % (tilde(data.get('bin_dir', Path.home() / '.local/bin')),
                                                        tilde(data.get('skills_dir', ''))))
     else:
         skills = data.get('skills') or []
         print(paint('ok', 'Tools installed: commands in %s, %d skills in %s.' % (
             tilde(Path(data.get('installed', '')).parent), len(skills), tilde(data.get('skills_dir', '')))))
     print('   On-device text recognition (OCR): %s.' % ocr_text)
+
+
+def receipt():
+    data = read_json() or {}
+    bindir = Path(data['installed']).parent
+    try:
+        env = {**os.environ, 'AGENTIC_MEDIA_HOME': data['runtime']} if 'runtime' in data else None
+        ready = subprocess.run([str(bindir / 'agentic-ready'), '--core', '--json'],
+                               capture_output=True, text=True, timeout=30, env=env)
+        if not ready.stdout.strip():
+            raise ValueError(ready.stderr.strip() or 'readiness command produced no report')
+        rows = json.loads(ready.stdout)['rows']
+        for row in rows:
+            print('   %s · %s%s' % (row['item'], row['status'],
+                                    ': ' + row['detail'] if row['detail'] else ''))
+        if ready.returncode:
+            return ready.returncode
+        sample = subprocess.run([str(bindir / 'agentic-code'), 'symbol', 'paint', __file__],
+                                capture_output=True, text=True, timeout=30)
+        if sample.returncode or 'def paint(' not in sample.stdout:
+            print(paint('note', 'Sample failed: ' + (sample.stderr.strip() or 'expected a source definition')[-240:]))
+            return 1
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        print(paint('note', 'Could not verify the installed commands: ' + str(error)[-240:]))
+        return 1
+    print(paint('ok', 'Sample passed. The installed code tool found one definition in a local file.'))
+    print('   Restart a configured agent and try: "Why did these tests fail?"')
+    image = 'What does this screenshot say?' if any(
+        row['item'] == 'native vision' and row['status'] == 'ready' for row in rows
+    ) else 'How large is this screenshot?'
+    print('   Or ask: "What are the key points in this PDF?" or "%s"' % image)
+    print('   Added an agent later? Rerun setup to connect it.')
+    print('   Check again: ' + shlex.quote(str(bindir / 'agentic-ready')))
+    return 0
 
 
 def describe(item, applied=False):
@@ -117,6 +154,8 @@ def main(argv):
         runtime(command)
     elif command == 'rules':
         rules()
+    elif command == 'receipt':
+        return receipt()
     elif command == 'rules-count':
         rules_count(argv[1])
     else:

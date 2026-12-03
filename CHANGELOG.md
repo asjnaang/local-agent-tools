@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mac setup verifies the installed commands with a sample, reports PATH and optional features, and preserves existing local-tool routing. Scheduled checks report issues without reinstalling.
+
 - Added a tested offline Unlimited-OCR-2 recipe for disputed cells in scanned tables.
 - Token-retro recognizes the documented Tesseract and offline Unlimited-OCR-2 second readings.
 
