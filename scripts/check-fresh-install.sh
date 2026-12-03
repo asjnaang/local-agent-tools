@@ -37,6 +37,10 @@ before="$(cd "$T" && find . -type f -exec shasum {} + | sort)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 "$ROOT/install.sh" > "$T/install.log" 2>&1 || { tail -20 "$T/install.log"; fail "install"; }
+grep -q 'Sample passed' "$T/install.log" || fail "installed sample"
+grep -q 'Commands are not on PATH' "$T/install.log" || fail "missing PATH was not explained"
+grep -q 'Model runtime is disabled' "$T/install.log" || fail "core install did not report optional models"
+[[ ! -e "$T/.local/share/agentic-llm" ]] || fail "plain setup installed the model runtime"
 grep -q 'local-agent-tools:begin' "$T/.claude/CLAUDE.md" || fail "rules block missing (claude)"
 grep -q 'Keep this line.' "$T/.claude/CLAUDE.md" || fail "user rules lost (claude)"
 grep -q $'\r$' "$T/.codex/AGENTS.md" || fail "CRLF not preserved (codex)"

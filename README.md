@@ -32,6 +32,8 @@ and may need more steps. ❌ don't attempt. The tools pick the model for your RA
 automatically (`python3 bin/llm_client.py doctor` shows the choice). Model features were
 measured on a 64 GB Mac; the smaller tiers are sized from model weights plus headroom for
 macOS and your apps, and are not yet measured. Reports from other machines are welcome.
+On a 24–36 GB Mac, try a single optional model for a specific task after checking available memory.
+On a 48–64 GB Mac, check memory before combining a resident text model with vision, video, or an emulator.
 
 ## Install
 
@@ -54,8 +56,9 @@ cd local-agent-tools
 ./install.sh                 # one-click install with safe defaults (or double-click Setup.command)
 ```
 
-Prefer to approve each step? `./install.sh --interactive` walks through 4 short steps, says
-what each one is for and lists each file it would touch before asking. Remove everything later with `./install.sh --uninstall`
+Prefer to approve each step? `./install.sh --interactive` walks through up to 3 short steps, says
+what each one is for and lists each file it would touch before asking. It suggests one optional
+text model for the Mac and shows how to preview its download. Remove everything later with `./install.sh --uninstall`
 (`--dry-run` to preview).
 
 **What the one-click install does:**
@@ -68,21 +71,30 @@ what each one is for and lists each file it would touch before asking. Remove ev
   `~/.codex/AGENTS.md`, ...) so agents use the tools without being asked. It saves a backup
   first (in `~/.local/state/local-agent-tools/rules-backups`, never beside the file), skips files that already point at the tools, and only previews symlinked files or
   files inside a git checkout. Details: [docs/ALL-AGENTS.md](docs/ALL-AGENTS.md).
-- Prints where your records (session retros, field reports) live.
+- Runs a small local source lookup after setup, reports PATH and optional features, and suggests three first tasks. It also prints where your session retros and field reports live.
 
 **What it never does unless you ask:** download model weights, install background services or
 login agents, register MCP servers, change agent permissions or settings, install Homebrew
 packages, or send anything off your machine.
 
 Optional extras: `--llm` (local text-model runtime; Python packages only, no weights),
-`--with-autorepair` (login agent that keeps the install healthy), `--no-rules`,
-`--include-linked`. Run `agentic-ready` any time to see the install status.
+`--models` (explicit weights download), `--no-rules`, and `--include-linked`. Run
+`agentic-ready --core` for the same basic checks as setup, or `agentic-ready` for the
+full status. Existing scheduled checks can still notify, and updates are manual.
 
 To update, `git pull` and run `./install.sh` again; it changes only files it owns. If an update
 is interrupted, run it again: a hash journal lets it finish where it stopped.
 
-Then restart your agent sessions. Ask the agent which local tools it has, or give it a PDF:
-it should reach for `agentic-media` instead of reading the file.
+Restart the agent sessions listed by setup. Then ask a normal question:
+
+- “Why did these tests fail?” The agent should keep the full test log and show the failure.
+- “What are the key points in this PDF?” It should extract text locally and cite pages.
+- “What does this screenshot say?” On a Mac with native OCR, it should inspect only the relevant text.
+
+Setup verifies the tools can run. To verify an agent uses them, look at its tool calls for the
+task. If you install another supported agent later, rerun setup to connect it.
+If setup reports a PATH problem, run `export PATH="$HOME/.local/bin:$PATH"` in the terminal
+you use to start your agent. You can also call a tool by its full path.
 
 ## The skills
 
