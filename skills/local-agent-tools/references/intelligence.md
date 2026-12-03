@@ -13,6 +13,8 @@ and cache status; **presence is not readiness** or answer quality. Run
 previews the download; only `agentic-llm models --id ID --apply` downloads
 weights after explicit authorization. The optional runtime is installed with
 `./install.sh --llm` and does not start a service.
+For the optional Unlimited-OCR-2 specialist and its pinned download, see
+[the scanned-table recipe](scanned-tables.md).
 Cache lookup follows `HF_HUB_CACHE`, `HF_HOME/hub`, then
 `XDG_CACHE_HOME/huggingface/hub`; Hugging Face reads these variables when its
 library imports, so set them before starting the command.

@@ -50,8 +50,8 @@ command names and file basenames reach your context.
    | `raw_device_capture` | emulator or simulator screen | `agentic-media device DIR --serial S`; `text`/`look` on a screencap |
    | `screenshot_polling` | 20+ captures to follow a flow | one recording plus `agentic-media frames` or `watch`; the accessibility tree |
    | `raw_video` | hand-run ffmpeg frames | `agentic-media frames`, `index` + `search`, `watch VIDEO "q"` |
-   | `raw_pdf`, `raw_ocr` | pdftotext, mutool, tesseract | `agentic-media index`/`search`/`pages`, `agentic-media text` |
-   | `duplicate_model` | hand-started mlx/optiq/ollama model | the resident model (local-llm MCP), `agentic-llm eyes`, `watch` |
+   | `raw_pdf`, `raw_ocr` | pdftotext, mutool, tesseract | `agentic-media index`/`search`/`pages`, `agentic-media text`. Exception: the image-efficient crop comparison. |
+   | `duplicate_model` | hand-started mlx/optiq/ollama model | the resident model (local-llm MCP), `agentic-llm eyes`, `watch`. Exception: the documented offline scanned-table comparison. |
    | `eyes_left_running` | eyes started, never stopped | `agentic-llm eyes stop` (frees ~19 GB) |
    | `repeated_doctor` | readiness checked again and again | one `doctor` per session |
    | `local_tool_errors` | a local tool failed: the class is in the example | sandbox_gpu/sandbox_adb: re-run unsandboxed; missing: `agentic-ready --repair`; memory: stop eyes or close emulators |

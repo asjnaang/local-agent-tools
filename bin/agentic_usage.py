@@ -367,6 +367,15 @@ RAW_MEDIA = (
     ("raw_ocr", re.compile(r"\btesseract\b")),
     ("duplicate_model", re.compile(r"\bmlx_(?:lm|vlm)[._](?:server|generate)\b|\boptiq\s+serve\b|\bollama\s+run\b")),
 )
+# The image and scanned-table skills use these narrow, offline second-reading recipes.
+OCR_FALLBACK = re.compile(
+    r'^[ \t]*tesseract (?:[^\s;&|]+\.png|"[^"\n]+\.png") stdout --psm 6[ \t]*$'
+    r'|^[ \t]*HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "\$python" -m mlx_vlm\.generate '
+    r'--model "\$hub/models--mlx-community--Unlimited-OCR-2-4bit/snapshots/[a-f0-9]{40}" '
+    r'--image "\$page" --prompt \'Multi page parsing\.\' --max-tokens 1200 --temperature 0 '
+    r'> "\$evidence/page\.txt" 2> "\$evidence/diagnostics\.txt"[ \t]*$',
+    re.MULTILINE,
+)
 CAPTURE = re.compile(r"\bscreencap\b|\bsimctl\s+io\b.*\bscreenshot\b|\bagent-browser\b.*\bscreenshot\b|"
                      r"\bagentic-media\s+device\b")
 INSPECT = re.compile(r"\bagentic-media\s+(?:info|text|crop|look|sheet|diff|device|frames)\b")
@@ -460,10 +469,12 @@ def media_findings(events, add, developing=False):
         if INSPECT.search(command):
             inspected.update(os.path.basename(w.strip("'\"")) for w in command.split() if IMAGE_FILE.search(w.strip("'\"")))
         local = item["kind"].startswith("agentic-")
-        for name, pattern in RAW_MEDIA:
-            if not local and not developing and pattern.search(command):
-                add(name, item, item["kind"])
-                break
+        if not local and not developing:
+            raw = OCR_FALLBACK.sub("", re.sub(r'\\\n[ \t]*', '', command))
+            for name, pattern in RAW_MEDIA:
+                if pattern.search(raw):
+                    add(name, item, item["kind"])
+                    break
         if CAPTURE.search(command):
             captures.append(item)
         sub = subcommand(item) if local else item["kind"]

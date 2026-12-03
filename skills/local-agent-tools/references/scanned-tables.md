@@ -6,18 +6,25 @@ Render the source page once at 144 dpi with `agentic-media render INPUT.pdf PAGE
 
 ```sh
 page=OUTPUT.png
-hub=${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}
-model="$hub/models--mlx-community--Unlimited-OCR-2-4bit/snapshots/ac04b808479927cc42ea82e06f55ebecd2b0a623"
+hub=${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}}
 python=${AGENTIC_VLM_PYTHON:-${AGENTIC_LLM_HOME:-$HOME/.local/share/agentic-llm}/.venv/bin/python}
 (
   set -eu
-  test -f "$model/model.safetensors"
   evidence=$(mktemp -d)
   echo "OCR evidence in $evidence"
   HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$python" -m mlx_vlm.generate \
-    --model "$model" --image "$page" --prompt 'Multi page parsing.' \
+    --model "$hub/models--mlx-community--Unlimited-OCR-2-4bit/snapshots/ac04b808479927cc42ea82e06f55ebecd2b0a623" \
+    --image "$page" --prompt 'Multi page parsing.' \
     --max-tokens 1200 --temperature 0 > "$evidence/page.txt" 2> "$evidence/diagnostics.txt"
 )
+```
+
+Unlimited-OCR-2 is an optional specialist. If the exact snapshot is missing,
+ask before downloading. With the same `hub` and `python` variables, the MLX
+runtime's Hub client can populate the shared cache at the tested revision:
+
+```sh
+"$python" -c 'import sys; from huggingface_hub import snapshot_download; snapshot_download("mlx-community/Unlimited-OCR-2-4bit", revision="ac04b808479927cc42ea82e06f55ebecd2b0a623", cache_dir=sys.argv[1])' "$hub"
 ```
 
 Inspect the saved result as text. Check that the requested row and its headers are present, column and row spans align, and the table has a closing tag. A token cap can leave a partial table. Use a smaller crop with its headers if needed. An empty field or a plausible number still needs a pixel check.

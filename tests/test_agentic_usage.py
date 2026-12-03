@@ -248,6 +248,19 @@ class RetroTests(unittest.TestCase):
         self.assertEqual(found["local_tool_errors"]["examples"], ["agentic-llm eyes start: sandbox_gpu"])
         self.assertLess(found["images"]["tokens"], 1600)  # an image, not its base64 length
 
+    def test_retro_flags_raw_ocr_except_the_documented_second_readings(self):
+        skills = SCRIPT.parents[1] / "skills"
+        image_doc = (skills / "image-efficient/SKILL.md").read_text()
+        crop = next(part for part in image_doc.split("`") if part.startswith("tesseract "))
+        table_doc = (skills / "local-agent-tools/references/scanned-tables.md").read_text()
+        table = table_doc.split("```sh\n", 1)[1].split("\n```", 1)[0]
+        self.session("ocr", calls=[("Bash", {"command": command}, "") for command in
+                                  (crop, table, "tesseract whole.png stdout",
+                                   'python3 -m mlx_vlm.generate --model other --image page.png')])
+        found = {row["finding"]: row for row in json.loads(self.retro("--json").stdout)["findings"]}
+        self.assertEqual(found["raw_ocr"]["count"], 1)
+        self.assertEqual(found["duplicate_model"]["count"], 1)
+
     def test_save_records_history_and_next_retro_compares(self):
         self.session("s1")
         self.assertEqual(self.retro("--save").returncode, 0)
