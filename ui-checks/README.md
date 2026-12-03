@@ -21,6 +21,7 @@ The fixture server listens only on `127.0.0.1:4179`, rejects other paths, and ex
 - Source project shows the project field and hides installed-app controls.
 - Installed mode shows two synthetic application choices and updates the displayed bundle ID.
 - Two screenshot assertions compare each mode against committed reference images.
+- The fixture draws its select arrows in CSS to keep platform-specific native glyphs out of the pixel comparison.
 
 Normal checks never update reference screenshots. After inspecting an intended UI change, deliberately run `npm run baseline` to update them and review the resulting image diff. Keep Chrome version, macOS, fonts, viewport, device scale and rendering environment consistent; screenshots can differ after OS/browser changes. Pixel agreement alone does not establish functional correctness.
 
