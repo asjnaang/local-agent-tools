@@ -269,21 +269,44 @@ class MediaCLI(unittest.TestCase):
 
     def test_multiclip_watch_keeps_order_and_counts_quiet_clips(self):
         video = self.recording('AAAAAABBBBBBCCCCCCDDDDDD')
-        worker = self.folder / 'worker'
-        worker.write_text(
-            '#!/usr/bin/env python3\nimport json, os, sys\n'
-            'assert os.environ["HF_HUB_OFFLINE"] == "1"\n'
-            'jobs = json.load(sys.stdin)["jobs"]\n'
-            'assert len(jobs) == 3\n'
-            'print(json.dumps(["first", "nothing.", "third"]))\n')
-        worker.chmod(0o755)
-        result = self.cli('watch', video, 'What changed?', '--clip', 5,
-                          '--model', 'mlx-community/Qwen3-VL-8B-Instruct-4bit',
-                          env={'AGENTIC_VLM_PYTHON': str(worker), 'HF_HUB_CACHE': str(self.folder)})
-        self.assertEqual(result['clips_watched'], 3)
-        self.assertEqual(result['clips_with_nothing'], 1)
-        self.assertEqual([a['answer'] for a in result['answers']], ['first', 'third'])
-        self.assertLess(result['answers'][0]['end'], result['answers'][1]['start'])
+        package = self.folder / 'mlx_vlm'
+        package.mkdir()
+        (package / '__init__.py').write_text(
+            'import os, sys\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+            'assert Path(sys.argv[0]).name == "media_watch_worker.py"\n'
+            'assert os.environ["HF_HUB_OFFLINE"] == os.environ["TRANSFORMERS_OFFLINE"] == "1"\n'
+            'loads = 0\n'
+            'def load(model):\n'
+            '    global loads\n'
+            '    loads += 1\n'
+            '    assert loads == 1 and Path(model).is_dir()\n'
+            '    os.write(1, b"native diagnostic\\n")\n'
+            '    return SimpleNamespace(config={}), object()\n'
+            'def generate(model, processor, prompt, *, video, fps, max_tokens, temperature, enable_thinking):\n'
+            '    assert fps == 2 and max_tokens == 64 and temperature == 0 and not enable_thinking\n'
+            '    assert prompt.startswith("What changed?") and Path(video[0]).is_file()\n'
+            '    if Path(video[0]).stem == "clip1":\n'
+            '        raise RuntimeError("bad clip")\n'
+            '    return SimpleNamespace(text={"clip0": "nothing.", "clip2": "third"}[Path(video[0]).stem])\n')
+        (package / 'prompt_utils.py').write_text(
+            'def apply_chat_template(processor, config, question, *, num_images, video, fps, enable_thinking):\n'
+            '    assert num_images == 0 and len(video) == 1 and fps == 2 and not enable_thinking\n'
+            '    return question\n')
+        for model in ('Qwen3-VL-8B-Instruct-4bit', 'Qwen3.6-35B-A3B-4bit'):
+            with self.subTest(model=model):
+                snapshot = self.folder / f'models--mlx-community--{model}/snapshots/cached'
+                snapshot.mkdir(parents=True)
+                for name in ('model.safetensors', 'config.json', 'tokenizer.json'):
+                    (snapshot / name).touch()
+                result = self.cli('watch', video, 'What changed?', '--clip', 5, '--max-tokens', 64,
+                                  '--model', f'mlx-community/{model}',
+                                  env={'AGENTIC_VLM_PYTHON': sys.executable, 'HF_HUB_CACHE': str(self.folder),
+                                       'PYTHONPATH': str(self.folder)})
+                self.assertEqual(result['clips_watched'], 2)
+                self.assertEqual(result['clips_with_nothing'], 1)
+                self.assertEqual([a['answer'] for a in result['answers']], ['third'])
+                self.assertEqual([clip['error'] for clip in result['failed_clips']], ['bad clip'])
+                self.assertLess(result['failed_clips'][0]['end'], result['answers'][0]['start'])
 
     def test_look_needs_a_loopback_vision_server(self):
         shot = self.folder / 's.png'; Image.new('RGB', (40, 30), 'white').save(shot)

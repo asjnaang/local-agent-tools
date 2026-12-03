@@ -18,9 +18,11 @@ import time
 
 from media_common import bounded, source
 from llm_common import hub_cache, memory_guard, model_need_gb
+from llm_roster import local_snapshot
 from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, stamp
 
 DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
+REUSABLE_MODELS = {DEFAULT_MODEL, 'mlx-community/Qwen3-VL-8B-Instruct-4bit'}
 NOTHING = 'nothing'
 NO_GPU_HINT = ('MLX cannot see the GPU: this shell is sandboxed (Codex and Claude Code sandboxes block Metal and loopback). Re-run this command outside the sandbox (approve the escalation prompt), not a reinstall.')  # same text as llm_common.NO_GPU_HINT (separate runtime)
 
@@ -95,8 +97,7 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     src = source(filename)
     python = vlm_python()
     model = model or os.environ.get('AGENTIC_VLM_MODEL') or video_model()
-    snap = hub_cache() / f"models--{model.replace('/', '--')}" / 'snapshots'
-    snap = max(snap.iterdir(), default=None) if snap.is_dir() else None
+    snap = local_snapshot(model, hub_cache())
     warning = memory_guard(model_need_gb(snap), 'the video model')
     info = probe(src)
     begin = seconds(start) if start is not None else 0.0
@@ -109,11 +110,11 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     found, repeats, _, _ = select_screens(src, 2.0, min_change, height, window)
     changes = [begin + n / 2.0 for n, _ in found[1:]] + [begin + n / 2.0 for n, _ in repeats]
     spans = clips(changes, begin, stop, length) or [(begin, min(stop, begin + length))]
-    answers, quiet = [], 0
+    answers, failed, quiet = [], [], 0
     with tempfile.TemporaryDirectory(prefix='agentic-watch-') as temp:
         jobs = []
         replies = []
-        reuse = len(spans) > 1 and model == 'mlx-community/Qwen3-VL-8B-Instruct-4bit'
+        reuse = len(spans) > 1 and snap is not None and model in REUSABLE_MODELS
         for i, (a, b) in enumerate(spans):
             clip = Path(temp) / f'clip{i}.mp4'
             cut = subprocess.run([_tool('ffmpeg'), '-nostdin', '-v', 'error', '-ss', f'{a:.3f}', '-to', f'{b:.3f}',
@@ -125,25 +126,40 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
             if reuse:
                 jobs.append((str(clip), prompt))
             else:
-                replies.append(model_output([python, '-m', 'mlx_vlm.generate', '--model', model,
-                                             '--video', str(clip), '--fps', str(fps), '--max-tokens',
-                                             str(max_tokens), '--temperature', '0', '--no-enable-thinking',
-                                             '--prompt', prompt]))
+                try:
+                    reply = model_output([python, '-m', 'mlx_vlm.generate', '--model', model,
+                                          '--video', str(clip), '--fps', str(fps), '--max-tokens',
+                                          str(max_tokens), '--temperature', '0', '--no-enable-thinking',
+                                          '--prompt', prompt])
+                    replies.append({'answer': reply})
+                except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                    if len(spans) == 1:
+                        raise
+                    detail = 'video model timed out' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+                    replies.append({'error': detail})
         if reuse:
-            request = dict(model=model, fps=fps, max_tokens=max_tokens, jobs=jobs)
+            request = dict(model=str(snap), fps=fps, max_tokens=max_tokens, jobs=jobs)
             worker = Path(__file__).with_name('media_watch_worker.py')
             replies = json.loads(model_output([python, str(worker)], json.dumps(request), 900 * (len(jobs) + 1)))
             if len(replies) != len(spans):
                 raise RuntimeError('video model returned an incomplete set of answers')
         for (a, b), reply in zip(spans, replies):
-            if reply.strip().strip('.').lower() == NOTHING:
+            span = {'start': a, 'end': b, 'at': f'{stamp(a)}-{stamp(b)}'}
+            if 'error' in reply:
+                failed.append({**span, 'error': reply['error']})
+                continue
+            if reply['answer'].strip().strip('.').lower() == NOTHING:
                 quiet += 1
                 continue
-            answers.append({'start': a, 'end': b, 'at': f'{stamp(a)}-{stamp(b)}', 'answer': reply[:1200]})
-    watched = sum(b - a for a, b in spans)
+            answers.append({**span, 'answer': reply['answer'][:1200]})
+    if len(failed) == len(spans):
+        raise RuntimeError(f'All {len(failed)} clips failed: {failed[0]["error"]}')
+    attempted = sum(b - a for a, b in spans)
+    watched = attempted - sum(clip['end'] - clip['start'] for clip in failed)
     return {'source': str(src), 'model': model, 'question': question, 'window': [begin, stop],
-            'clips_watched': len(spans), 'seconds_watched': round(watched, 1),
-            'seconds_skipped_static': round(stop - begin - watched, 1), 'clips_with_nothing': quiet,
+            'clips_watched': len(spans) - len(failed), 'seconds_watched': round(watched, 1),
+            'seconds_skipped_static': round(stop - begin - attempted, 1), 'clips_with_nothing': quiet,
+            **({'failed_clips': failed} if failed else {}),
             'answers': answers, **({'warning': warning} if warning else {}), 'elapsed_s': round(time.monotonic() - began, 1),
             'note': ('Times inside an answer are seconds from that clip\'s start. Local models can misread or '
                      'miss things: confirm a finding with frames --at or by reading the screen.')}
