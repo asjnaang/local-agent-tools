@@ -37,6 +37,18 @@ class ReadyTests(unittest.TestCase):
         result = self.run_ready('--cached', '--quiet')
         self.assertEqual((result.returncode, result.stdout), (0, ''))  # healthy: zero tokens
 
+    def test_core_json_reports_optional_features_without_counting_them_as_failures(self):
+        result = self.run_ready('--core', '--json')
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        rows = {row['item']: row for row in report['rows']}
+        self.assertFalse(rows['launchers']['ok'])
+        self.assertTrue(rows['native vision']['ok'])
+        self.assertEqual(rows['native vision']['status'], 'unavailable')
+        self.assertTrue(rows['on-device models']['ok'])
+        self.assertEqual(rows['on-device models']['status'], 'optional')
+        self.assertFalse((self.home / '.local/state/agentic-tools/ready.json').exists())
+
     def test_repair_never_installs_from_a_branch_other_than_main(self):
         src = self.home / 'repo'
         (src / 'bin').mkdir(parents=True)
@@ -51,6 +63,14 @@ class ReadyTests(unittest.TestCase):
         (runtime / 'source-repo').write_text(str(src))
         result = self.run_ready('--repair')
         self.assertIn('reinstall skipped: repo is on feature, not main', result.stdout)
+
+    def test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent(self):
+        result = self.run_ready('--repair', '--notify')
+        self.assertEqual(result.returncode, 1)
+        status = json.loads((self.home / '.local/state/agentic-tools/ready.json').read_text())
+        self.assertEqual(status['repairs'], [])
+        self.assertNotEqual(self.run_ready('install-agent').returncode, 0)
+        self.assertFalse((self.home / 'Library/LaunchAgents').exists())
 
 
 if __name__ == '__main__':

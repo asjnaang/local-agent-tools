@@ -329,6 +329,17 @@ class RulesTests(unittest.TestCase):
     def backups(self):
         return self.home / ".local/state/local-agent-tools/rules-backups"
 
+    def test_keeps_active_routing_and_ignores_fenced_examples(self):
+        claude = self.home / ".claude/CLAUDE.md"
+        codex = self.home / ".codex/AGENTS.md"
+        rules = "Use `agentic-run` for logs and `agentic-media` for PDFs.\n"
+        claude.write_text(rules)
+        codex.write_text("```md\n" + rules + "```\n")
+        result = self.rules("--apply")
+        self.assertIn("already routes to local tools", result)
+        self.assertEqual(claude.read_text(), rules)
+        self.assertIn("local-agent-tools:begin", codex.read_text())
+
     def rules(self, *args):
         result = subprocess.run([sys.executable, str(ROOT / "bin/agent_setup.py"), "rules", *args],
                                 env=self.env, capture_output=True, text=True, timeout=30)

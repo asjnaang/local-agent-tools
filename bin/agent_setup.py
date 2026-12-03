@@ -140,6 +140,16 @@ def active_markdown(text):
     return active
 
 
+def existing_routing(text):
+    active = active_markdown(text)
+    if ROUTER in active:
+        return "already points at the router skill"
+    if all(re.search(rf"(?<![\w-]){command}(?![\w-])", active)
+           for command in ("agentic-run", "agentic-media")):
+        return "already routes to local tools"
+    return None
+
+
 def connect_existing(name, content):
     text = content.decode("utf-8-sig")
     newline = "\r\n" if b"\r\n" in content else "\n"
@@ -308,8 +318,8 @@ def plan_rules(home, names=None, include_linked=False, remove=False, root=ROOT):
             sep = newline * int(gap)
             item["action"] = "update"
             item["new"] = text[:found[0]] + sep + block.replace("\n", newline) + text[found[1]:]
-        elif ROUTER in active_markdown(text):
-            item["action"], item["reason"] = "skip", "already points at the router skill"
+        elif reason := existing_routing(text):
+            item["action"], item["reason"] = "skip", reason
         elif not exists:
             item["action"], item["new"] = "create", wanted
         else:

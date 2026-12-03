@@ -68,8 +68,8 @@ container cannot reach your Mac; it needs its own installation.
   [Register and check the read guard](#register-and-check-the-read-guard).
 - The token-retro skill (`agentic-usage retro`) lets any agent measure its own avoidable
   cost after a session and record what would have helped (`agentic-usage state` shows where).
-- `agentic-ready` prints install status and repairs a stale install; `./install.sh
-  --with-autorepair` runs it at login and every 4 hours (opt-in).
+- `agentic-ready --core` checks the installed commands and runtime. `agentic-ready` also
+  checks agent connections. Re-run `./install.sh` to update.
 
 Restart or refresh agent sessions after setup and check that the skills and block are
 loaded. A file existing on disk does not prove the model reads it; ask the agent which local

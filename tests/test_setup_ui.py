@@ -88,6 +88,10 @@ PROBE = ("import fcntl, os\ndef probe(tag):\n    fd = os.open(os.environ['HOME']
          "    except BlockingIOError:\n        state = 'locked'\n    os.close(fd)\n"
          "    open(os.environ['HOME'] + '/locks.log', 'a').write(tag + ' ' + state + '\\n')\n")
 STUBS = {
+    'llm_roster.py': "def detect_ram_gb(): return 36\n"
+                     "def load_roster(): return {'models': [{'hf_id': 'test/text-model', 'disk_gb': 4}]}\n"
+                     "def recommended_set(ram): return []\n"
+                     "def recommend(ram, task, roster): return {'recommended': 'test/text-model'}\n",
     'install_runtime.py': PROBE + "import json, sys, install_lock\ndef main():\n    if '--check' not in sys.argv:\n"
                           "        probe('runtime')\n"
                           "        print(json.dumps({'installed': os.environ['HOME'] + '/.local/bin/agentic-media',"
@@ -117,6 +121,16 @@ class InstallWrapperTests(unittest.TestCase):
         (self.root / 'bin/install_lock.py').write_bytes((ROOT / 'bin/install_lock.py').read_bytes())
         for name, body in STUBS.items():
             (self.root / 'bin' / name).write_text(body)
+        bindir = self.home / '.local/bin'
+        bindir.mkdir(parents=True)
+        installed = {
+            'agentic-ready': """printf '%s\n' '{"rows":[{"item":"shell PATH","status":"needs attention","detail":"Commands are not on PATH"}]}'""",
+            'agentic-code': "printf '%s\\n' 'def paint(kind, text):'",
+        }
+        for name, body in installed.items():
+            path = bindir / name
+            path.write_text('#!/bin/sh\n' + body + '\n')
+            path.chmod(0o755)
         # System python3 (3.9 on a new Mac), as install.sh uses; version-manager shims would
         # stop on a trust prompt under this fake home.
         self.env = {**os.environ, 'HOME': str(self.home), 'NO_COLOR': '1', 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
@@ -162,6 +176,19 @@ class InstallWrapperTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.home / 'locks.log').read_text(), 'runtime locked\nrules locked\n')
+        self.assertIn('Sample passed', result.stdout)
+        self.assertIn('Commands are not on PATH', result.stdout)
+        self.assertIn('Why did these tests fail?', result.stdout)
+
+    def test_public_setup_does_not_offer_or_enable_autorepair(self):
+        code, out = self.run_interactive('--no-rules', answers='\n' * 8)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('Turn on the health check?', out)
+        self.assertIn('Install the model runtime (without weights)? [y/N]', out)
+        self.assertIn('agentic-llm models --id test/text-model', out)
+        result = subprocess.run(['bash', str(self.root / 'install.sh'), '--with-autorepair'],
+                                env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertIn('Automatic reinstall was removed', result.stderr)
 
     def test_setup_refuses_while_another_install_or_uninstall_runs(self):
         holder = subprocess.Popen([sys.executable, '-c', "import sys, time; sys.path.insert(0, sys.argv[1]);"

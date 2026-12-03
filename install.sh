@@ -11,7 +11,6 @@
 # Optional, never on by default:
 #   --llm               on-device model runtime (Python packages only; no model weights)
 #   --models            with --llm: also download the models this Mac's memory suits (text, agent, eyes, video)
-#   --with-autorepair   login agent that checks and repairs the install every 4 hours
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -19,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 AUTOREPAIR=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -30,7 +29,9 @@ for ARG in "$@"; do
         --dry-run) DRY=(--dry-run) ;;
         --llm) LLM=1 ;;
         --models) LLM=1; MODELS=1 ;;
-        --with-autorepair) AUTOREPAIR=1 ;;
+        --with-autorepair)
+            echo 'Automatic reinstall was removed. Use agentic-ready to check, then ./install.sh to update.' >&2
+            exit 2 ;;
         --no-rules) RULES=0 ;;
         --include-linked) LINKED=(--include-linked) ;;
         -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
@@ -60,7 +61,7 @@ ask() {  # ask "question" default(y|n) -> 0 for yes
     fi
     reply="${reply:-$2}"; [[ "$reply" =~ ^[Yy] ]]
 }
-step() { echo; say header "Step $1 of 4 · $2"; }
+step() { echo; say header "Step $1 of 3 · $2"; }
 ram_gb() { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
 NOARGS=()
 for ARG in ${ARGS[@]+"${ARGS[@]}"}; do [[ "$ARG" == --check ]] || NOARGS+=("$ARG"); done
@@ -81,7 +82,6 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     echo; echo "Optional, only if you ask for them:"
     echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
     echo "   --models            with the runtime, download the models this Mac's memory suits"
-    echo "   --with-autorepair   check and repair the tools every 4 hours"
     exit 0
 fi
 
@@ -100,7 +100,7 @@ like reading PDFs, screenshots and long logs or searching code, to small tools t
 run here on your Mac. Less is sent to the cloud model, so sessions use fewer tokens
 and those files stay on this machine.
 
-Setup takes about a minute in 4 short steps. Press Return to accept the suggested
+Setup takes about a minute in up to 3 short steps. Press Return to accept the suggested
 answer (the capital letter). You can remove everything later with one command.
 INTRO
     step 1 "Install the tools"
@@ -142,35 +142,32 @@ if [[ "$MODE" == interactive ]]; then
     fi
 
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
-    if [[ "$RAM" -ge 16 ]]; then  # under 16 GB no local model is worth it: the step is not offered at all
-        step 3 "On-device models (recommended)"
-        echo "   Models on this Mac summarize text, drive UI tests and give agents eyes (screenshots"
-        echo "   and video) instead of the cloud. Picked for this Mac's $RAM GB of memory:"
-        python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommended_set
-r = {m['hf_id']: m for m in load_roster()['models']}; picks = recommended_set(int(sys.argv[2]))
-[print('     ' + m.split('/')[-1] + ' (' + str(r[m]['disk_gb']) + ' GB' + (', ' + r[m]['role'] if r[m].get('role') else '') + ')') for m in picks]
-print('   About %d GB to download once, into the Hugging Face cache; nothing runs until a tool asks.' % round(sum(r[m]['disk_gb'] for m in picks)))" "$ROOT/bin" "$RAM"
-        if ask "Install the model runtime and download these models?" y; then LLM=1; MODELS=1
-        elif ask "Install only the model runtime (download models later)?" n; then LLM=1; fi
+    if [[ "$RAM" -ge 16 ]]; then
+        step 3 "Optional on-device text"
+        echo "   The core tools work without models. If you want local summaries or structured extraction,"
+        echo "   start with one text model for this Mac's $RAM GB of memory:"
+        python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommend
+roster = load_roster()
+pick = recommend(int(sys.argv[2]), 'compact', roster)['recommended']
+model = next(m for m in roster['models'] if m['hf_id'] == pick)
+print('     %s (%.1f GB)' % (pick, model['disk_gb']))
+print('   After installing the runtime, preview with: agentic-llm models --id ' + pick)
+print('   Add --apply to that command when you want to download the weights.')" "$ROOT/bin" "$RAM"
+        if ask "Install the model runtime (without weights)?" n; then LLM=1; fi
     fi
 
-    step 4 "Automatic health check (optional)"
-    echo "   Checks the tools every 4 hours and repairs them if an update breaks something."
-    echo "   It runs as a small macOS login item; ./install.sh --uninstall removes it."
-    if ask "Turn on the health check?" n; then AUTOREPAIR=1; fi
     # Every answer is in. Apply them all in one locked run, so an uninstall or repair can't
     # land between installing the tools and adding the note.
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
-    [[ "$AUTOREPAIR" == 0 ]] || CHOSEN+=(--with-autorepair)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
         ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
 fi
 
-# Install, rules, model runtime and health check run as one turn under the install lock.
+# Install, rules and model runtime run as one turn under the install lock.
 [[ "$LOCKED" == 1 ]] || exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@"
 
 # Preflight everything already requested before changing anything.
@@ -178,7 +175,8 @@ python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/nul
 [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
 echo; say header "Installing local-agent-tools"
 say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
-python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"} | "${UI[@]}" installed
+INSTALL_JSON=$(python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
+"${UI[@]}" installed <<<"$INSTALL_JSON"
 
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
@@ -195,11 +193,8 @@ if [[ "$MODELS" == 1 ]]; then
     if "$LLM_HOME/.venv/bin/python" "$LLM_HOME/bin/llm.py" models --recommended --apply >/dev/null; then say ok "On-device models ready."
     else say note "The model download did not finish. Run it again with: agentic-llm models --recommended --apply" >&2; FAILED+=("model download"); fi
 fi
-if [[ "$AUTOREPAIR" == 1 ]]; then
-    if "$HOME/.local/bin/agentic-ready" install-agent >/dev/null; then say ok "Health check turned on."
-    else say note "The health check could not start. Try again later with: agentic-ready install-agent" >&2; FAILED+=("health check"); fi
-fi
 TILDE="~"
+if ! "${UI[@]}" receipt <<<"$INSTALL_JSON"; then FAILED+=("installed command check"); fi
 STATE_JSON=$(python3 "$ROOT/bin/agentic_usage.py" state --json)
 STATE=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])' <<<"$STATE_JSON")
 RETROS=$(python3 -c 'import json,os,sys; print(os.path.dirname(json.load(sys.stdin)["retros"]))' <<<"$STATE_JSON")
@@ -210,8 +205,6 @@ if [[ ${#FAILED[@]} -gt 0 ]]; then
     exit 1
 fi
 say ok "All set."
-echo "   Next: restart your agent sessions, then ask any of them \"Which local tools do you have?\""
-echo "   Check the tools any time:  agentic-ready"
 echo "   Remove everything:         ${ROOT/#$HOME/$TILDE}/install.sh --uninstall"
 if [[ "$RETROS" == "$STATE" ]]; then
     echo "   Your notes (field reports, instincts, retros) are kept in: ${STATE/#$HOME/$TILDE}"

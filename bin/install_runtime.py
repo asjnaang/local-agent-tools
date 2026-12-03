@@ -175,7 +175,13 @@ def main():
                             ('agentic-ready', 'agentic_ready.py')):
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
         context_launcher = bindir / command
+        readiness_paths = (
+            'os.environ.setdefault("AGENTIC_MEDIA_HOME", ' + repr(str(runtime)) + ')\n'
+            'os.environ["AGENTIC_READY_BIN_DIR"] = ' + repr(str(bindir)) + '\n'
+            'os.environ["AGENTIC_READY_SKILLS_DIR"] = ' + repr(str(skillsdir)) + '\n'
+        ) if command == 'agentic-ready' else ''
         assets[context_launcher] = ('#!/usr/bin/env python3\nimport os, sys\n'
+                                    + readiness_paths
                                     + 'os.execv(sys.executable, [sys.executable, '
                                     + repr(str(runtime / 'bin' / module)) + '] + sys.argv[1:])\n').encode()
         context_launchers.append(context_launcher)
@@ -261,7 +267,7 @@ def main():
     check_prerequisites()
     if args.check:
         ocr, why = ocr_support()
-        print(json.dumps({'preflight': 'passed', 'runtime': str(runtime), 'skills_dir': str(skillsdir),
+        print(json.dumps({'preflight': 'passed', 'runtime': str(runtime), 'bin_dir': str(bindir), 'skills_dir': str(skillsdir),
                           'ocr': ocr or f'not available: {why}', 'mutated': False}))
         return
     runtime.mkdir(parents=True, exist_ok=True)

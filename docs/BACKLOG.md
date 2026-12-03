@@ -11,19 +11,8 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 
 ## Before the first public push
 
-- **Background health check (`--with-autorepair`): stop offering it.** Interactive setup still
-  asks to add a login item that re-runs the installer from the checkout every 4 hours. For a
-  public tool that reads as a red flag: an always-on job that installs whatever is on `main`.
-  Syncing works like any other repo: `git pull`, then `./install.sh`; `agentic-ready` already
-  reports a stale install. Do: drop the question from `--interactive` and the plan summary;
-  keep the flag only if it becomes notify-only (check and tell, never reinstall), documented as
-  "for people who sync one checkout across several Macs"; otherwise remove it and its plist
-  code. Check: `scripts/check-fresh-install.sh --like-new-mac`, `tests/test_setup_ui.py`.
-- **Warn before adding a second routing table.** If a rules file already has its own local-tools
-  routing (for example a table naming `agentic-run` / `agentic-media`), adding the block doubles
-  what every session loads. Detect it (block's commands already present in active Markdown),
-  report "already routes to these tools" and skip unless forced. Check: unit test in
-  `tests/test_agent_setup.py`.
+- Run the full-history publication check and verify the final release tree on a fresh Mac.
+- Measure local tool selection in fresh agent sessions with ordinary task prompts.
 
 ## From the 2026-11-25 Codex review (medium)
 
@@ -37,8 +26,6 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 
 - Name the RAM choice in plain words: "64 GB: text tasks use Qwen3-14B, the UI agents
   Qwen3.6-35B; weights download only when you ask" instead of "Local models need 16 GB+".
-- Finish setup by running `agentic-ready` and showing its checks, then three "next" lines
-  (restart agents, try a PDF, how to undo).
 - Uninstall: a one-line headline and "reinstall: ./install.sh" instead of the JSON summary
   (keep JSON behind `--json`).
 - One line saying which agents can see the skills ("Skills visible to: Codex, Claude, ...").
