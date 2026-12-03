@@ -5,7 +5,7 @@
 - Added a tested offline Unlimited-OCR-2 recipe for disputed cells in scanned tables.
 - Token-retro recognizes the documented Tesseract and offline Unlimited-OCR-2 second readings.
 
-- Multi-clip video questions reuse the cached Qwen3-VL-8B 4-bit model within one `agentic-media watch` command.
+- Multi-clip video questions reuse complete cached Qwen3.6-35B and Qwen3-VL-8B snapshots within one `agentic-media watch` command. Recoverable clip errors include timestamps alongside successful results.
 
 - Added 1-based table cell lookup to `agentic-media text --cell TABLE ROW COLUMN` for scans and PDF pages.
 
