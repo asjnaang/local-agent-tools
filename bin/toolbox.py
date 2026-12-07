@@ -51,10 +51,19 @@ def doctor(catalog, profile, state):
             'note': 'Presence only; readiness, permissions, model quality and agent discovery are untested.'}
 
 
+def node_outdated(profile, state):
+    """A retry is pending, or the installed lock differs from the committed one (a version bump)."""
+    dest = state / profile
+    if (dest / '.agentic-pending.json').exists():
+        return True
+    lock = dest / 'package-lock.json'
+    return lock.is_file() and lock.read_bytes() != (DATA / profile / 'package-lock.json').read_bytes()
+
+
 def install_steps(catalog, profile, state):
     steps, manual, seen = [], [], set()
     for tool in selected(catalog, profile):
-        pending = (state / tool['node_profile'] / '.agentic-pending.json').exists() if tool.get('node_profile') else False
+        pending = node_outdated(tool['node_profile'], state) if tool.get('node_profile') else False
         if executable(tool, state) and not pending:
             continue
         if tool.get('formula'):

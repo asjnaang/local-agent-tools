@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-tools install --profile browser|mcp --apply` updates an installed profile when its committed lock changes, not only when executables are missing.
 - Code recipe: remove dead code safely (lint deltas, re-export checks, differential proof against a base worktree).
 - The browser profile pins `@playwright/test` 1.65.2, so project suites that need `expect` run via `PLAYWRIGHT_MODULE` without a project install.
 - `agentic-llm generate` defaults `--schema` to the task shape and names the valid shapes when a JSON Schema path is passed.

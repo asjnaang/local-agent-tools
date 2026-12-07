@@ -275,5 +275,26 @@ class ToolboxSafetyTests(unittest.TestCase):
             self.assertFalse((root / 'browser/.agentic-pending.json').exists())
 
 
+    def test_installed_profile_with_an_older_lock_is_updated(self):
+        # Executables present is not enough: a committed lock change must reach the installed profile.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(self.module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+                self.module.apply_steps([{'argv': ['npm', 'ci'], 'kind': 'npm', 'profile': 'browser'}], root)
+            for name in ('agent-browser', 'playwright-cli', 'playwright'):
+                command = root / 'browser/node_modules/.bin' / name
+                command.parent.mkdir(parents=True, exist_ok=True)
+                command.write_text('#!/bin/sh\nexit 0\n')
+                command.chmod(0o755)
+            with patch.object(self.module.shutil, 'which', return_value=None):
+                self.assertEqual(self.module.install_steps(self.module.load_catalog(), 'browser', root)[0], [])
+                lock = root / 'browser/package-lock.json'
+                lock.write_bytes(lock.read_bytes().replace(b'"lockfileVersion"', b'"name0": 0, "lockfileVersion"', 1))
+                marker = root / 'browser/.agentic-profile.json'  # an older managed lock, not a user edit
+                marker.write_text(json.dumps({**json.loads(marker.read_text()), 'package-lock.json':
+                                              self.module.hashlib.sha256(lock.read_bytes()).hexdigest()}))
+                steps, _ = self.module.install_steps(self.module.load_catalog(), 'browser', root)
+            self.assertEqual([s['profile'] for s in steps], ['browser'])
+
 if __name__ == '__main__':
     unittest.main()
