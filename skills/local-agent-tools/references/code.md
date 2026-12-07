@@ -41,6 +41,18 @@ any rewrite; a language server can resolve types when the project provides one.
 Static diagnostics supplement behavior tests. Run actionlint on actual GitHub
 Actions workflows; it can also invoke installed ShellCheck/Python diagnostics.
 
+## Removing dead code without changing behavior
+
+- Lint deltas, not dumps: save `ruff check --output-format concise` before and after to files
+  and `diff` them; never print a whole-repo lint run.
+- `ruff --fix` for F401 also removes re-exports. Before keeping a removal, search all
+  `from M import N`, `M.N` and `patch("pkg.M.N")`/`patch.object(M, "N")` uses; restore the
+  file if any match. Mark a kept re-export or pytest-fixture import `# noqa: F401  (reason)`.
+- Confirm with `ruff --select F821,F822,F823` (0 on both sides) and import every module.
+- Prove "unchanged" differentially: add a `git worktree` of the base, run the same
+  commands on copies of real data in both trees, normalize paths, and `diff -r`/`cmp` the
+  outputs; compare the failing-test sets rather than pass counts.
+
 For an authorized secrets audit, use Gitleaks with `--redact`, selected paths,
 and a local JSON report. Confirm `gitleaks dir --help` for this installed version.
 Exit 1 indicates findings, not a successful clean scan. Return locations and
