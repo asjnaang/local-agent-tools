@@ -5,6 +5,11 @@ dependencies. Prefer functional assertions, small saved reports, failure traces
 and reviewed screenshots. This repository's `node ui-checks/check.cjs` tests only
 its synthetic fixture. Preserve exit status and full failure artifacts.
 
+A project script that reads `PLAYWRIGHT_MODULE` (or requires `@playwright/test` for `expect`) runs
+with the pinned profile, no project install:
+`PLAYWRIGHT_MODULE=~/.local/share/agentic-tools/browser/node_modules/@playwright/test node SUITE.cjs`.
+Plain `chromium` scripts may point at `.../node_modules/playwright` instead. Install nothing per run.
+
 For exploration use the installed Playwright CLI path returned by
 `agentic-tools doctor --profile browser`; its managed default is:
 

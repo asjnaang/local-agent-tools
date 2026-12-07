@@ -36,6 +36,21 @@ class ToolboxCLITests(unittest.TestCase):
         self.assertEqual(lock['packages']['node_modules/agent-browser']['version'], '0.43.0')
         self.assertIn('integrity', lock['packages']['node_modules/agent-browser'])
 
+    def test_playwright_test_is_pinned_with_the_profile_playwright(self):
+        # Project suites require('@playwright/test') for expect(); it must match the profile's playwright.
+        p = self.run_cli('show', 'playwright-test')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        shown = json.loads(p.stdout)
+        self.assertEqual(shown['tool']['node_profile'], 'browser')
+        self.assertIn('PLAYWRIGHT_MODULE', shown['recipe'])
+        package = json.loads((ROOT / 'skills/local-agent-tools/references/browser/package.json').read_text())
+        lock = json.loads((ROOT / 'skills/local-agent-tools/references/browser/package-lock.json').read_text())['packages']
+        pinned = package['dependencies']['@playwright/test']
+        self.assertEqual(lock['node_modules/@playwright/test']['version'], pinned)
+        runtime = lock.get('node_modules/@playwright/test/node_modules/playwright') or lock['node_modules/playwright']
+        self.assertEqual(runtime['version'], pinned)  # expect() and chromium come from the same release
+        self.assertIn('integrity', lock['node_modules/@playwright/test'])
+
     def test_show_mlx_lm_explains_presence_and_download_boundary(self):
         p = self.run_cli('show', 'mlx-lm')
         self.assertEqual(p.returncode, 0, p.stderr)

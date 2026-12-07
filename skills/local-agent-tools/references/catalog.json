@@ -371,7 +371,8 @@
         "browser"
       ],
       "recipe": "browser.md",
-      "source": "https://playwright.dev/docs/intro"
+      "source": "https://playwright.dev/docs/intro",
+      "node_profile": "browser"
     },
     {
       "id": "playwright-mcp",
