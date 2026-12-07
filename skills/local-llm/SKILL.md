@@ -27,6 +27,8 @@ Run `agentic-llm doctor` and `agentic-llm roster --task TASK` before generation.
 The roster at [llm-roster.json](../local-agent-tools/references/llm-roster.json)
 discloses model IDs and RAM floors. Doctor reports availability, not answer
 quality. Use the task's recommended ID only when its snapshot is present.
+One-shot JSON: `agentic-llm generate --task extract --model PRESENT_ID --input FILE`; `--schema` is a
+shape name (not a JSON Schema file) and defaults to the task.
 
 | RAM | Text model |
 | --- | --- |
