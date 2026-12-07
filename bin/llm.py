@@ -28,7 +28,8 @@ def _parser() -> argparse.ArgumentParser:
     gen.add_argument("--task", choices=["extract", "classify", "rewrite", "compact-chunk"], required=True)
     gen.add_argument("--model", required=True)
     gen.add_argument("--input", type=Path, required=True)
-    gen.add_argument("--schema", required=True)
+    gen.add_argument("--schema", help="output shape name, not a JSON Schema file: extract, compact-chunk, classify, rewrite "
+                     f"or {SCHEMA}; default: the --task shape")
     gen.add_argument("--max-tokens", type=int, default=1024)
     com = sub.add_parser("compact")
     com.add_argument("--transcript", type=Path, required=True)
@@ -164,8 +165,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 result = {"applied": False, "hf_id": model_id, "argv": preview}
         elif args.command == "generate":
-            if args.schema not in {"extract", "compact-chunk", "classify", "rewrite", SCHEMA}:
-                raise ValueError(f"unsupported schema: {args.schema}")
+            args.schema = args.schema or args.task
+            shapes = ["extract", "compact-chunk", "classify", "rewrite", SCHEMA]
+            if args.schema not in shapes:
+                raise ValueError(f"unsupported schema: {args.schema}; use a shape name ({', '.join(shapes)}) "
+                                 "or leave --schema out to use the --task shape")
             _require_model(args.model)
             prompt, _redacted = redact(args.input.read_text())
             result = generate_json(generation_prompt(args.task, args.schema, prompt), args.model,

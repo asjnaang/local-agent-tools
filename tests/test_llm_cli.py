@@ -70,7 +70,18 @@ class CliTests(unittest.TestCase):
                 code, doc = self.call(["generate", "--task", "extract", "--model", "stub", "--input", str(src), "--schema", "unknown"])
             self.assertEqual(code, 1)
             self.assertIn("unsupported schema", doc["error"])
+            self.assertIn("extract", doc["error"])  # the error names the shapes that do work
             generate.assert_not_called()
+
+    def test_generate_schema_defaults_to_the_task_shape(self):
+        # A JSON Schema file path is not a shape name; leaving --schema out must just work.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "input.txt"
+            src.write_text("hi")
+            reply = {"label": "ok"}
+            with patch.object(llm, "model_present", return_value=True), patch.object(llm, "generate_json", return_value=reply):
+                code, doc = self.call(["generate", "--task", "classify", "--model", "stub", "--input", str(src)])
+            self.assertEqual((code, doc), (0, reply))
 
     def test_generate_rejects_object_missing_schema_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

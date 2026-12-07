@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-llm generate` defaults `--schema` to the task shape and names the valid shapes when a JSON Schema path is passed.
 - Mac setup verifies the installed commands with a sample, reports PATH and optional features, and preserves existing local-tool routing. Scheduled checks report issues without reinstalling.
 
 - Added a tested offline Unlimited-OCR-2 recipe for disputed cells in scanned tables.
