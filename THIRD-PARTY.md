@@ -9,7 +9,7 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | --- | --- | --- |
 | pypdfium2 / PDFium (reviewed exception in `scripts/check-licenses.py`: no SPDX expression in its metadata) | PDF text extraction and page rendering | [Apache-2.0 or BSD-3-Clause](https://github.com/pypdfium2-team/pypdfium2#licensing); PDFium [BSD-3-Clause](https://pdfium.googlesource.com/pdfium/+/main/LICENSE) |
 | Pillow | Image handling | [Pillow license](https://github.com/python-pillow/Pillow/blob/main/LICENSE) |
-| Playwright (optional development dependency) | UI fixture tests | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
+| Playwright and @playwright/test (optional development dependency; locked browser profile) | UI fixture tests; project UI suites | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
 | Playwright CLI / MCP (optional locked profiles) | Browser exploration / MCP | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE) |
 | agent-browser (optional locked browser profile) | Compact browser snapshots and interaction | [Apache-2.0](https://github.com/vercel-labs/agent-browser/blob/main/LICENSE) |
 | Chrome DevTools MCP (optional locked profile) | Browser debugging / performance | [Apache-2.0](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/LICENSE) |
