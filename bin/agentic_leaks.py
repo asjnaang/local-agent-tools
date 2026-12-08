@@ -12,6 +12,7 @@ What it finds: home paths, emails, private keys and tokens; identifiers of THIS 
 time (home folder, full name, account name unless a common word, hostnames, serial number, Mac model,
 chip, git email unless a noreply address); your private terms, one regex per line in
 $PRIVATE_TERMS_FILE or ~/.config/local-agent-tools/private-terms.txt (names, accounts, folder layout).
+A private repo may allow its own private terms (stay blocked elsewhere): `git config --add agentic-leaks.allowterm TERM`.
 Lines a private repo must keep (e.g. required `Where:` lines) can be allowed per repo, never committed:
 `git config --add agentic-leaks.ignoreline REGEX`.
 Staged binaries are blocked unless under a folder in `git config --get-all agentic-leaks.allow`;
@@ -27,14 +28,15 @@ import socket
 import subprocess
 import sys
 
+COMMON_ACCOUNTS = {'user', 'admin', 'root', 'runner', 'test', 'dev', 'mac', 'home', 'guest', 'ubuntu', 'box'}
+_GENERIC = '|'.join(sorted(COMMON_ACCOUNTS))  # service and CI accounts (/home/runner/, /home/box/) are not personal
 PATTERNS = {
-    'home path': r'/(?:Users/(?!Shared/|<you>|you/|\$|\{)|home/(?!user/|<you>|\$))[A-Za-z0-9._-]+/',
+    'home path': r'/(?:Users/(?!Shared/|<you>|<owner>|you/|\$|\{)|home/(?!(?:' + _GENERIC + r')/|<you>|<owner>|\$))[A-Za-z0-9._-]+/',
     'email': r'(?<![\w.+-])(?!git@)[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|anthropic\.com)'
              r'[A-Za-z0-9-]+\.(?!(?:md|py|json|txt|sh|js|cjs|ts|toml|ya?ml|lock)\b)[A-Za-z.]{2,}',
     'private key': r'-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----',
     'token': r'\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{32,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b',
 }
-COMMON_ACCOUNTS = {'user', 'admin', 'root', 'runner', 'test', 'dev', 'mac', 'home', 'guest', 'ubuntu', 'box'}
 LOCAL_ONLY = ('temp/', 'outputs/', 'artifacts/')
 MARKER = '# agentic-leaks hook'
 # Files that define the patterns themselves: their public patterns would match their own source.
@@ -79,9 +81,10 @@ def machine_terms():
             if value and len(value) >= 4 and value.lower() not in COMMON_ACCOUNTS]
 
 
-def rules():
+def rules(allowed_terms=()):
     out = [(label, re.compile(rx)) for label, rx in PATTERNS.items()]
-    out += [(f'private term {i}', re.compile(t, re.I)) for i, t in enumerate(private_terms(), 1)]
+    out += [(f'private term {i}', re.compile(t, re.I)) for i, t in enumerate(private_terms(), 1)
+            if t not in allowed_terms]  # a private repo may name itself; others may not
     out += [(label, re.compile(rx, re.I)) for label, rx in machine_terms()]
     return out
 
@@ -200,7 +203,7 @@ def main(argv=None):
         return 2
     if argv[:1] in (['install-hooks'], ['uninstall-hooks']):
         return hooks(root, argv[0] == 'install-hooks')
-    compiled = rules()
+    compiled = rules(set(run('git', 'config', '--get-all', 'agentic-leaks.allowterm', cwd=root).splitlines()))
     IGNORE[:] = [re.compile(rx) for rx in run('git', 'config', '--get-all', 'agentic-leaks.ignoreline', cwd=root).splitlines() if rx]
     if '--message' in argv:
         problems = []

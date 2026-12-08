@@ -96,6 +96,17 @@ class AgenticLeaks(unittest.TestCase):
             subprocess.run(['git', '-C', tmp, 'add', 'log.md'], check=True)
             self.assertEqual(in_repo(r), 0)
 
+    def test_allowterm_is_per_repo_and_generic_accounts_are_not_home_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = repo(Path(tmp))
+            (r / 'a.md').write_text('Mallory runs /home/box/bin and /home/runner/work in CI\n')
+            subprocess.run(['git', '-C', tmp, 'add', 'a.md'], check=True)
+            self.assertEqual(in_repo(r), 1)  # Mallory is a private term
+            subprocess.run(['git', '-C', tmp, 'config', '--add', 'agentic-leaks.allowterm', 'Mallory'], check=True)
+            self.assertEqual(in_repo(r), 0)
+        self.assertRegex('/home/' + 'alice/x', leaks.PATTERNS['home path'])
+        self.assertNotRegex('/home/box/x /Users/<owner>/x', leaks.PATTERNS['home path'])
+
     def test_outside_a_repo_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(in_repo(Path(tmp)), 2)
