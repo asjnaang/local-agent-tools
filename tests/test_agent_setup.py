@@ -1,5 +1,6 @@
 """Exercise filesystem safety and propagation in temporary directories."""
 import importlib.util
+import json
 import contextlib
 import io
 import os
@@ -31,6 +32,33 @@ class SetupTests(unittest.TestCase):
         output = contextlib.redirect_stdout(io.StringIO())
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
+
+    def test_guard_is_added_once_with_a_backup_and_other_settings_kept(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"model": "m", "hooks": {"Stop": [{"hooks": []}]}}')
+        guard = self.home / ".local/bin/agentic-guard"
+        self.assertEqual(self.module.guard_plan(self.home, guard)["action"], "add")
+        result = self.module.apply_guard(self.home, guard, stamp="t")
+        self.assertEqual(result["action"], "added")
+        data = json.loads(settings.read_text())
+        self.assertEqual((data["model"], len(data["hooks"]["Stop"])), ("m", 1))
+        self.assertEqual(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"], str(guard))
+        self.assertTrue(Path(result["backup"]).is_file())
+        self.assertEqual(self.module.apply_guard(self.home, guard)["action"], "unchanged")
+        self.assertEqual(self.module.apply_guard(self.home, guard, remove=True, stamp="u")["action"], "removed")
+        self.assertEqual(json.loads(settings.read_text()), {"model": "m", "hooks": {"Stop": [{"hooks": []}]}})
+
+    def test_guard_leaves_linked_or_broken_settings_alone(self):
+        (self.home / ".claude").mkdir()
+        settings = self.home / ".claude/settings.json"
+        settings.write_text("{not json")
+        self.assertEqual(self.module.apply_guard(self.home, "g")["action"], "skip")
+        self.assertEqual(settings.read_text(), "{not json")
+        settings.unlink()
+        settings.symlink_to(self.base / "elsewhere.json")
+        self.assertEqual(self.module.guard_plan(self.home, "g")["action"], "skip")
+        self.assertEqual(self.module.guard_plan(self.base / "no-claude", "g")["action"], "skip")
 
     def test_install_is_repeatable_and_global_updates_propagate(self):
         core = self.source / "AGENTS.md"

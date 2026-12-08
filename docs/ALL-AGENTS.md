@@ -78,7 +78,9 @@ tools it has, or watch whether it uses `agentic-media` on the next PDF.
 ### Register and check the read guard
 
 Add one handler to the matching settings location and preserve any existing handlers.
-Use the absolute path to your installed `agentic-guard`, or its path on the harness's PATH.
+For Claude Code, `agent-setup guard --apply` adds this hook for you (backup first; `./install.sh --guard`
+or `--interactive` offers it, and uninstall removes it). For other harnesses, or by hand:
+use the absolute path to your installed `agentic-guard`, or its path on the harness's PATH.
 Review the hook and trust it in the harness if prompted.
 
 | Harness | Event and matcher | Covered actions |

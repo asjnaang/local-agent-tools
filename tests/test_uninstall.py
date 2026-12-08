@@ -48,6 +48,23 @@ class UninstallTests(unittest.TestCase):
             self.assertFalse((runtime / 'pending-files.json').exists())
             self.assertEqual((runtime / 'pages.sqlite3').read_bytes(), b'cache')
 
+    def test_read_guard_hook_is_removed_so_claude_does_not_call_a_deleted_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / '.claude').mkdir()
+            settings = home / '.claude/settings.json'
+            settings.write_text(json.dumps({'theme': 'dark', 'hooks': {'PreToolUse': [
+                {'matcher': '^Read$', 'hooks': [{'type': 'command', 'command': str(home / '.local/bin/agentic-guard')}]},
+                {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'mine'}]}]}}))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('AGENTIC_', 'CODEX_HOME', 'GROK_HOME'))}
+            env['HOME'] = str(home)
+            out = subprocess.run([sys.executable, str(ROOT / 'bin/uninstall.py')], env=env,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(json.loads(out.stdout)['read_guard'], 'removed')
+            self.assertEqual(json.loads(settings.read_text()), {'theme': 'dark', 'hooks': {'PreToolUse': [
+                {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'mine'}]}]}})
+
 
     def test_file_edited_after_planning_is_kept(self):
         import importlib.util

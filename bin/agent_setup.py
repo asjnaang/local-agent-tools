@@ -493,6 +493,72 @@ def check(source, home, codex_home=None, grok_home=None, link_dirs=()):
     return 1 if failures else 0
 
 
+GUARD_MATCHER = "^Read$"
+
+
+def _guard_entries(data):
+    return (data.get("hooks") or {}).get("PreToolUse") or []
+
+
+def guard_plan(home, command, remove=False):
+    """Whether Claude Code's user settings run agentic-guard before Read, and what setup would do:
+    add | remove | unchanged | skip (with a reason). Linked or invalid settings files are left alone."""
+    settings = home / ".claude/settings.json"
+    plan = {"file": str(settings), "command": str(command), "action": "remove" if remove else "add", "reason": None}
+    if not (home / ".claude").is_dir():
+        return {**plan, "action": "skip" if not remove else "unchanged", "reason": "Claude Code is not set up"}
+    if settings.is_symlink():
+        return {**plan, "action": "skip", "reason": "shared file (a link), left alone; change the hook there yourself"}
+    data = {}
+    if settings.exists():
+        try:
+            data = json.loads(settings.read_text() or "{}")
+        except ValueError:
+            return {**plan, "action": "skip", "reason": "not valid JSON, left alone"}
+    present = any("agentic-guard" in str(h.get("command", "")) for e in _guard_entries(data) for h in e.get("hooks", []))
+    if present != remove:
+        plan["action"] = "unchanged"
+    return plan
+
+
+def apply_guard(home, command, remove=False, stamp=None):
+    """Add (or remove) the Read hook in ~/.claude/settings.json, keeping a private backup first."""
+    plan = guard_plan(home, command, remove)
+    if plan["action"] not in ("add", "remove"):
+        return plan
+    settings = Path(plan["file"])
+    original = settings.read_bytes() if settings.exists() else None
+    data = json.loads(original or b"{}")
+    if remove:
+        kept = []
+        for entry in _guard_entries(data):
+            hooks = [h for h in entry.get("hooks", []) if "agentic-guard" not in str(h.get("command", ""))]
+            if hooks:
+                kept.append({**entry, "hooks": hooks})
+        data.setdefault("hooks", {})["PreToolUse"] = kept
+        if not kept:
+            del data["hooks"]["PreToolUse"]
+        if not data["hooks"]:
+            del data["hooks"]
+    else:
+        data.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+            {"matcher": GUARD_MATCHER, "hooks": [{"type": "command", "command": str(command)}]})
+    if original is not None:  # same private, per-run backup layout as the rules files
+        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S")) / settings.relative_to(settings.anchor)
+        backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(original)
+        plan["backup"] = str(backup)
+    temporary = settings.with_name(settings.name + ".agent-setup-" + uuid.uuid4().hex)
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
+    if original is not None:
+        os.chmod(temporary, settings.stat().st_mode & 0o777)
+    os.replace(temporary, settings)
+    plan["action"] = "removed" if remove else "added"
+    return plan
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -513,6 +579,12 @@ def main():
     rules.add_argument("--json", action="store_true")
     rules.add_argument("--expect-plan", metavar="ID",
                        help="with --apply: write only if the plan still matches this plan_id from a preview")
+    guard = commands.add_parser("guard", help="run agentic-guard before Claude Code reads a file (stops whole "
+                                "PDFs, videos and huge files); preview unless --apply")
+    guard.add_argument("--apply", action="store_true", help="write the change (backup kept)")
+    guard.add_argument("--remove", action="store_true", help="take the hook out")
+    guard.add_argument("--json", action="store_true")
+    guard.add_argument("--guard-command", type=Path, default=None, help="default ~/.local/bin/agentic-guard")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
     init.add_argument("project", type=Path, nargs="?", default=Path("."))
     args = parser.parse_args()
@@ -522,6 +594,12 @@ def main():
     try:
         if args.command == "rules":
             return rules_command(args, home)
+        if args.command == "guard":
+            command = args.guard_command or home / ".local/bin/agentic-guard"
+            result = (apply_guard if args.apply else guard_plan)(home, command, args.remove)
+            print(json.dumps(result) if args.json else f"{result['action']}: {result['file']}"
+                  + (f" ({result['reason']})" if result.get("reason") else ""))
+            return 0
         link_dirs = args.link_dir if getattr(args, "link_dir", None) is not None else recorded_link_dirs(home)
         if args.command == "install":
             source = resolve_source(args.source, home)

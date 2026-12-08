@@ -2,6 +2,20 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — agentic-ready failed on every fresh Claude Code install; nothing added the read guard
+
+- Where: local-agent-tools · branch main · claude
+- Scope: claude-only (the Read hook is Claude Code's settings.json)
+- **Problem:** after a fresh install with Claude Code present, `agentic-ready` reported FAIL "claude guard
+  hook"; the only fix was editing settings.json by hand from the docs.
+- **Cause:** readiness checked for the hook, but no setup step could add it (work on an old branch also
+  never removed it on uninstall, which would leave Claude calling a deleted command).
+- **Fix:** `agent-setup guard` (add/remove, backup, leaves linked or invalid files alone); install
+  `--guard`, the interactive question, a hint in the default run; uninstall removes the hook.
+- **Verified:** throwaway installs: without `--guard` FAIL plus the printed fix; with `--guard` ok;
+  uninstall restores the settings file exactly; unit tests for add, idempotence, removal and skips.
+- **Commit:** this commit
+
 ## 2026-12-08 — Leak checks existed only for this repo; agents leaked elsewhere
 
 - Where: local-agent-tools · branch main · claude
