@@ -14,13 +14,19 @@ Never silently use a remote model, download weights, accept terms or evict model
 ## Changing the code
 
 - **No change may make the current tools less efficient or less correct; only improvements land.**
-  Every change, major or minor, runs `python3 benchmarks/record.py efficiency` and commits the row it
-  appends to `benchmarks/history/efficiency.jsonl`. It fails when any case loses a fact, disappears,
-  or costs more tokens, even if the total falls; CI runs the same check against the committed history.
+  Every change, major or minor, runs `python3 benchmarks/record.py efficiency --base origin/main`
+  and `python3 benchmarks/record.py traps --base origin/main`: the current benchmark runs against
+  the base tools and your tree on the same machine and fails when any case loses a fact, starts
+  failing, disappears or costs more tokens, even if the total falls. CI runs both against the PR base.
   `--accept REASON` is only for a reviewed, intended trade-off (the reason is saved in the row);
   never use it to get past a failure. Model, server, prompt or `ask-local` changes also run
-  `record.py ask --model ID --repeat 3 --against CURRENT_DEFAULT`: no case that passed may fail, and
-  the median time may not rise past 1.25x. `record.py show` lists older records to compare.
+  `record.py ask` and `record.py traps-model` with `--model ID --repeat 3 --against CURRENT_DEFAULT`:
+  no case that passed may fail and the median time may not rise past 1.25x.
+- **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
+  (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
+  screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
+  Mac); describe hardware only as a RAM tier. Install the local leak hooks once:
+  `scripts/install-git-hooks.sh` (see CONTRIBUTING.md).
   A benchmark is only evidence if it measures the right thing: when a check cannot see a
   regression you can describe, add the case before the change, not after.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and

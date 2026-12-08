@@ -1,6 +1,6 @@
 import importlib.util
 from pathlib import Path
-import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -23,54 +23,83 @@ def ask_row(model, seconds, **cases):
             'cases': {n: {'ok': ok, 'passes': int(ok), 'seconds': 1} for n, ok in cases.items()}}
 
 
-class EfficiencyRegressions(unittest.TestCase):
-    prev = {'score_tokens': 100, 'cases': {'a': 60, 'b': 40}}
+def tool(**cases):  # name=(ok, tokens) or name='skip'
+    out = {}
+    for n, v in cases.items():
+        out[n] = {'ok': False, 'tokens': None, 'skipped': True} if v == 'skip' else {'ok': v[0], 'tokens': v[1]}
+    return {'cases': out}
 
-    def test_equal_or_lower_passes(self):
-        self.assertEqual(record.efficiency_regressions({'score_tokens': 90, 'cases': {'a': 50, 'b': 40}}, self.prev), [])
+
+class ToolRegressions(unittest.TestCase):
+    prev = tool(a=(True, 60), b=(True, 40), k=(False, 9))
+
+    def test_equal_or_lower_passes_and_known_failure_is_listed(self):
+        self.assertEqual(record.tool_regressions(tool(a=(True, 50), b=(True, 40), k=(False, 9)), self.prev, False),
+                         ([], ['k']))
 
     def test_one_case_rising_fails_even_when_total_falls(self):
-        bad = record.efficiency_regressions({'score_tokens': 90, 'cases': {'a': 30, 'b': 60}}, self.prev)
+        bad, _ = record.tool_regressions(tool(a=(True, 30), b=(True, 60), k=(False, 9)), self.prev, False)
         self.assertEqual(bad, ['b: tokens 40 -> 60'])
 
-    def test_added_case_is_not_a_regression(self):
-        self.assertEqual(record.efficiency_regressions({'score_tokens': 150, 'cases': {'a': 60, 'b': 40, 'c': 50}}, self.prev), [])
+    def test_lost_pass_skip_and_dropped_case_fail(self):
+        bad, _ = record.tool_regressions(tool(a=(False, 60), b='skip'), self.prev, False)
+        self.assertEqual(bad, ['a: passed in the reference, fails now', 'b: passed in the reference, skipped now',
+                               'case removed: k'])
 
-    def test_dropped_case_fails(self):
-        self.assertIn('case removed: b', record.efficiency_regressions({'score_tokens': 60, 'cases': {'a': 60}}, self.prev))
+    def test_added_passing_case_is_not_a_regression_but_new_failure_is(self):
+        self.assertEqual(record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(False, 9), c=(True, 99)),
+                                                 self.prev, False)[0], [])
+        self.assertEqual(record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(False, 9), c=(False, 1)),
+                                                 self.prev, False)[0], ['c: fails with no reference pass'])
+
+    def test_strict_suite_fails_every_failure(self):
+        self.assertEqual(record.tool_regressions(tool(k=(False, 9)), tool(k=(False, 9)), True)[0], ['k: fails'])
 
     def test_first_record_has_nothing_to_compare(self):
-        self.assertEqual(record.efficiency_regressions({'score_tokens': 1, 'cases': {}}, None), [])
+        self.assertEqual(record.tool_regressions(tool(a=(True, 1)), None, True), ([], []))
 
 
 class AskRegressions(unittest.TestCase):
     def test_swap_of_passing_case_is_caught_despite_equal_count(self):
-        bad, _ = record.ask_regressions(ask_row('m', 10, x=True, y=False), ask_row('m', 10, x=False, y=True), None, 1.25)
+        bad, _ = record.model_regressions(ask_row('m', 10, x=True, y=False), ask_row('m', 10, x=False, y=True), None, 1.25)
         self.assertEqual(bad, ['y: passed before, fails now (0/1)'])
 
     def test_known_failure_is_reported_not_fatal(self):
-        bad, known = record.ask_regressions(ask_row('m', 10, x=False), ask_row('m', 10, x=False), None, 1.25)
+        bad, known = record.model_regressions(ask_row('m', 10, x=False), ask_row('m', 10, x=False), None, 1.25)
         self.assertEqual((bad, known), ([], ['x']))
 
     def test_first_run_failure_is_fatal(self):
-        bad, _ = record.ask_regressions(ask_row('m', 10, x=False), None, None, 1.25)
+        bad, _ = record.model_regressions(ask_row('m', 10, x=False), None, None, 1.25)
         self.assertEqual(len(bad), 1)
 
     def test_candidate_must_keep_reference_passes_and_speed(self):
-        bad, _ = record.ask_regressions(ask_row('new', 30, x=True, y=False), ask_row('new', 30, x=True, y=False),
+        bad, _ = record.model_regressions(ask_row('new', 30, x=True, y=False), ask_row('new', 30, x=True, y=False),
                                         ask_row('old', 20, x=True, y=True), 1.25)
         self.assertEqual(len(bad), 2)  # y passes on old; 30s > 1.25 x 20s
 
 
 class Provenance(unittest.TestCase):
+    def test_rejected_runs_never_become_the_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'ask.jsonl'
+            path.write_text('{"model": "m", "n": 1}\n{"model": "m", "n": 2, "regressions": ["x"]}\n'
+                            '{"model": "m", "n": 3, "regressions": ["y"], "accepted": {"reason": "r"}}\n'
+                            '{"model": "m", "n": 4, "regressions": ["z"]}\n')
+            kept = [r['n'] for r in record.kept(record.load(path))]
+        self.assertEqual(kept, [1, 3])
+
     def test_fingerprint_is_clean_or_hash(self):
         fp = record.tree_fingerprint()
         self.assertTrue(fp == 'clean' or len(fp) == 12)
 
-    def test_tracked_history_rows_have_cases(self):
-        rows = record.load(record.TRACKED)
-        self.assertTrue(rows)
-        self.assertTrue(all(r['suite'] == 'efficiency' and r['cases'] and r['tree'] for r in rows))
+    def test_results_live_in_gitignored_temp(self):
+        rel = record.HISTORY.relative_to(ROOT) if record.HISTORY.is_relative_to(ROOT) else None
+        if rel is not None:
+            ignored = subprocess.run(['git', 'check-ignore', '-q', str(rel / 'x.jsonl')], cwd=ROOT).returncode
+            self.assertEqual(ignored, 0)
+        tracked = subprocess.run(['git', 'ls-files', 'benchmarks/history', 'temp'], cwd=ROOT, capture_output=True,
+                                 text=True).stdout
+        self.assertEqual(tracked, '')
 
 
 class EfficiencyScoring(unittest.TestCase):
@@ -79,6 +108,7 @@ class EfficiencyScoring(unittest.TestCase):
             a = efficiency_run.normalize(f'log={temp}/runs/20261208-160301-14054-python3.15--c.log 0.0s pid=123', temp)
         b = efficiency_run.normalize('log=/x/runs/20991231-235959-9-python3.9--c.log 12.5s pid=99999', '/x')
         self.assertEqual(a, b)
+        self.assertEqual(efficiency_run.normalize(f'{efficiency_run.ROOT}/bin/x.py', '/nowhere'), '<repo>/bin/x.py')
 
 
 if __name__ == '__main__':

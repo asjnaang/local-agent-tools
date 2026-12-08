@@ -75,9 +75,11 @@ def cases(tmp):
 
 
 def normalize(text, temp):
-    """Score tool output, not the machine: temp roots, home, pids, times and Python version vary."""
+    """Score tool output, not the machine: temp roots, repo root, home, pids, times and Python version vary."""
     for root in sorted({temp, os.path.realpath(temp)}, key=len, reverse=True):
         text = text.replace(root, '<tmp>')
+    for root in sorted({str(ROOT), os.path.realpath(ROOT)}, key=len, reverse=True):
+        text = text.replace(root, '<repo>')  # checkouts and base worktrees live at different paths
     text = text.replace(str(Path.home()), '~')
     text = re.sub(r'\b\d{8}-\d{6}-\d+', '<stamp>', text)       # agentic-run log names: date-time-pid
     text = re.sub(r'\bpython3\.\d+', 'python3', text)          # interpreter version in log names

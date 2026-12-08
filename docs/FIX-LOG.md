@@ -2,6 +2,24 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — Paired benchmark runs disagreed with themselves; rejected runs became references
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (every agent and CI run `record.py`)
+- **Problem:** running the same tools as base and as working tree gave different scores (668 vs 647
+  efficiency; OCR and video trap cases failed only in the base); a rejected model run would have been
+  the reference for the next one; trap answers that named a decoy only to reject it counted as leaks;
+  one ask case accepted only one of two correct function names.
+- **Cause:** the score counted the repo path, which differs per checkout; the base worktree lacks the
+  gitignored native OCR helper; `record.py` took the latest row as reference; substring decoy checks.
+- **Fix:** the scorer replaces the repo root; both sides use this tree's OCR helper; every row stores its
+  regressions and only kept rows (none, or `--accept`) are references; a decoy counts only when it comes
+  before the true fact; the ask case accepts `verdict` or `check_read`. Old answers rescored offline
+  with the same rules gave the same results as before, so earlier references stay valid.
+- **Verified:** `--base HEAD` now matches the working tree exactly (633/633 efficiency, 951/951 traps);
+  unit tests for each rule.
+- **Commit:** this commit
+
 ## 2026-12-08 — Benchmark gate could pass regressions and mislabel models
 
 - Where: local-agent-tools · branch main · claude

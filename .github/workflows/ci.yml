@@ -10,6 +10,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the paired benchmark checks out the base commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -23,8 +25,13 @@ jobs:
         run: .venv/bin/python -m unittest discover -s tests
       - name: Licences of default dependencies
         run: .venv/bin/python scripts/check-licenses.py
-      - name: Efficiency benchmark (every case must run and pass)
-        run: .venv/bin/python benchmarks/record.py efficiency --no-save  # no case dropped, no case or total token rise vs the committed history
+      - name: Efficiency and trap benchmarks, paired against the base commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
+          .venv/bin/python benchmarks/record.py efficiency --base "$BASE" --no-save
+          .venv/bin/python benchmarks/record.py traps --base "$BASE" --no-save
 
   fresh-install:
     runs-on: macos-latest
