@@ -28,8 +28,8 @@ import socket
 import subprocess
 import sys
 
-COMMON_ACCOUNTS = {'user', 'admin', 'root', 'runner', 'test', 'dev', 'mac', 'home', 'guest', 'ubuntu', 'box'}
-_GENERIC = '|'.join(sorted(COMMON_ACCOUNTS))  # service and CI accounts (/home/runner/, /home/box/) are not personal
+COMMON_ACCOUNTS = {'user', 'admin', 'root', 'runner', 'test', 'dev', 'mac', 'home', 'guest', 'ubuntu', 'box', 'oai'}
+_GENERIC = '|'.join(sorted(COMMON_ACCOUNTS))  # service and CI accounts (/home/runner/, /home/box/, the ChatGPT sandbox's /home/oai/) are not personal
 PATTERNS = {
     'home path': r'/(?:Users/(?!Shared/|<you>|<owner>|you/|\$|\{)|home/(?!(?:' + _GENERIC + r')/|<you>|<owner>|\$))[A-Za-z0-9._-]+/',
     'email': r'(?<![\w.+-])(?!git@)[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|anthropic\.com)'

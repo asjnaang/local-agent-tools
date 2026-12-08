@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-leaks` no longer flags `/home/oai/` (the ChatGPT sandbox account) as a personal home path, so pasted ChatGPT session handoffs pass without a per-repo exception.
 - The media helpers our tools call can now be installed: the catalog gives OCRmyPDF and Tesseract Homebrew formulas (scanned-PDF OCR), and ffmpeg/ffprobe (video) install only with `--copyleft` (LGPL/GPL). `./install.sh --helpers` (and `--copyleft`) installs them, `--interactive` asks, and the default run prints a tip when OCR helpers are missing.
 - `agentic-usage retro` now names wins as well as waste: a local route counts only when it kept 25,000+ tokens out of context, measured against the raw route on the same files (ranged or outlined reads of big files, `agentic-run` summaries against their logs, `agentic-media` answers against every PDF page or each image). JSON gets `wins`, the text report a "worked well" section, `--save` records them, and the token-retro skill credits only those and uses them as the second-session evidence that turns an instinct candidate into `accepted`.
 - `agent-setup guard [--apply] [--remove]` adds the read guard to Claude Code's settings (backup first; linked or invalid settings are left alone); `./install.sh --guard` applies it, `--interactive` offers it, the default run prints the command, and uninstall removes the hook so Claude never calls a deleted `agentic-guard`. A fresh install with `--guard` now passes `agentic-ready`.

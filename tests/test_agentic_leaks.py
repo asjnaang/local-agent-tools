@@ -105,7 +105,7 @@ class AgenticLeaks(unittest.TestCase):
             subprocess.run(['git', '-C', tmp, 'config', '--add', 'agentic-leaks.allowterm', 'Mallory'], check=True)
             self.assertEqual(in_repo(r), 0)
         self.assertRegex('/home/' + 'alice/x', leaks.PATTERNS['home path'])
-        self.assertNotRegex('/home/box/x /Users/<owner>/x', leaks.PATTERNS['home path'])
+        self.assertNotRegex('/home/box/x /home/oai/.skills /Users/<owner>/x', leaks.PATTERNS['home path'])
 
     def test_outside_a_repo_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:

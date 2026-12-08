@@ -170,3 +170,13 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Fix:** on that error the overlay waits for the load and retries once. It is also re-added on every page load.
 - **Verified:** three consecutive dry runs with 0 problems.
 - **Commit:** 17b5cc8
+
+## 2026-12-09 — agentic-leaks: ChatGPT sandbox paths flagged as personal
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (agentic-leaks runs from every harness's hooks)
+- **Problem:** `agentic-leaks --files` flagged 4 lines of a pasted ChatGPT session handoff (`/home/oai/.skills`) as personal home paths.
+- **Cause:** `oai`, the ChatGPT sandbox's service account, was missing from the generic accounts list beside `runner` and `box`.
+- **Fix:** add `oai` to `COMMON_ACCOUNTS`.
+- **Verified:** the extended `tests.test_agentic_leaks` case fails before the fix and passes after; the scan of a private notes repo went from 4 findings to clean.
+- **Commit:** see the commit that adds this entry
