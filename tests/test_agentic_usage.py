@@ -225,6 +225,7 @@ class RetroTests(unittest.TestCase):
         self.assertEqual(whole["examples"], ["big_module.py"])
         large = next(f for f in data["findings"] if f["finding"] == "large_outputs")
         self.assertNotIn("agentic-code", large["examples"])  # local tool output is not a mistake
+        self.assertEqual(data["wins"], [])  # nothing measurable was saved: no praise
         self.assertEqual(data["local_tools"], {"agentic-code": 1})
 
     def test_names_media_and_local_model_mistakes(self):
@@ -284,6 +285,37 @@ class RetroTests(unittest.TestCase):
         result = self.retro("--session", "nope")
         self.assertEqual(result.returncode, 1)
         self.assertIn("No matching session", result.stderr)
+
+    def test_names_only_large_measured_wins(self):
+        cwd = self.base / "work"
+        cwd.mkdir()
+        for name, size in (("big.py", 120000), ("small.py", 8000), ("undone.py", 120000)):
+            (cwd / name).write_text("x" * size)
+        (cwd / "run.log").write_text("l" * 120000)
+        (cwd / "doc.pdf").write_bytes(b"%PDF-1.4\n" + b"1 0 obj << /Type /Page >> endobj\n" * 20
+                                      + b"2 0 obj << /Type /Pages >> endobj\n")
+        calls = [("Bash", {"command": f"cd {cwd} && agentic-code outline big.py"}, "o" * 400),
+                 ("Read", {"file_path": f"{cwd}/big.py", "offset": 10, "limit": 40}, "r" * 800),
+                 ("Read", {"file_path": f"{cwd}/small.py", "offset": 1, "limit": 10}, "s" * 100),
+                 ("Read", {"file_path": f"{cwd}/undone.py", "offset": 1, "limit": 10}, "u" * 100),
+                 ("Read", {"file_path": f"{cwd}/undone.py"}, "u" * 120000),  # read whole anyway
+                 ("Bash", {"command": "agentic-run -- make test"}, f"PASS exit=0 1.0s lines=900 log={cwd}/run.log"),
+                 ("Bash", {"command": "agentic-media search doc.pdf 'refund'"}, "p" * 2000)]
+        calls += [("Bash", {"command": f"agentic-media text shot{n}.png"}, "Sign in") for n in range(3)]
+        self.session("w1", cwd=str(cwd), calls=calls)
+        data = json.loads(self.retro("--json").stdout)
+        wins = {row["win"]: row for row in data["wins"]}
+        self.assertEqual(set(wins), {"targeted_reads", "run_logs", "pdf_pages"})  # 3 images: too small
+        self.assertEqual(wins["targeted_reads"]["examples"], ["big.py"])
+        self.assertEqual(wins["targeted_reads"]["saved"], 30000 - 100 - 200)
+        self.assertEqual(wins["pdf_pages"]["saved"], 20 * 1500 - 500)
+        self.assertGreater(wins["run_logs"]["saved"], 29000)
+        self.assertEqual([r["win"] for r in data["wins"]], ["run_logs", "targeted_reads", "pdf_pages"])  # largest first
+        text = self.retro("--save").stdout
+        self.assertIn("worked well", text)
+        self.assertIn("keep:", text)
+        saved = json.loads((self.store / "retros.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(sorted(saved["wins"]), ["pdf_pages", "run_logs", "targeted_reads"])
 
 
 class WhereTests(unittest.TestCase):
