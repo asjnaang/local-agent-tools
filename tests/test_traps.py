@@ -40,5 +40,15 @@ class Traps(unittest.TestCase):
         self.assertTrue(all(c['decoys'] for c in cases if c['kind'] == 'trap' and c['name'] != 'green summary hides a failure'))
 
 
+    def test_media_cases_skip_without_a_media_runtime(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(traps, 'MEDIA_PY', None):
+            traps.build(Path(tmp))
+            traps.build_model_media(Path(tmp))
+            out = {name: text for name, _, text, _, _ in traps.tool_cases(Path(tmp))}
+        for name in ('pdf: late needle beside decoy', 'image: clear text', 'video: steady screen', 'guard: png named .txt'):
+            self.assertIsNone(out[name], name)
+        self.assertIsNotNone(out['code: duplicate definition'])
+
 if __name__ == '__main__':
     unittest.main()
