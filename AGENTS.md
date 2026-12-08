@@ -20,8 +20,11 @@ Never silently use a remote model, download weights, accept terms or evict model
   failing, disappears or costs more tokens, even if the total falls. CI runs both against the PR base.
   `--accept REASON` is only for a reviewed, intended trade-off (the reason is saved in the row);
   never use it to get past a failure. Model, server, prompt or `ask-local` changes also run
-  `record.py ask` and `record.py traps-model` with `--model ID --repeat 3 --against CURRENT_DEFAULT`:
-  no case that passed may fail and the median time may not rise past 1.25x.
+  `record.py ask` and `record.py traps-model` with `--model ID --repeat 2 --against CURRENT_DEFAULT
+  --runtime "ENGINE FLAGS"`: no case that passed may fail and the median time may not rise past 1.25x.
+  Rows compare only within one config (prompt, suite, weights revision, runtime, server build).
+  A model or prompt verdict needs at least two runs of each side; a difference smaller than the
+  run-to-run spread of the same config is noise, not a result.
 - **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your

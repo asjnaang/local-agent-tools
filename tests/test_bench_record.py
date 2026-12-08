@@ -79,6 +79,41 @@ class AskRegressions(unittest.TestCase):
 
 
 class Provenance(unittest.TestCase):
+    def test_suite_hash_covers_shared_scorers(self):
+        self.assertIn('benchmarks/traps/run.py', record.SHARED)
+        self.assertNotEqual(record.suite_hash('ask'), record.suite_hash('efficiency'))
+
+    def test_compare_refuses_mixed_configs_and_prints_a_matrix(self):
+        import io, json, contextlib
+        cfg = {'prompt_hash': 'p', 'suite_hash': 's', 'runtime': 'r', 'weights': 'w'}
+        row = lambda m, cfg: {'model': m, 'config': cfg, 'repeat': 2, 'seconds': 5, 'date': 'd', 'regressions': [],
+                              'cases': {'c1': {'ok': True, 'passes': 2, 'seconds': 1.0, 'tier': 'simple', 'kind': 'direct'},
+                                        'c2': {'ok': False, 'passes': 1, 'seconds': 2.0, 'tier': 'hard', 'kind': 'trap'}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            old, record.HISTORY = record.HISTORY, Path(tmp)
+            try:
+                (Path(tmp) / 'ask.jsonl').write_text(json.dumps(row('a', cfg)) + '\n' + json.dumps(row('b', cfg)) + '\n')
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(record.compare('ask', ['a', 'b']), 0)
+                self.assertIn('1/2 ~', out.getvalue())
+                self.assertIn('security (trap)', out.getvalue())
+                (Path(tmp) / 'ask.jsonl').write_text(json.dumps(row('a', cfg)) + '\n'
+                                                      + json.dumps(row('b', {**cfg, 'prompt_hash': 'x'})) + '\n')
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(record.compare('ask', ['a', 'b']), 2)
+            finally:
+                record.HISTORY = old
+
+    def test_model_rows_compare_only_on_equal_config(self):
+        cfg = {'prompt_hash': 'p1', 'suite_hash': 's1', 'weights': 'w1', 'runtime': 'r', 'build': 'b', 'n_ctx': 1}
+        rows = [{'model': 'm', 'config': cfg, 'n': 1}, {'model': 'm', 'config': {**cfg, 'weights': 'w2'}, 'n': 2},
+                {'model': 'm', 'config': {**cfg, 'prompt_hash': 'p2'}, 'n': 3}, {'model': 'm', 'n': 4}]
+        self.assertEqual([r['n'] for r in record.comparable(rows, 'm', cfg)], [1])
+        ref = [{'model': 'ref', 'config': {**cfg, 'weights': 'x', 'runtime': 'y'}, 'n': 5}]
+        self.assertEqual([r['n'] for r in record.comparable(ref, 'ref', cfg, against=True)], [5])
+        self.assertEqual(record.comparable(ref, 'ref', {**cfg, 'prompt_hash': 'p9'}, against=True), [])
+
     def test_rejected_runs_never_become_the_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'ask.jsonl'

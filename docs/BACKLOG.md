@@ -29,15 +29,18 @@ update the "last checked" date, and move an item to its section above once it ca
   found in the binary is not proof of support; load the model to check.
 - **Unsloth's text-only MLX quant of Qwen4.** Their guide lists one for Macs. Check whether it
   loads in the pinned mlx-lm (it needs a `qwen4*` model module) before considering it.
-- **Qwen4-35B-A3B GGUF: measured 2026-12-08, not promoted.** Unsloth UD-Q4_K_XL, revision 252c8a4e,
-  llama.cpp 1.1.1 (`llama-server -c 65536 -ngl 99 --jinja`, no MTP, no Engram offload) against the
-  default OptiQ Qwen3.6-35B-A3B on the same hardened ask-local prompt, 3 runs each:
-  ask 8/8 vs 8/8, median 152 s vs 209 s (27% faster; `doc: extract --think` 12 s vs 59 s); model
-  traps 7/7 vs 7/7, 47 s vs 38 s; compact smoke 2/3 vs 2/3 at recall 1.00, 15 s vs 30 s; compact
-  messy 0/3 vs 0/3, normalized recall 0.822 vs 0.859, 47 s vs 37 s. Blocks promotion: lower messy
-  recall. Next: rerun after mlx-lm Qwen4 support (MLX path, same weights family), with MTP once the
-  llama.cpp divergence issue closes, and on the Engram-offload route for the 24–32 GB tiers. Needs a
-  context of 64k or more: the truncation case is 52.5k Qwen4 tokens (it failed at 32k).
+- **Qwen4-35B-A3B GGUF: measured twice per suite 2026-12-08; on par, not promoted.** Unsloth UD-Q4_K_XL
+  (revision 252c8a4e), llama.cpp 1.1.1 `-c 65536 -ngl 99 --jinja`, no MTP, vs the default OptiQ
+  Qwen3.6-35B-A3B, same prompt and scorers, 2 runs each (`record.py compare --suite ask|traps-model`):
+  ask 8/8 vs 8/8 every run, median 176 s vs 200 s (Qwen4 faster on reasoning: `doc: extract --think`
+  12 s vs 54 s; slower on short answers); model traps 14/14 vs 14/14 every run (direct, trap, image,
+  video), 64 s vs 55 s; compact smoke 2/3 recall 1.00 both; compact messy 0/3 both, recall 0.822 and
+  0.822 vs 0.859 and 0.793 (the default's own spread is larger than the gap: not a difference).
+  Engram is read from SSD by default (`--lazy-mode auto`): 25.3 GB resident vs 34.5 GB with `off`,
+  same scores and speed, so "moving Engram to SSD" is already in effect. Decide on promotion with
+  more messy-suite cases (3 cases cannot separate the models) and a decision on short-answer latency.
+  Next: the smaller quants with lazy Engram on 24–32 GB tiers, mlx-lm Qwen4 when supported, MTP
+  once the llama.cpp divergence issue closes. Needs 64k context (truncation case: 52.5k tokens).
 - **Benchmarks do not yet measure cloud tokens saved end to end.** `efficiency` counts tool output
   tokens on fixtures; `ask` checks answer facts. Neither measures how much cloud context a real
   session avoids. Check: a replayed-session benchmark (same task with and without the local route,

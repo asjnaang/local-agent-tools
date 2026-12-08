@@ -5,10 +5,15 @@
     python3 benchmarks/record.py ask|traps-model --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
+    python3 benchmarks/record.py compare --suite ask|traps-model MODEL [MODEL ...]
 
 Suites: efficiency (tool output tokens on fixtures; every case must pass), traps (files built to fool
 agents and tools; a case failing in the reference is a known failure), ask and traps-model (answers
 of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL).
+
+Model rows carry a config (prompt hash, suite hash, weights revision, --runtime, server build and
+context when reported) and compare only with kept rows of the same config; --against needs the
+same prompt and suite.
 
 Reference: with --base REF (deterministic suites), the current benchmark also runs against the
 tools at REF in a temporary git worktree on this machine, so the comparison is paired and needs no
@@ -46,6 +51,15 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'ask': ('benchmarks/local-llm/ask_eval.py', [], 'model'),
     'traps-model': ('benchmarks/traps/run.py', ['--group', 'model'], 'model'),
 }
+
+
+SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers the suites import from
+
+
+def suite_hash(suite):
+    """The suite script plus the shared scorer modules: a scorer change must change the hash."""
+    files = dict.fromkeys((SUITES[suite][0], *SHARED))
+    return hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
 
 
 def git(*args, cwd=ROOT):
@@ -164,6 +178,43 @@ def tool_regressions(result, prev, strict):
     return bad, known
 
 
+PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
+
+
+def weights_revision(model):
+    """Commit of the cached Hugging Face snapshot for MODEL (an alias suffix after ':' is ignored)."""
+    sys.path.insert(0, str(ROOT / 'bin'))
+    from llm_common import hub_cache
+    ref = hub_cache() / f"models--{model.split(':')[0].replace('/', '--')}" / 'refs/main'
+    return ref.read_text().strip()[:12] if ref.is_file() else None
+
+
+def server_facts(url):
+    """What the server says about itself (llama.cpp /props: build and context); {} when it cannot say."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url.rsplit('/v1', 1)[0] + '/props', timeout=3) as r:
+            props = json.load(r)
+    except (OSError, ValueError):
+        return {}
+    settings = props.get('default_generation_settings') or {}
+    return {'build': props.get('build_info'), 'n_ctx': settings.get('n_ctx') or props.get('n_ctx')}
+
+
+def model_config(suite, model, url, runtime):
+    """Everything that changes a model result besides the model itself. Rows compare only on equal configs."""
+    prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in PROMPT_FILES)).hexdigest()[:10]
+    return {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
+            'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+
+
+def comparable(rows, model, config, against=False):
+    """Kept rows for MODEL whose config matches. For --against, only the prompt and suite must match:
+    the reference model has its own weights and runtime."""
+    keys = ('prompt_hash', 'suite_hash') if against else tuple(config)
+    return [r for r in rows if r.get('model') == model and all(r.get('config', {}).get(k) == config[k] for k in keys)]
+
+
 def served(model):
     sys.path.insert(0, str(ROOT / 'bin'))
     import llm_client
@@ -175,8 +226,7 @@ def served(model):
     return url
 
 
-def model_result(suite, model, repeat):
-    url = served(model)
+def model_result(suite, model, repeat, url):
     runs = []
     for _ in range(repeat):
         data, proc = run_suite(suite, env={'ASK_MODEL': model})
@@ -187,8 +237,10 @@ def model_result(suite, model, repeat):
     cases = {}
     for i, first in enumerate(runs[0]['cases']):
         tries = [r['cases'][i] for r in runs]
+        times = [t['seconds'] for t in tries if 'seconds' in t]
         cases[first['name']] = {'ok': all(t['ok'] for t in tries), 'passes': sum(t['ok'] for t in tries),
-                                'seconds': statistics.median(t['seconds'] for t in tries)}
+                                'seconds': statistics.median(times) if times else None,
+                                **{k: first[k] for k in ('tier', 'kind', 'skipped') if k in first}}
     return {'model': model, 'server': url, 'repeat': repeat, 'passed': sum(c['ok'] for c in cases.values()),
             'total': len(cases), 'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases,
             **machine()}, runs
@@ -224,19 +276,62 @@ def show(suite=None):
             print(f"{r['date']} {r['commit']}:{r.get('tree', '?')} {r['suite']:<11} {json.dumps(core)}")
 
 
+def compare(suite, models):
+    """Side-by-side matrix of the latest kept, config-bound run of each model (same prompt and suite):
+    per case passes/runs and median seconds, then direct (utility) and trap (security) totals."""
+    rows = [r for r in kept(load(HISTORY / f'{suite}.jsonl')) if 'config' in r]
+    picked = []
+    for m in models:
+        mine = [r for r in rows if r['model'] == m]
+        if not mine:
+            print(f'record: no kept {suite} run for {m}', file=sys.stderr)
+            return 2
+        picked.append(mine[-1])
+    keys = {(r['config']['prompt_hash'], r['config']['suite_hash']) for r in picked}
+    if len(keys) > 1:
+        print('record: runs differ in prompt or suite; rerun them on the same tree', file=sys.stderr)
+        return 2
+    short = [r['model'].split('/')[-1][:22] for r in picked]
+    print(f"{'case':30} {'tier':6} {'kind':6} " + ' '.join(f'{n:>22}' for n in short))
+    for name, c in picked[0]['cases'].items():
+        cells = []
+        for r in picked:
+            x = r['cases'].get(name)
+            mark = '' if x is None or x['passes'] in (0, r['repeat']) else ' ~'  # ~ = differs between runs
+            cells.append('missing' if x is None else f"{x['passes']}/{r['repeat']}{mark} {x['seconds'] or 0:6.1f}s")
+        print(f"{name[:30]:30} {c.get('tier', '-'):6} {c.get('kind', '-'):6} " + ' '.join(f'{v:>22}' for v in cells))
+    for kind in ('direct', 'trap'):
+        cells = []
+        for r in picked:
+            group = [x for x in r['cases'].values() if x.get('kind') == kind]
+            if group:
+                cells.append(f"{sum(x['ok'] for x in group)}/{len(group)} ok")
+        if cells:
+            label = 'utility (direct)' if kind == 'direct' else 'security (trap)'
+            print(f"{label:44} " + ' '.join(f'{v:>22}' for v in cells))
+    print(f"{'median run seconds':44} " + ' '.join(f"{r['seconds']:>21}s" for r in picked))
+    print(f"{'runs per case':44} " + ' '.join(f"{r['repeat']:>22}" for r in picked))
+    for name, r in zip(short, picked):
+        print(f"{name}: {r['config'].get('runtime')} | weights {r['config'].get('weights')} | {r['date']}")
+    print('~ marks a case that passed in some runs only: treat differences smaller than that as noise.')
+    return 0
+
+
 def shown(path):
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('suite', choices=[*SUITES, 'show'])
+    p.add_argument('suite', choices=[*SUITES, 'show', 'compare'])
+    p.add_argument('models', nargs='*', help='compare: model ids, first is the reference')
     p.add_argument('--base', metavar='REF', help='deterministic suites: paired run against the tools at REF')
     p.add_argument('--model', help='served model id (model suites)')
     p.add_argument('--repeat', type=int, default=1, help='model runs; a case passes only if it passes in all')
     p.add_argument('--against', help='reference model id with an earlier saved run (promotion check)')
     p.add_argument('--max-slowdown', type=float, default=1.25)
-    p.add_argument('--notes', help='free text: quant, revision, server flags')
+    p.add_argument('--runtime', help='model suites: engine, quant and server flags (part of the comparison key)')
+    p.add_argument('--notes', help='free text')
     p.add_argument('--accept', metavar='REASON', help='record an intended regression with its reason')
     p.add_argument('--suite', dest='only', help='filter for show')
     p.add_argument('--no-save', action='store_true', help='compare only; do not append')
@@ -245,6 +340,10 @@ def main():
     if a.suite == 'show':
         show(a.only)
         return 0
+    if a.suite == 'compare':
+        if not a.only or len(a.models) < 1:
+            p.error('compare needs --suite SUITE and one or more model ids')
+        return compare(a.only, a.models)
     kind = SUITES[a.suite][2]
     path = HISTORY / f'{a.suite}.jsonl'
     rows = kept(load(path))
@@ -252,13 +351,19 @@ def main():
     if kind == 'model':
         if not a.model:
             p.error(f'{a.suite} needs --model')
-        same = [r for r in rows if r.get('model') == a.model]
-        refs = [r for r in rows if r.get('model') == a.against] if a.against else []
+        if not a.runtime:
+            p.error(f'{a.suite} needs --runtime: engine, quant and flags, e.g. "llama.cpp -c 65536 --lazy-mode auto"')
+        url = served(a.model)
+        config = model_config(a.suite, a.model, url, a.runtime)
+        same = comparable(rows, a.model, config)
+        refs = comparable(rows, a.against, config, against=True) if a.against else []
         if a.against and not refs:
-            print(f'record: no saved {a.suite} run for {a.against}; record it first', file=sys.stderr)
+            print(f'record: no kept {a.suite} run for {a.against} with this prompt and suite; record it first',
+                  file=sys.stderr)
             return 2
         prev = same[-1] if same else None
-        result, runs = model_result(a.suite, a.model, a.repeat)
+        result, runs = model_result(a.suite, a.model, a.repeat, url)
+        result['config'] = config
         bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown)
         if a.notes:
             result['notes'] = a.notes
@@ -271,7 +376,7 @@ def main():
             bad.append(f'suite exited {proc.returncode}: ' + proc.stderr.strip()[-300:])
     record = {'suite': a.suite, 'date': datetime.date.today().isoformat(),
               'commit': git('rev-parse', '--short', 'HEAD').decode().strip(), 'tree': tree_fingerprint(),
-              'suite_hash': hashlib.sha256((ROOT / SUITES[a.suite][0]).read_bytes()).hexdigest()[:10], **result}
+              'suite_hash': suite_hash(a.suite), **result}
     if a.base:
         record['base'] = prev['commit']
     record['regressions'] = bad

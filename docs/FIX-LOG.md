@@ -2,6 +2,21 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — Second adversarial review: prompt boundary, decoy scoring, unbound baselines, Engram claim
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (ask-local and every model benchmark)
+- **Problem:** a file could close the `<file>` block and add a question; the trap scorer passed answers
+  that stated a decoy after the fact; model rows compared across different prompts, weights or runtimes;
+  the backlog called the Qwen4 run "no Engram offload" without checking the loader's default.
+- **Cause:** a fixed, guessable delimiter; an ordering rule instead of a rejection check; reference
+  selection by model id only; an untested assumption about `--lazy-mode` (default `auto`).
+- **Fix:** random per-request boundary tag; sentence-level decoy rule shared by both scorers; config-bound
+  rows with required `--runtime`; Engram measured with `--lazy-mode auto` vs `off` (resident memory).
+- **Verified:** unit tests for the boundary, contradicting and rejected decoys, and config matching; both
+  models run twice on all model suites; see the Qwen4 entry in docs/BACKLOG.md.
+- **Commit:** this commit
+
 ## 2026-12-08 — Correct answers failed the scorer when bold
 
 - Where: local-agent-tools · branch main · claude
