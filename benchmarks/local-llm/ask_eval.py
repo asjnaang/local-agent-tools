@@ -53,7 +53,7 @@ def cases(tmp):
     ready = ROOT / 'bin/agentic_ready.py'
     return [
         ('code: find function', 'Which function decides whether a Read is blocked, and what is the '
-         'default byte limit for text files?', [guard], ['verdict', '50'], []),
+         'default byte limit for text files?', [guard], [('verdict', 'check_read'), '50'], []),
         ('code: line citation', 'On which line number is TEXT_LIMIT defined?', [guard],
          [line_of(guard, r'^TEXT_LIMIT =')], []),
         ('code: absent answer', 'Which network port does this guard listen on?', [guard],

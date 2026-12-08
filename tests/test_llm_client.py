@@ -105,7 +105,7 @@ class TransportTests(unittest.TestCase):
                 result = subprocess.run([str(script), question, '-'], input='flag help', text=True,
                                         capture_output=True, env={**os.environ, 'LOCAL_LLM_URL': self.url})
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(Server.seen[-1]['body']['messages'][-1]['content'].endswith(question))
+                self.assertTrue(Server.seen[-1]['body']['messages'][-1]['content'].startswith(f'Question: {question}\n'))
 
     def test_ask_rejects_duplicate_or_closed_stdin(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
