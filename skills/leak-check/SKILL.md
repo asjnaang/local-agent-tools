@@ -36,6 +36,9 @@ If a hook already exists, it is skipped and the line to add to it is printed.
 A notes repo whose logs must keep a `Where:` line can allow exactly those lines, per clone and
 never committed: `git config --add agentic-leaks.ignoreline '^- ?Where: '`.
 
+A private repo may also name itself: `git config --add agentic-leaks.allowterm TERM` allows one
+private term there only. Paths under generic service accounts (`/home/box/`, `/home/runner/`) pass.
+
 ## Secrets in depth
 `agentic-leaks` checks only a few common token formats. For credentials, also run `gitleaks`
 (`agentic-tools show gitleaks`); the two are complementary.
