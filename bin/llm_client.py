@@ -171,9 +171,14 @@ def servers():
 
 def pick_model(task='agent', think=False, url=None):
     """ASK_MODEL wins. Otherwise the RAM-recommended model if the server has it, else the
-    server's first model. OptiQ servers select thinking with a :think / :no-think suffix."""
-    if os.environ.get('ASK_MODEL'):
-        return os.environ['ASK_MODEL']
+    server's first model. OptiQ servers select thinking with a :think / :no-think suffix; an
+    unsuffixed ASK_MODEL gets it too when the server offers it, so forcing a model keeps --think."""
+    explicit = os.environ.get('ASK_MODEL')
+    if explicit:
+        if ':' in explicit:
+            return explicit
+        suffixed = f"{explicit}:{'think' if think else 'no-think'}"
+        return suffixed if suffixed in (served_models(base_url(url), key=None) or []) else explicit
     from llm_roster import detect_ram_gb, recommend
     wanted = recommend(detect_ram_gb(), task)['recommended']
     models = served_models(base_url(url), key=None) or []  # the configured endpoint may need its key

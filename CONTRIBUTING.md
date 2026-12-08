@@ -17,7 +17,8 @@ evidence are regressions, whatever the token number says.
 uv venv --python 3.12 .venv                          # uv fetches Python 3.12 if you don't have it
 uv pip sync --require-hashes --python .venv/bin/python requirements.lock
 .venv/bin/python -m unittest discover -s tests          # all tests
-python3 benchmarks/efficiency/run.py                    # correct=M/M; score_tokens must not rise
+python3 benchmarks/record.py efficiency                 # every change: no case may lose a fact or cost more tokens; commit the row
+python3 benchmarks/record.py ask --model ID --repeat 3 --against DEFAULT_ID   # model/server/prompt changes
 scripts/check-fresh-install.sh --like-new-mac           # installer changes: as a new Mac (system Python 3.9, no uv Python)
 .venv/bin/python scripts/check-licenses.py              # dependency changes
 (cd ui-checks && npm ci --ignore-scripts && node check.cjs)   # browser fixture (uses your Chrome)

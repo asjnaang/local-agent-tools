@@ -5,9 +5,11 @@ Asks the running sidekick realistic offload questions about real repo files (cod
 build log, doc extraction, a line citation, and a question whose answer is absent) and checks each
 answer for required facts and forbidden guesses. Prints one line per case and a summary:
     passed=K/N seconds=S
+`--json-out FILE` also writes per-case results and answers. Exits 1 when any case fails.
 Run it after changing the model, the server flags or ask-local.sh; an agent can read the result
 instead of trusting the local model blindly. Needs the sidekick on SIDEKICK_PORT (default 8080).
 """
+import json
 import os
 from pathlib import Path
 import re
@@ -78,7 +80,8 @@ def truncated(tmp):
 
 def main():
     verbose = '--verbose' in sys.argv
-    passed, total, start = 0, 0, time.time()
+    json_out = sys.argv[sys.argv.index('--json-out') + 1] if '--json-out' in sys.argv else None
+    passed, total, start, rows = 0, 0, time.time(), []
     with tempfile.TemporaryDirectory() as temp:
         for name, question, files, facts, forbidden, *flags in cases(Path(temp)):
             flags = flags[0] if flags else []
@@ -94,12 +97,19 @@ def main():
             passed += ok
             total += 1
             note = (f' missing={missing}' if missing else '') + (f' guessed={wrong}' if wrong else '')
+            rows.append({'name': name + (' ' + ' '.join(flags) if flags else ''), 'ok': ok,
+                         'seconds': round(time.time() - t, 1), 'missing': missing, 'guessed': wrong,
+                         'exit': result.returncode, 'answer': answer[:2000]})
             print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
             if result.stderr.strip():
                 print('     stderr: ' + result.stderr.strip()[:400])
             if verbose or not ok:
                 print('     ' + answer[:400].replace('\n', '\n     '))
-    print(f'passed={passed}/{total} seconds={time.time() - start:.0f}')
+    seconds = round(time.time() - start)
+    print(f'passed={passed}/{total} seconds={seconds}')
+    if json_out:
+        Path(json_out).write_text(json.dumps({'passed': passed, 'total': total, 'seconds': seconds, 'cases': rows}))
+    return 0 if passed == total else 1
     return 0 if passed == total else 1
 
 

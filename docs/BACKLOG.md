@@ -9,6 +9,44 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## Waiting on upstream (check each pass; act when the check flips)
+
+Each item names the check that tells you it is ready and the work it unblocks. Run the checks,
+update the "last checked" date, and move an item to its section above once it can proceed.
+
+- **Qwen4 in mlx-lm** (`qwen4_moe` / `qwen4exp` model type). Check:
+  `gh search prs --repo ml-explore/mlx-lm qwen4 --state open` and whether the installed mlx-lm
+  lists a `qwen4*` module under `mlx_lm/models`. Unblocks: an MLX 4-bit Qwen4-35B-A3B in
+  `llm-roster.json` and a roster default decision. Last checked 2026-12-08: "Add Qwen4 MoE" and
+  "Add image input to Qwen4 MoE" open; mlx-lm 0.31.3 has no `qwen4*` module.
+- **Qwen4 on llama.cpp: MTP and Engram.** Check: `gh search issues --repo ggml-org/llama.cpp qwen4`
+  for "Speculative decoding (draft-mtp …) greedy output diverges from vanilla on quantized
+  targets" and Engram/n-gram SSD offload support in a release. Unblocks: MTP speed-up and
+  Engram offload for the GGUF route (the only way Qwen4-35B fits 16–32 GB Macs; Unsloth's guide
+  uses `-ot per_layer_token_embd=CPU` to read it from SSD). Last checked 2026-12-08: divergence
+  issue open. Loading needs llama.cpp v1.1.1 or later ("model: qwen4", #33626): 0.8.0 knows the
+  `qwen4exp` architecture string but fails with `unknown pre-tokenizer type: 'qwen4'`, so a name
+  found in the binary is not proof of support; load the model to check.
+- **Unsloth's text-only MLX quant of Qwen4.** Their guide lists one for Macs. Check whether it
+  loads in the pinned mlx-lm (it needs a `qwen4*` model module) before considering it.
+- **Qwen4-35B-A3B GGUF evaluation (Unsloth UD-Q4_K_XL, revision 252c8a4e, downloaded and
+  hash-verified 2026-12-08; blocked on llama.cpp >= v1.1.1).** Check:
+  serve the GGUF with `llama-server` on the sidekick port and run
+  `python3 benchmarks/record.py ask --model <served id> --repeat 3 --against <current default>`
+  (default recorded 2026-12-08 on 64 GB: OptiQ Qwen3.6-35B-A3B, 7/8, median 192 s; known failure
+  `doc: extract --think`).
+  That is a smoke gate only (8 fixed cases): it must pass with no case lost and median time at
+  most 1.25x. Promotion also needs the compact suites (`benchmarks/compact/`, messy suite
+  included) at no fewer gold facts and no invented claims than the current default, and a human
+  read of the saved answers (`ask-runs/`). Then evaluate it for UI agents and image input (it
+  reads images, which could replace the separate VL model).
+- **Benchmarks do not yet measure cloud tokens saved end to end.** `efficiency` counts tool output
+  tokens on fixtures; `ask` checks answer facts. Neither measures how much cloud context a real
+  session avoids. Check: a replayed-session benchmark (same task with and without the local route,
+  cloud input tokens from the harness usage log). Needed before claiming savings percentages.
+- **Unsloth re-uploads.** Their GGUF repos get fixed in place. Check the repo's latest commit
+  against the pinned revision before re-benchmarking; record the revision in `--notes`.
+
 ## Before the first public push
 
 - Run the full-history publication check and verify the final release tree on a fresh Mac.

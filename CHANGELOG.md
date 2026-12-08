@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `benchmarks/record.py` records every benchmark run with HEAD, a fingerprint of uncommitted changes and per-case results, and exits 1 on any regression: for efficiency, a case that loses a fact, disappears or costs more tokens (totals compare shared cases); for the local-model ask check, a case that passed before or passes on the `--against` model, or a median time above `--max-slowdown`. `--model` must be served and is forced; `--repeat N` requires a case to pass every run; answers are kept locally for review. CI runs the efficiency check against the committed `benchmarks/history/efficiency.jsonl`.
+- The efficiency score ignores machine noise (temp roots, home, log time stamps, pids, Python version), so the same tools score the same on every Mac. The new baseline is lower than before because of that change, not because the tools changed.
+- `benchmarks/local-llm/ask_eval.py` exits 1 when any case fails and writes per-case results with `--json-out`.
+- An unsuffixed `ASK_MODEL` now gets the server's `:think` / `:no-think` variant, so forcing a model no longer drops `--think`.
+- `docs/BACKLOG.md` tracks work waiting on upstream (Qwen4 in mlx-lm, llama.cpp MTP/Engram) with the check that shows each is ready, and the Qwen4 promotion gate.
 - `agentic-tools install --profile browser|mcp --apply` updates an installed profile when its committed lock changes, not only when executables are missing.
 - Code recipe: remove dead code safely (lint deltas, re-export checks, differential proof against a base worktree).
 - The browser profile pins `@playwright/test` 1.65.2, so project suites that need `expect` run via `PLAYWRIGHT_MODULE` without a project install.

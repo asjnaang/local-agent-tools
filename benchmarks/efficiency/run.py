@@ -9,6 +9,7 @@ correctness check passes. A smaller output that loses a required fact is a regre
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -73,18 +74,33 @@ def cases(tmp):
     yield ('media: info', run(media + ['info', str(tmp / 's0.png')], env=menv), ['"width":1200'])
 
 
+def normalize(text, temp):
+    """Score tool output, not the machine: temp roots, home, pids, times and Python version vary."""
+    for root in sorted({temp, os.path.realpath(temp)}, key=len, reverse=True):
+        text = text.replace(root, '<tmp>')
+    text = text.replace(str(Path.home()), '~')
+    text = re.sub(r'\b\d{8}-\d{6}-\d+', '<stamp>', text)       # agentic-run log names: date-time-pid
+    text = re.sub(r'\bpython3\.\d+', 'python3', text)          # interpreter version in log names
+    text = re.sub(r'\b\d+\.\ds\b', 'Ns', text)                  # wall-clock durations
+    return re.sub(r'\b(pid[=: ]+)\d+', r'\1N', text)
+
+
 def main():
     with tempfile.TemporaryDirectory() as temp:
         results = []
         for name, text, facts in cases(Path(temp)):
             missing = [f for f in facts if f not in text]
-            results.append((name, len(text) // 4, missing))
+            results.append((name, len(normalize(text, temp)) // 4, missing))
     score = sum(r[1] for r in results)
     correct = sum(1 for r in results if not r[2])
     if '--verbose' in sys.argv:
         for name, tokens, missing in results:
             print(f"{'ok  ' if not missing else 'MISS'} {tokens:>6} {name}" + (f" missing {missing}" if missing else ''))
     print(f'score_tokens={score} correct={correct}/{len(results)}')
+    if '--json-out' in sys.argv:
+        Path(sys.argv[sys.argv.index('--json-out') + 1]).write_text(json.dumps(
+            {'score_tokens': score, 'correct': correct, 'total': len(results),
+             'cases': {name: {'tokens': tokens, 'missing': missing} for name, tokens, missing in results}}))
     if '--min-cases' in sys.argv:  # CI: a skipped case group must fail, not shrink the denominator
         need = int(sys.argv[sys.argv.index('--min-cases') + 1])
         if len(results) < need:

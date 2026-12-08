@@ -150,6 +150,10 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-small')
         with patch.dict(os.environ, {'ASK_MODEL': 'mine'}):
             self.assertEqual(llm_client.pick_model('agent', url=self.url), 'mine')
+        with patch.dict(os.environ, {'ASK_MODEL': 'm-large'}):  # forced model keeps the served think suffix
+            self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-large:no-think')
+        with patch.dict(os.environ, {'ASK_MODEL': 'm-large:think'}):
+            self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-large:think')
 
     def test_discovery_probes_never_carry_the_key(self):
         with patch.dict(os.environ, {'LOCAL_LLM_KEY': 'k'}):

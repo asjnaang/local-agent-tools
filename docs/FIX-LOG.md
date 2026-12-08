@@ -2,6 +2,26 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — Benchmark gate could pass regressions and mislabel models
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (every agent follows the `record.py` gate in AGENTS.md; CI runs it)
+- **Problem:** an adversarial review of the first `benchmarks/record.py` found that a failed ask run exited 0,
+  `--model` only labelled the row (the server's default answered), one case could break while another improved
+  with the same total, the efficiency score changed with the temp path and Python version, and `+dirty` did not
+  say which tree was measured.
+- **Cause:** the recorder parsed only summary lines, `ask_eval.py` always exited 0, `run.py` scored raw output
+  including machine paths and log time stamps, and `ASK_MODEL` was never set. A forced `ASK_MODEL` also skipped
+  the `:think` suffix, so forcing a model would have changed the `--think` case.
+- **Fix:** per-case JSON from both suites; per-case regression checks (lost fact, dropped case, any case costing
+  more tokens, a previously passing case failing, `--against` reference cases and median time); the served model
+  is verified and forced; `--repeat N`; answers kept locally; HEAD plus a fingerprint of uncommitted changes;
+  scorer normalizes machine noise (new baseline 647, was 780 with noise); `ASK_MODEL` keeps the think suffix;
+  CI runs the recorder against the committed history; AGENTS.md: no change may reduce efficiency.
+- **Verified:** score identical across three runs and a different temp root; tests for case swaps, dropped and
+  rising cases, added cases, first-run failure, reference slowdown and noise normalization; 323 tests pass.
+- **Commit:** this commit
+
 ## 2026-11-27 — Router skill still carried the retired repo name
 
 - Where: local-agent-tools · branch main · claude
