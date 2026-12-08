@@ -553,7 +553,8 @@
         "ocr"
       ],
       "recipe": "media.md",
-      "source": "https://ocrmypdf.readthedocs.io/"
+      "source": "https://ocrmypdf.readthedocs.io/",
+      "formula": "ocrmypdf"
     },
     {
       "id": "tesseract",
@@ -571,7 +572,8 @@
         "ocr"
       ],
       "recipe": "media.md",
-      "source": "https://tesseract-ocr.github.io/"
+      "source": "https://tesseract-ocr.github.io/",
+      "formula": "tesseract"
     },
     {
       "id": "imagemagick",
@@ -609,7 +611,9 @@
         "transcode"
       ],
       "recipe": "media.md",
-      "source": "https://ffmpeg.org/documentation.html"
+      "source": "https://ffmpeg.org/documentation.html",
+      "formula": "ffmpeg",
+      "copyleft": "LGPL/GPL"
     },
     {
       "id": "ffprobe",
@@ -628,7 +632,9 @@
         "audio"
       ],
       "recipe": "media.md",
-      "source": "https://ffmpeg.org/ffprobe.html"
+      "source": "https://ffmpeg.org/ffprobe.html",
+      "formula": "ffmpeg",
+      "copyleft": "LGPL/GPL"
     },
     {
       "id": "sips",

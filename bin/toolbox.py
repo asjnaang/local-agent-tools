@@ -60,11 +60,16 @@ def node_outdated(profile, state):
     return lock.is_file() and lock.read_bytes() != (DATA / profile / 'package-lock.json').read_bytes()
 
 
-def install_steps(catalog, profile, state):
+def install_steps(catalog, profile, state, copyleft=False):
     steps, manual, seen = [], [], set()
     for tool in selected(catalog, profile):
         pending = node_outdated(tool['node_profile'], state) if tool.get('node_profile') else False
         if executable(tool, state) and not pending:
+            continue
+        if tool.get('copyleft') and not copyleft:  # GPL/AGPL tools install only on an explicit yes
+            note = f"{tool['formula']} ({tool['copyleft']}; add --copyleft to install)"
+            if note not in manual:
+                manual.append(note)
             continue
         if tool.get('formula'):
             key = tool['formula']
@@ -193,6 +198,7 @@ def main():
     install = commands.add_parser('install')
     install.add_argument('--profile', required=True)
     install.add_argument('--apply', action='store_true')
+    install.add_argument('--copyleft', action='store_true', help='also install GPL/AGPL tools in the profile')
     for command in (show, check, install):
         command.add_argument('--state-dir', type=Path, default=STATE)
     args = parser.parse_args()
@@ -221,7 +227,7 @@ def main():
     if args.command == 'doctor':
         print(json.dumps(doctor(catalog, args.profile, state)))
         return 0
-    steps, manual = install_steps(catalog, args.profile, state)
+    steps, manual = install_steps(catalog, args.profile, state, args.copyleft)
     result = {'applied': False, 'steps': steps, 'manual': manual,
               'note': 'Homebrew versions resolve at install time; Node dependencies use committed integrity locks. No MCP registration or server startup.'}
     if args.apply:

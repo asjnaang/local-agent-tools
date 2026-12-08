@@ -275,6 +275,18 @@ class ToolboxSafetyTests(unittest.TestCase):
             self.assertFalse((root / 'browser/.agentic-pending.json').exists())
 
 
+    def test_media_helpers_install_by_formula_and_copyleft_needs_a_yes(self):
+        from unittest.mock import patch
+        catalog = self.module.load_catalog()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.module.shutil, 'which', return_value=None):
+            steps, manual = self.module.install_steps(catalog, 'media', Path(tmp))
+            argv = [s['argv'][-1] for s in steps]
+            self.assertIn('homebrew/core/ocrmypdf', argv)
+            self.assertNotIn('homebrew/core/ffmpeg', argv)
+            self.assertTrue(any(m.startswith('ffmpeg (LGPL/GPL') for m in manual))
+            steps, _ = self.module.install_steps(catalog, 'media', Path(tmp), copyleft=True)
+            self.assertIn('homebrew/core/ffmpeg', [s['argv'][-1] for s in steps])
+
     def test_installed_profile_with_an_older_lock_is_updated(self):
         # Executables present is not enough: a committed lock change must reach the installed profile.
         with tempfile.TemporaryDirectory() as tmp:
