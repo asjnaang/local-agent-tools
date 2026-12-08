@@ -24,7 +24,7 @@ jobs:
       - name: Licences of default dependencies
         run: .venv/bin/python scripts/check-licenses.py
       - name: Efficiency benchmark (every case must run and pass)
-        run: .venv/bin/python benchmarks/efficiency/run.py --verbose --min-cases 9
+        run: .venv/bin/python benchmarks/record.py efficiency --no-save  # no case dropped, no case or total token rise vs the committed history
 
   fresh-install:
     runs-on: macos-latest

@@ -13,12 +13,21 @@ Never silently use a remote model, download weights, accept terms or evict model
 
 ## Changing the code
 
+- **No change may make the current tools less efficient or less correct; only improvements land.**
+  Every change, major or minor, runs `python3 benchmarks/record.py efficiency` and commits the row it
+  appends to `benchmarks/history/efficiency.jsonl`. It fails when any case loses a fact, disappears,
+  or costs more tokens, even if the total falls; CI runs the same check against the committed history.
+  `--accept REASON` is only for a reviewed, intended trade-off (the reason is saved in the row);
+  never use it to get past a failure. Model, server, prompt or `ask-local` changes also run
+  `record.py ask --model ID --repeat 3 --against CURRENT_DEFAULT`: no case that passed may fail, and
+  the median time may not rise past 1.25x. `record.py show` lists older records to compare.
+  A benchmark is only evidence if it measures the right thing: when a check cannot see a
+  regression you can describe, add the case before the change, not after.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and
   `uv pip sync --require-hashes --python .venv/bin/python requirements.lock`.
 - Narrowest check while iterating, e.g. `.venv/bin/python -m unittest tests.test_media`.
-  Before finishing: the full suite (`.venv/bin/python -m unittest discover -s tests`),
-  `python3 benchmarks/efficiency/run.py` (correct must stay M/M; score_tokens must not rise),
-  and for installer changes `scripts/check-fresh-install.sh --like-new-mac`.
+  Before finishing: the full suite (`.venv/bin/python -m unittest discover -s tests`), the
+  `record.py` checks above, and for installer changes `scripts/check-fresh-install.sh --like-new-mac`.
 - Installers and launcher-run tools use the system `python3`, which is 3.9 on a new Mac; keep them
   3.9-compatible. Everything else runs in the uv-provided Python 3.12.
 - Installers never overwrite user files, never start background services, never download
