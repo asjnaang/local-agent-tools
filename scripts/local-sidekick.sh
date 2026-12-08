@@ -5,7 +5,7 @@
 #   scripts/local-sidekick.sh bench   # one timed request; paste the last line back to the agent
 #   scripts/local-sidekick.sh status | stop | start | bridge
 #
-# Design (tested on Apple Silicon with 64 GB unified memory; see README for RAM tiers):
+# Design (Apple Silicon; see README for RAM tiers):
 #  - Engine: `optiq serve` from mlx-optiq (pinned, own uv tool env), a drop-in for mlx_lm.server with
 #    OpenAI + Anthropic APIs and native MTP (multi-token prediction) on 127.0.0.1:8080; the model stays loaded.
 #  - Model: mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit (~23 GB): MoE with ~3B active parameters per token and a

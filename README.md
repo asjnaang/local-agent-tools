@@ -152,8 +152,7 @@ versions resolve at install time; Node profiles use committed integrity locks.
 Local model downloads and services are optional. Start with one model for a
 specific task and check current headroom before running a second model or an
 emulator. The text roster suggests Qwen3-4B at 16 GB, Qwen3-8B at 24–36 GB, and
-Qwen3-14B at 48 GB and above. These are estimates. Most measurements so far are
-from a 64 GB Mac. Use `agentic-llm roster` for the current recommendations.
+Qwen3-14B at 48 GB and above. These are estimates and have not been measured on every tier. Use `agentic-llm roster` for the current recommendations.
 
 Media inference can run directly on the Mac. Server-backed tools default to
 loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=1`.
