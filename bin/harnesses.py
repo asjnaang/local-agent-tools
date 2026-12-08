@@ -13,7 +13,7 @@ SHARED = '~/.agents/skills'  # canonical install location (Agent Skills conventi
 # Skills this pack installs; every harness must see all of them.
 SKILLS = ('local-agent-tools', 'pdf-efficient', 'image-efficient', 'local-llm',
           'local-compact', 'local-compact-test', 'changelog', 'computer-use', 'token-retro',
-          'make-demo-video')
+          'make-demo-video', 'leak-check')
 
 HARNESSES = (
     # name, home (env override), rules file under home, skill folders it reads

@@ -35,8 +35,8 @@ Never silently use a remote model, download weights, accept terms or evict model
 - **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
-  Mac); describe hardware only as a RAM tier. Install the local leak hooks once:
-  `scripts/install-git-hooks.sh` (see CONTRIBUTING.md).
+  Mac); describe hardware only as a RAM tier. Install the leak hooks once:
+  `python3 bin/agentic_leaks.py install-hooks` (the `leak-check` skill; see CONTRIBUTING.md).
   A benchmark is only evidence if it measures the right thing: when a check cannot see a
   regression you can describe, add the case before the change, not after.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and

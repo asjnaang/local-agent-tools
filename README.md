@@ -118,6 +118,7 @@ still govern what it can run and share.
 | [changelog](skills/changelog/SKILL.md) | `changelog.json`, `CHANGELOG.md`, version sync, history archives |
 | [token-retro](skills/token-retro/SKILL.md) | Review a recorded agent session for avoidable work |
 | [make-demo-video](skills/make-demo-video/SKILL.md) | Capture and verify a scripted UI walkthrough |
+| [leak-check](skills/leak-check/SKILL.md) | Keep personal and machine details out of git in any repository (`agentic-leaks`) |
 
 ## Commands
 

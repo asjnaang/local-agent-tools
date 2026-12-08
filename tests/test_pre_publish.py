@@ -17,6 +17,8 @@ class PrePublishTests(unittest.TestCase):
         self.repo = Path(temp.name) / 'public'
         (self.repo / 'scripts').mkdir(parents=True)
         (self.repo / 'tests').mkdir()
+        (self.repo / 'bin').mkdir()
+        shutil.copy(ROOT / 'bin/agentic_leaks.py', self.repo / 'bin')  # the hygiene rules live here
         shutil.copy(ROOT / 'scripts/pre_publish_check.py', self.repo / 'scripts')
         shutil.copy(ROOT / 'tests/test_public_hygiene.py', self.repo / 'tests')
         self.env = {**os.environ, 'PRIVATE_TERMS_FILE': str(Path(temp.name) / 'terms'),

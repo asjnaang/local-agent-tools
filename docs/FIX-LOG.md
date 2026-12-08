@@ -2,6 +2,23 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — Leak checks existed only for this repo; agents leaked elsewhere
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (any agent committing in any repository)
+- **Problem:** an agent committed a document with the owner's name 104 times, an account name and
+  absolute home paths in another repository; the leak hooks could only run inside this repo, and a
+  second, older gate (`scripts/pre_publish_check.py`) did not check machine identifiers.
+- **Cause:** the checker read this repo's test file for its rules and resolved paths from this checkout.
+- **Fix:** `agentic-leaks` (installed command, stdlib, Python 3.9) checks the current repository:
+  staged changes, messages, tracked files and history, with hooks that never overwrite others;
+  `leak-check` skill, router row and catalog entry; the hygiene test and the pre-push gate use the
+  same rules, now including this machine's identifiers.
+- **Verified:** tests in throwaway repos (blocked leak, allowed fixture binary, message, history,
+  hooks, outside a repo); run on the other repository's history it flags the leaking commit;
+  339 tests pass; fresh install as a new Mac passes and installs the command and the skill.
+- **Commit:** this commit
+
 ## 2026-12-08 — CI: paired trap run crashed without a media runtime; base runs lost media cases
 
 - Where: local-agent-tools · branch main · claude

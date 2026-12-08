@@ -21,7 +21,7 @@ python3 benchmarks/record.py efficiency --base origin/main   # every change: pai
 python3 benchmarks/record.py traps --base origin/main        # every change: files built to fool agents; no trap that passed may fail
 python3 benchmarks/record.py ask --model ID --repeat 3 --against DEFAULT_ID          # model/server/prompt changes
 python3 benchmarks/record.py traps-model --model ID --repeat 3 --against DEFAULT_ID  # model/server/prompt changes
-scripts/install-git-hooks.sh                            # once per clone: blocks commits that leak local details
+python3 bin/agentic_leaks.py install-hooks              # once per clone: blocks commits that leak local details
 scripts/check-fresh-install.sh --like-new-mac           # installer changes: as a new Mac (system Python 3.9, no uv Python)
 .venv/bin/python scripts/check-licenses.py              # dependency changes
 (cd ui-checks && npm ci --ignore-scripts && node check.cjs)   # browser fixture (uses your Chrome)
@@ -45,8 +45,8 @@ work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3
    RAM of your machine (say "the 48 GB tier", not "my M-series Mac"), project names, model
    answers, benchmark rows, logs or screenshots of your desktop. Benchmark results stay in
    `temp/benchmarks/` (gitignored); write measurements in a PR as before/after numbers only.
-   `scripts/install-git-hooks.sh` installs local `pre-commit` and `commit-msg` hooks that run
-   `scripts/check-leaks.py` on the staged diff and the message: it derives your username, home,
+   `python3 bin/agentic_leaks.py install-hooks` installs `pre-commit` and `commit-msg` hooks that
+   check the staged diff and the message (the `leak-check` skill; `agentic-leaks` once installed): it derives your username, home,
    hostname, serial, Mac model, chip and git email on the fly (nothing about you is stored in
    the repo) and adds `~/.config/local-agent-tools/private-terms.txt` (one regex per line, never
    committed). `tests/test_public_hygiene.py` checks tracked files the same way in CI. Field
