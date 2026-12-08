@@ -65,7 +65,9 @@ login agents, register MCP servers, change agent permissions or settings, instal
 packages, or upload your task files. Setup can download the pinned runtime dependencies.
 
 Optional extras: `--llm` (local text-model runtime; Python packages only, no weights),
-`--models` (explicit weights download), `--no-rules`, and `--include-linked`. Run
+`--models` (explicit weights download), `--helpers` (OCRmyPDF and Tesseract for scanned PDFs,
+via Homebrew), `--copyleft` (also ffmpeg for video, LGPL/GPL), `--guard` (Claude Code read guard),
+`--no-rules`, and `--include-linked`. Run
 `agentic-ready --core` for the same basic checks as setup, or `agentic-ready` for the
 full status. Existing scheduled checks can still notify, and updates are manual.
 

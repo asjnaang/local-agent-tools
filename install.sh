@@ -12,6 +12,8 @@
 #   --llm               on-device model runtime (Python packages only; no model weights)
 #   --models            with --llm: also download the models this Mac's memory suits (text, agent, eyes, video)
 #   --guard             add the read guard hook to Claude Code's settings (interactive setup asks)
+#   --helpers           install the PDF OCR helpers (OCRmyPDF, Tesseract) with Homebrew
+#   --copyleft          with --helpers: also ffmpeg for video (LGPL/GPL licensed)
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -19,7 +21,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 RULES=1 GUARD=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -36,8 +38,10 @@ for ARG in "$@"; do
         --no-rules) RULES=0 ;;
         --guard) GUARD=1 ;;
         --no-guard) GUARD=0 ;;
+        --helpers) HELPERS=1 ;;
+        --copyleft) HELPERS=1; COPYLEFT=1 ;;
         --include-linked) LINKED=(--include-linked) ;;
-        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
         *) ARGS+=("$ARG") ;;
     esac
 done
@@ -153,6 +157,14 @@ if [[ "$MODE" == interactive ]]; then
         if ask "Add the read guard?" y; then GUARD=1; fi
     fi
 
+    HELPERS_JSON=$(python3 "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
+    if command -v brew >/dev/null && [[ "$HELPERS_JSON" == *ocrmypdf* || "$HELPERS_JSON" == *ffmpeg* ]]; then
+        echo
+        echo "   Scanned PDFs need OCRmyPDF and Tesseract; screen recordings need ffmpeg. Homebrew can add them."
+        if [[ "$HELPERS_JSON" == *homebrew/core/ocrmypdf* ]] && ask "Install OCRmyPDF and Tesseract?" y; then HELPERS=1; fi
+        if [[ "$HELPERS_JSON" == *'ffmpeg (LGPL/GPL'* ]] && ask "Install ffmpeg for video (LGPL/GPL licensed)?" n; then HELPERS=1; COPYLEFT=1; fi
+    fi
+
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
     if [[ "$RAM" -ge 16 ]]; then
         step 3 "Optional on-device text"
@@ -173,6 +185,8 @@ print('   Add --apply to that command when you want to download the weights.')" 
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
     [[ "$GUARD" == 0 ]] || CHOSEN+=(--guard)
+    [[ "$HELPERS" == 0 ]] || CHOSEN+=(--helpers)
+    [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft)
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
@@ -204,6 +218,15 @@ if [[ "$GUARD" == 1 && "$GUARD_ACTION" == add ]]; then
     else FAILED+=("read guard"); fi
 elif [[ "$GUARD_ACTION" == add ]]; then
     say dim "   Tip: stop Claude Code from reading whole PDFs, videos and huge files: agent-setup guard --apply"
+fi
+if [[ "$HELPERS" == 1 ]]; then
+    HELPER_ARGS=(install --profile media --apply); [[ "$COPYLEFT" == 0 ]] || HELPER_ARGS+=(--copyleft)
+    say dim "   Installing helper tools with Homebrew (can take a few minutes)..."
+    if python3 "$ROOT/bin/toolbox.py" "${HELPER_ARGS[@]}" >/dev/null; then say ok "Helper tools installed."
+    else say note "A helper tool did not install; agentic-tools install --profile media --apply shows why." >&2; FAILED+=("helper tools"); fi
+else
+    HELPERS_JSON=$(python3 "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
+    [[ "$HELPERS_JSON" != *homebrew/core/ocrmypdf* ]] || say dim "   Tip: OCR for scanned PDFs: ./install.sh --helpers (adds OCRmyPDF and Tesseract)"
 fi
 if [[ "$LLM" == 1 ]]; then
     python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
