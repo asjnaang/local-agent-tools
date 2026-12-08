@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New `agentic-rules-bench`: benchmark a change to your own agent rules (AGENTS.md, CLAUDE.md) in the repo that holds them. Its `rules-bench.json` lists required and forbidden rules, a token budget, duplicate checks and scenarios a local model answers with the rules as its system prompt (`--model`); the working tree and `--base` are scored with the same cases, and a change fails when a case regresses or the rules grow without a gained case.
 - `agentic-leaks` no longer flags `/home/oai/` (the ChatGPT sandbox account) as a personal home path, so pasted ChatGPT session handoffs pass without a per-repo exception.
 - The media helpers our tools call can now be installed: the catalog gives OCRmyPDF and Tesseract Homebrew formulas (scanned-PDF OCR), and ffmpeg/ffprobe (video) install only with `--copyleft` (LGPL/GPL). `./install.sh --helpers` (and `--copyleft`) installs them, `--interactive` asks, and the default run prints a tip when OCR helpers are missing.
 - `agentic-usage retro` now names wins as well as waste: a local route counts only when it kept 25,000+ tokens out of context, measured against the raw route on the same files (ranged or outlined reads of big files, `agentic-run` summaries against their logs, `agentic-media` answers against every PDF page or each image). JSON gets `wins`, the text report a "worked well" section, `--save` records them, and the token-retro skill credits only those and uses them as the second-session evidence that turns an instinct candidate into `accepted`.
