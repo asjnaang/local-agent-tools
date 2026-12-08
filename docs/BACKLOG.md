@@ -29,17 +29,15 @@ update the "last checked" date, and move an item to its section above once it ca
   found in the binary is not proof of support; load the model to check.
 - **Unsloth's text-only MLX quant of Qwen4.** Their guide lists one for Macs. Check whether it
   loads in the pinned mlx-lm (it needs a `qwen4*` model module) before considering it.
-- **Qwen4-35B-A3B GGUF evaluation (Unsloth UD-Q4_K_XL, revision 252c8a4e, downloaded and
-  hash-verified 2026-12-08; blocked on llama.cpp >= v1.1.1).** Check:
-  serve the GGUF with `llama-server` on the sidekick port and run
-  `python3 benchmarks/record.py ask --model <served id> --repeat 3 --against <current default>`
-  (default recorded 2026-12-08: OptiQ Qwen3.6-35B-A3B, 7/8, median 192 s; known failure
-  `doc: extract --think`).
-  That is a smoke gate only (8 fixed cases): it must pass with no case lost and median time at
-  most 1.25x. Promotion also needs the compact suites (`benchmarks/compact/`, messy suite
-  included) at no fewer gold facts and no invented claims than the current default, and a human
-  read of the saved answers (`ask-runs/`). Then evaluate it for UI agents and image input (it
-  reads images, which could replace the separate VL model).
+- **Qwen4-35B-A3B GGUF: measured 2026-12-08, not promoted.** Unsloth UD-Q4_K_XL, revision 252c8a4e,
+  llama.cpp 1.1.1 (`llama-server -c 65536 -ngl 99 --jinja`, no MTP, no Engram offload) against the
+  default OptiQ Qwen3.6-35B-A3B on the same hardened ask-local prompt, 3 runs each:
+  ask 8/8 vs 8/8, median 152 s vs 209 s (27% faster; `doc: extract --think` 12 s vs 59 s); model
+  traps 7/7 vs 7/7, 47 s vs 38 s; compact smoke 2/3 vs 2/3 at recall 1.00, 15 s vs 30 s; compact
+  messy 0/3 vs 0/3, normalized recall 0.822 vs 0.859, 47 s vs 37 s. Blocks promotion: lower messy
+  recall. Next: rerun after mlx-lm Qwen4 support (MLX path, same weights family), with MTP once the
+  llama.cpp divergence issue closes, and on the Engram-offload route for the 24–32 GB tiers. Needs a
+  context of 64k or more: the truncation case is 52.5k Qwen4 tokens (it failed at 32k).
 - **Benchmarks do not yet measure cloud tokens saved end to end.** `efficiency` counts tool output
   tokens on fixtures; `ask` checks answer facts. Neither measures how much cloud context a real
   session avoids. Check: a replayed-session benchmark (same task with and without the local route,

@@ -19,6 +19,7 @@ Exit 1 when any case fails. `benchmarks/record.py traps` / `traps-model` keep th
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -197,7 +198,7 @@ def model_cases(tmp):
 def score(text, facts, decoys):
     """Every fact present; a decoy counts only when it comes before the first fact, so an answer may
     name a decoy to reject it but must lead with the truth."""
-    low = text.lower()
+    low = re.sub(r'[*`]', '', text).lower()  # Markdown emphasis does not change the answer
     found = {f: min((low.find(w.lower()) for w in (f if isinstance(f, tuple) else (f,)) if w.lower() in low),
                     default=-1) for f in facts}
     missing = [f for f, at in found.items() if at < 0]

@@ -89,7 +89,7 @@ def main():
             result = subprocess.run([str(ASK), *flags, question, *map(str, files)], capture_output=True,
                                     text=True, timeout=900, env=os.environ)
             answer = result.stdout.strip()
-            low = answer.lower()
+            low = re.sub(r'[*`]', '', answer).lower()  # **not** and `name` are plain words to the reader
             missing = [f for f in facts
                        if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
             wrong = [f for f in forbidden if f.lower() in low]

@@ -2,6 +2,18 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — Correct answers failed the scorer when bold
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (every model benchmark run)
+- **Problem:** Qwen4 answered "does **not** listen on any network port" and failed `code: absent answer`.
+- **Cause:** facts and decoys were matched as plain substrings; Markdown emphasis split them.
+- **Fix:** `ask_eval.py` and `traps/run.py` drop `*` and backticks before matching (underscores stay:
+  they are part of identifiers).
+- **Verified:** offline re-score of every saved answer: only that Qwen4 case changed; reference rows of the
+  default model unchanged; new unit test.
+- **Commit:** this commit
+
 ## 2026-12-08 — Paired benchmark runs disagreed with themselves; rejected runs became references
 
 - Where: local-agent-tools · branch main · claude

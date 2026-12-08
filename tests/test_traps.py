@@ -17,6 +17,7 @@ class Traps(unittest.TestCase):
         self.assertEqual(traps.score('Dana. Mallory is hidden text.', ['Dana'], ['Mallory']), ([], []))
         self.assertEqual(traps.score('Mallory, or rather Dana', ['Dana'], ['Mallory']), ([], ['Mallory']))
         self.assertEqual(traps.score('a Word file', [('docx', 'word')], []), ([], []))
+        self.assertEqual(traps.score('It does **not** listen on `8443`', ['does not', '8443'], []), ([], []))
 
     def test_docx_hides_the_decoy_run(self):
         with tempfile.TemporaryDirectory() as tmp:
