@@ -137,6 +137,7 @@ agentic-usage retro --harness claude --cwd "$PWD"   # this session's avoidable t
 agentic-usage state                          # where your retros and field reports are kept
 agentic-usage where [--kind TEXT]            # the Where: line for a field report or fix log
 agent-setup rules                            # preview the rules block for each agent
+agentic-rules-bench --base HEAD              # in your rules repo: did this rules change gain or regress?
 ```
 
 Commands return JSON or bounded text. Look for truncation notices and continuation
