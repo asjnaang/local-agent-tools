@@ -2,7 +2,7 @@
 name: local-agent-tools
 description: Choose local tools and cached evidence for code search and diagnostics, data queries, logs, PDFs, images, UI testing, browser debugging, benchmarks and on-device inference.
 ---
-# Local Agentic Tools
+# Local Agent Tools
 
 Within the harness and task constraints, use installed deterministic tools before
 model inference when they can answer the task. Reuse ready local inference for

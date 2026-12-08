@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep local agentic tools ready after restarts, OS upgrades and repo updates.
+"""Keep local-agent-tools ready after restarts, OS upgrades and repo updates.
 
     agentic-ready                 check everything, print one line per item
     agentic-ready --repair        also fix what is safe: reinstall stale or broken files from a
