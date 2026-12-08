@@ -32,6 +32,10 @@ If a hook already exists, it is skipped and the line to add to it is printed.
   `git config --add agentic-leaks.allow DIR`; anything under `temp/`, `outputs/`, `artifacts/`
   (add more with `git config --add agentic-leaks.localonly DIR`).
 
+## Private repos with required lines
+A notes repo whose logs must keep a `Where:` line can allow exactly those lines, per clone and
+never committed: `git config --add agentic-leaks.ignoreline '^- ?Where: '`.
+
 ## Secrets in depth
 `agentic-leaks` checks only a few common token formats. For credentials, also run `gitleaks`
 (`agentic-tools show gitleaks`); the two are complementary.

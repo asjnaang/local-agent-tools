@@ -85,6 +85,17 @@ class AgenticLeaks(unittest.TestCase):
             self.assertEqual(in_repo(r, 'uninstall-hooks'), 0)
             self.assertFalse((r / '.git/hooks/commit-msg').exists())
 
+    def test_ignoreline_allows_required_lines_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = repo(Path(tmp))
+            (r / 'log.md').write_text('- Where: notes · ABC123XYZ · branch main\nBuilt on ABC123XYZ\n')
+            subprocess.run(['git', '-C', tmp, 'add', 'log.md'], check=True)
+            subprocess.run(['git', '-C', tmp, 'config', '--add', 'agentic-leaks.ignoreline', '^- ?Where: '], check=True)
+            self.assertEqual(in_repo(r), 1)  # the second line still leaks
+            (r / 'log.md').write_text('- Where: notes · ABC123XYZ · branch main\nBuilt on the build Mac\n')
+            subprocess.run(['git', '-C', tmp, 'add', 'log.md'], check=True)
+            self.assertEqual(in_repo(r), 0)
+
     def test_outside_a_repo_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(in_repo(Path(tmp)), 2)
