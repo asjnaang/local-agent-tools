@@ -39,10 +39,19 @@ def private_terms():
         return []
 
 
+def machine_terms():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('check_leaks', ROOT / 'scripts/check-leaks.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.machine_terms()
+
+
 class PublicHygieneTests(unittest.TestCase):
     def test_no_personal_data_in_tracked_files(self):
         patterns = dict(PATTERNS)
         patterns.update({f'private term {i}': term for i, term in enumerate(private_terms(), 1)})
+        patterns.update({f'private machine {label}': rx for label, rx in machine_terms()})  # this machine's ids
         compiled = {name: re.compile(rx, re.I if name.startswith('private') else 0) for name, rx in patterns.items()}
         problems = []
         for name in tracked():

@@ -448,7 +448,7 @@ def main():
                          'screenshots and records unexpected changes as observations; screenshots stay on this Mac')
     a = ap.parse_args()
     if a.eyes and not os.environ.get('LOCAL_LLM_URL'):
-        # One model decides and sees: a second resident model pushed a 64 GB Mac into swap (measured).
+        # One model decides and sees: a second resident model pushed the top RAM tier into swap (measured).
         global MODEL
         os.environ['LOCAL_LLM_URL'] = eyes_client.eyes_url()
         MODEL = MODEL or eyes_client.model()
