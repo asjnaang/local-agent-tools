@@ -59,6 +59,8 @@ def plan(include_linked=False):
     import agent_setup
     steps['rules'] = [i for i in agent_setup.plan_rules(HOME, remove=True, include_linked=include_linked)
                       if i['action'] != 'none']
+    # The Read hook would call a removed agentic-guard on every Read: take it out (backup kept).
+    steps['guard'] = agent_setup.guard_plan(HOME, HOME / '.local/bin/agentic-guard', remove=True)
     plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
     import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
     steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
@@ -86,6 +88,8 @@ def stop_login_agent():
 def apply(steps):
     import agent_setup
     agent_setup.apply_rules(steps['rules'], home=HOME)
+    if steps['guard']['action'] == 'remove':
+        steps['guard'] = agent_setup.apply_guard(HOME, HOME / '.local/bin/agentic-guard', remove=True)
     for name in list(steps['delete']):
         path = Path(name)
         # An editor or sync client may have saved over the file since plan(): keep it then.
@@ -129,7 +133,7 @@ def main():
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],
                'rules': [{k: v for k, v in i.items() if k != 'new'} for i in steps['rules']],
-               'login_agent_removed': steps['login_agent']}
+               'login_agent_removed': steps['login_agent'], 'read_guard': steps['guard']['action']}
     print(json.dumps(summary, indent=2))
     if args.dry_run:
         print('Dry run: nothing changed. Run without --dry-run to uninstall.', file=sys.stderr)

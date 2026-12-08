@@ -11,6 +11,7 @@
 # Optional, never on by default:
 #   --llm               on-device model runtime (Python packages only; no model weights)
 #   --models            with --llm: also download the models this Mac's memory suits (text, agent, eyes, video)
+#   --guard             add the read guard hook to Claude Code's settings (interactive setup asks)
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -18,7 +19,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 RULES=1 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 RULES=1 GUARD=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -33,8 +34,10 @@ for ARG in "$@"; do
             echo 'Automatic reinstall was removed. Use agentic-ready to check, then ./install.sh to update.' >&2
             exit 2 ;;
         --no-rules) RULES=0 ;;
+        --guard) GUARD=1 ;;
+        --no-guard) GUARD=0 ;;
         --include-linked) LINKED=(--include-linked) ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) ARGS+=("$ARG") ;;
     esac
 done
@@ -79,6 +82,8 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+    echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
+    echo "   $(python3 "$ROOT/bin/agent_setup.py" guard)"
     echo; echo "Optional, only if you ask for them:"
     echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
     echo "   --models            with the runtime, download the models this Mac's memory suits"
@@ -141,6 +146,13 @@ if [[ "$MODE" == interactive ]]; then
         fi
     fi
 
+    if [[ $(python3 "$ROOT/bin/agent_setup.py" guard --json) == *'"action": "add"'* ]]; then
+        echo
+        echo "   Claude Code can also be stopped before it reads a whole PDF, video or huge file and"
+        echo "   pointed to the local tool instead (a Read hook in ~/.claude/settings.json; backup first)."
+        if ask "Add the read guard?" y; then GUARD=1; fi
+    fi
+
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
     if [[ "$RAM" -ge 16 ]]; then
         step 3 "Optional on-device text"
@@ -160,6 +172,7 @@ print('   Add --apply to that command when you want to download the weights.')" 
     # land between installing the tools and adding the note.
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
+    [[ "$GUARD" == 0 ]] || CHOSEN+=(--guard)
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
@@ -181,6 +194,16 @@ INSTALL_JSON=$(python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+fi
+# Unknown guard status never stops setup: it only means no guard step.
+GUARD_ACTION=$("${SETUP[@]}" guard --json 2>/dev/null | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("action", ""))
+except Exception: print("")' 2>/dev/null) || GUARD_ACTION=""
+if [[ "$GUARD" == 1 && "$GUARD_ACTION" == add ]]; then
+    if "${SETUP[@]}" guard --apply >/dev/null; then say ok "Read guard added to Claude Code (backup kept)."
+    else FAILED+=("read guard"); fi
+elif [[ "$GUARD_ACTION" == add ]]; then
+    say dim "   Tip: stop Claude Code from reading whole PDFs, videos and huge files: agent-setup guard --apply"
 fi
 if [[ "$LLM" == 1 ]]; then
     python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
