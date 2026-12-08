@@ -137,6 +137,8 @@ def base_result(suite, ref):
     try:
         subprocess.run(['git', 'worktree', 'add', '--detach', '--force', str(work), sha], cwd=ROOT,
                        capture_output=True, check=True)
+        if (ROOT / '.venv').is_dir():  # gitignored like the OCR helper: both sides must use the same Python
+            (work / '.venv').symlink_to(ROOT / '.venv')
         shutil.rmtree(work / 'benchmarks', ignore_errors=True)
         shutil.copytree(ROOT / 'benchmarks', work / 'benchmarks', ignore=shutil.ignore_patterns('__pycache__'))
         data, _ = run_suite(suite, root=work)

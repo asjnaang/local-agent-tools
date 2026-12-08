@@ -2,6 +2,20 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — CI: paired trap run crashed without a media runtime; base runs lost media cases
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (CI and any machine without the media runtime)
+- **Problem:** the first CI run after the push failed: `traps/run.py` crashed building image fixtures in the
+  base worktree, and the efficiency base had silently run 6 of 9 cases.
+- **Cause:** the base worktree has no `.venv` (gitignored) and CI has no media runtime, so the media
+  Python was `None`; the trap suite called it anyway. Local runs passed because this Mac has the runtime.
+- **Fix:** the base worktree links this tree's `.venv` (as it already shares the OCR helper); without a
+  media runtime the trap suite skips media cases (reported as skipped, never faked).
+- **Verified:** a fresh worktree with no media runtime runs 4 cases and skips 8 without error; paired runs
+  give 9/9 efficiency and 8/12 traps on both sides; unit test for the no-runtime path.
+- **Commit:** this commit
+
 ## 2026-12-08 — Second adversarial review: prompt boundary, decoy scoring, unbound baselines, Engram claim
 
 - Where: local-agent-tools · branch main · claude
