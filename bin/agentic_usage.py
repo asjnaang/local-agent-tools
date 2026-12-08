@@ -2,7 +2,8 @@
 """Summarize local Claude Code, Codex and Grok session token usage without dependencies.
 
 `summary` aggregates token totals per harness. `retro` reviews one session (default:
-the latest) for avoidable cost and names the local tool that would have avoided it.
+the latest) for avoidable cost and names the local tool that would have avoided it, and
+for the large savings a local route measurably made (wins worth keeping).
 `tools` estimates which commands and tools cost the most input: every tool output is re-sent on each later model request
 until compaction, so it ranks outputs by size x remaining requests. Estimates use
 chars/4 and about 1,500 tokens per image. Only counts, ids, command names, times and
@@ -209,9 +210,11 @@ def event(index, tool, arguments, output):
     if kind == "view_image" and not args.get("path"):  # Codex: tools.view_image({path: "..."}) in JavaScript
         found = re.search(r"\bpath[\"']?\s*[:=]\s*[\"'`]([^\"'`]+)", arguments if isinstance(arguments, str) else "")
         args = {**args, "path": found.group(1)} if found else args
+    log = re.search(r'(?:\blog=|"log":\s*")([^\s"]+)', text[:4000]) if kind == "agentic-run" else None
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
             "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000],
-            "error": next((name for name, pattern in ERRORS if pattern.search(text[:20000])), "")}
+            "error": next((name for name, pattern in ERRORS if pattern.search(text[:20000])), ""),
+            "log": log.group(1) if log else ""}
 
 
 def finish(session):
@@ -497,6 +500,97 @@ def media_findings(events, add, developing=False):
             add("screenshot_polling", item, f"{len(captures)} captures")
 
 
+# ---- wins: large savings a local route measurably made ---------------------------------------
+
+# A win keeps at least this much out of context (~100 KB of text, an eighth of a 200K window).
+# Lower, routine `rg` + `sed -n` ranges qualified in a third of real sessions; this is for standouts.
+WIN_MIN_TOKENS = 25000
+WIN_MIN_SOURCE = 4000   # a partial read of a smaller file or log is routine, not a win
+PDF_PAGE = re.compile(rb"/Type\s*/Page\b")
+KEEP = {
+    "targeted_reads": "Read big files by outline, symbol or line range instead of whole.",
+    "run_logs": "Ran builds and tests through `agentic-run` and read only the summary.",
+    "pdf_pages": "Asked `agentic-media` about PDFs instead of reading their pages.",
+    "image_checks": "Asked `agentic-media text|look` about screenshots instead of viewing them.",
+}
+
+
+def source(path, cwd):
+    """A file the session named, resolved against its working directory, if it still exists."""
+    full = Path(cwd or ".", path.strip("'\"")).expanduser()
+    try:
+        return full if full.is_file() else None
+    except OSError:
+        return None
+
+
+def pdf_tokens(path):
+    """What reading every page would cost (about one image per page); 0 when pages are not countable."""
+    try:
+        if path.stat().st_size > 200 * 2**20:
+            return 0
+        return len(PDF_PAGE.findall(path.read_bytes())) * IMAGE_TOKENS
+    except OSError:
+        return 0
+
+
+def wins(session, events, top=3):
+    """Local routes that kept at least WIN_MIN_TOKENS out of context, measured against the raw
+    route on the same files (their current size): one whole read of each file, every PDF page,
+    each image viewed, each run's full log. A file also read whole or viewed earns nothing."""
+    cwd = session.get("cwd") or ""
+    uses, whole = {}, set()
+
+    def use(win, key, raw, item):
+        entry = uses.setdefault((win, key), {"raw": raw, "used": 0})
+        entry["used"] += item["tokens"]
+
+    for item in events:
+        if item["kind"] == "view_image":
+            path = source(item["args"].get("path") or "", cwd)
+            whole.update([str(path)] if path else [])
+            continue
+        command = re.split(r"<<|\||;|&&", SHELL_PREFIX.sub("", item["command"]))[0]
+        words = command.split()
+        if item["kind"] == "agentic-run" and item.get("log"):
+            log = source(item["log"], cwd)
+            if log:
+                use("run_logs", f"{log}#{item['i']}", log.stat().st_size // 4, item)
+        elif item["kind"] == "agentic-code" and re.search(r"\bagentic-code\s+(?:outline|symbol)\b", command):
+            path = next((p for p in map(lambda w: source(w, cwd), reversed(words)) if p), None)
+            if path:
+                use("targeted_reads", str(path), path.stat().st_size // 4, item)
+        elif item["kind"] == "agentic-media":
+            for word in words:
+                path = source(word, cwd)
+                if path and path.suffix.lower() == ".pdf":
+                    use("pdf_pages", str(path), pdf_tokens(path), item)
+                elif path and IMAGE_FILE.search(word.strip("'\"")) and re.search(r"\bagentic-media\s+(?:text|look)\b", command):
+                    use("image_checks", str(path), IMAGE_TOKENS, item)
+        else:
+            name, ranged = read_target(item)
+            path = source(name, cwd) if name else None
+            if path and ranged:
+                use("targeted_reads", str(path), path.stat().st_size // 4, item)
+            elif path:
+                whole.add(str(path))
+    totals = {}
+    for (win, key), entry in uses.items():
+        if key in whole or (win in ("targeted_reads", "run_logs") and entry["raw"] < WIN_MIN_SOURCE):
+            continue
+        saved = entry["raw"] - entry["used"]
+        if saved <= 0:
+            continue
+        row = totals.setdefault(win, {"win": win, "count": 0, "saved": 0, "examples": []})
+        row["count"] += 1
+        row["saved"] += saved
+        name = os.path.basename(key.split("#")[0])
+        if name not in row["examples"] and len(row["examples"]) < top:
+            row["examples"].append(name)
+    rows = [{**row, "keep": KEEP[row["win"]]} for row in totals.values() if row["saved"] >= WIN_MIN_TOKENS]
+    return sorted(rows, key=lambda row: -row["saved"])[:top]
+
+
 def retro(session, top=3):
     events = session["events"]
     findings = {}
@@ -560,7 +654,7 @@ def retro(session, top=3):
     return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
             "tool_calls": len(events), "reread_total": total, "reread_per_request":
             round(total / max(session["requests"], 1)), "findings": rows,
-            "local_tools": local, "raw_reads": raw_reads}
+            "local_tools": local, "raw_reads": raw_reads, "wins": wins(session, events, top)}
 
 
 FIELD_REPORT_TEMPLATE = """# Field reports
@@ -760,6 +854,12 @@ def print_retro(report, previous):
         examples = ", ".join(row["examples"])
         print(f"- {row['finding']}: {row['count']}x{share} [{examples}]")
         print(f"  fix: {row['advice']}")
+    if report["wins"]:
+        print("worked well (measured against the raw route; keep doing):")
+    for row in report["wins"]:
+        print(f"+ {row['win']}: {row['count']}x, ~{row['saved']:,} tokens kept out of context "
+              f"[{', '.join(row['examples'])}]")
+        print(f"  keep: {row['keep']}")
     used = ", ".join(f"{k} {v}" for k, v in sorted(report["local_tools"].items())) or "none"
     print(f"local tools used: {used}; raw file reads: {report['raw_reads']}")
 
@@ -934,7 +1034,9 @@ def main(argv=None):
                                  "cwd": chosen["cwd"], "requests": chosen["requests"],
                                  "reread_per_request": report["reread_per_request"],
                                  "findings": len(report["findings"]),
-                                 "names": [f["finding"] for f in report["findings"]]}) + "\n"
+                                 "names": [f["finding"] for f in report["findings"]],
+                                 "wins": [w["win"] for w in report["wins"]],
+                                 "saved": sum(w["saved"] for w in report["wins"])}) + "\n"
             # Agent sandboxes often cannot write the state folder; fall back, and say where it went.
             for target in (store, Path(tempfile.gettempdir()) / "agentic-usage/retros.jsonl"):
                 try:

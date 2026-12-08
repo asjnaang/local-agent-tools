@@ -2,6 +2,22 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-08 — token-retro saw only mistakes, so habits that worked left no evidence
+
+- Where: local-agent-tools · branch token-retro-wins · claude
+- Scope: all-agents (the retro parses Claude, Codex and Grok logs; real wins found in all three)
+- **Problem:** a retro listed only avoidable costs. Sessions that kept 100K+ tokens out of context
+  with local tools got no credit, and an instinct could only become `accepted` from memory.
+- **Cause:** `retro()` measured findings only; nothing compared a local route with the raw one.
+- **Fix:** `wins()` measures each local route against the raw route on the same files (current
+  size: one whole read, every PDF page, each image, the full `agentic-run` log); a file also read
+  whole earns nothing; a win needs 25,000+ tokens saved. Skill: credit only listed wins, use them
+  as instinct evidence.
+- **Verified:** fixture test (3 wins, small file, undone read, 3 images below the bar, ordering,
+  `--save`); on 81 real sessions from the last 3 weeks: 15 have a win (14 reads, 1 run of 40
+  on-device image checks); at 10,000 a third of sessions qualified for routine `sed -n` ranges.
+- **Commit:** this commit
+
 ## 2026-12-08 — agentic-ready failed on every fresh Claude Code install; nothing added the read guard
 
 - Where: local-agent-tools · branch main · claude

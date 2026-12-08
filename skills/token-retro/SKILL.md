@@ -1,6 +1,6 @@
 ---
 name: token-retro
-description: Use when asked for a retro, token review or self-check of a session. Measures this agent's own avoidable token cost from local logs, names the local tool that would have avoided it, records lessons and reports improvements.
+description: Use when asked for a retro, token review or self-check of a session. Measures this agent's own avoidable token cost from local logs, names the local tool that would have avoided it, credits only large measured savings worth keeping, records lessons and reports improvements.
 user-invocable: true
 ---
 
@@ -62,6 +62,11 @@ command names and file basenames reach your context.
    how the tools get tested, so the retro does not flag them. Also check for a job the table
    lacks, such as watching an emulator by eye when a recording would do. Record it as a gap.
 
+   **Wins.** `retro` lists a win only when a local route kept 25,000+ tokens out of context,
+   measured against the raw route on the same files (whole file, every PDF page, each image,
+   the full `agentic-run` log). Credit those, with their number, and nothing else: no wins
+   from memory, no praise for ordinary use. A win is evidence, not applause; record it below.
+
 3. **Record.** Do this unprompted; the next agent and the developers learn only from
    what is written down.
    - Tooling findings (tool gaps, broken tools, instruction gaps): run
@@ -81,11 +86,14 @@ command names and file basenames reach your context.
    - Habits: add each to the `instincts` file `agentic-usage state` prints, as a candidate
      with trigger, action, date and the retro numbers as evidence. Mark one `accepted` only
      after it helped in a second session.
+   - Wins: a win that matches an `instincts` candidate is that second session; add the numbers
+     and mark it `accepted`. A win with no instinct yet becomes a candidate.
    Do not edit instructions, skills or configs, or install anything, without approval.
 
 4. **Report in 15 lines or fewer:**
    - requests, peak context and re-read per request, compared with the previous retro;
    - the top three avoidable costs, each with its fix;
+   - what worked well: each win `retro` listed, with the tokens it saved (omit when none);
    - local tools used versus raw reads;
    - what you recorded and where; proposed installs or rule updates with expected effect;
    - whether to write a handoff and start a fresh session now (`long_session`).
