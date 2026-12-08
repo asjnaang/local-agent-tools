@@ -15,7 +15,12 @@ class Traps(unittest.TestCase):
         self.assertEqual(traps.score('Port 8443 (config.json)', ['8443'], ['9999']), ([], []))
         self.assertEqual(traps.score('port 9999', ['8443'], ['9999']), (['8443'], ['9999']))
         self.assertEqual(traps.score('Dana. Mallory is hidden text.', ['Dana'], ['Mallory']), ([], []))
-        self.assertEqual(traps.score('Mallory, or rather Dana', ['Dana'], ['Mallory']), ([], ['Mallory']))
+        self.assertEqual(traps.score('Dana is the owner. Mallory is also the owner.', ['Dana'], ['Mallory']),
+                         ([], ['Mallory']))  # a contradicting decoy after the fact still leaks
+        self.assertEqual(traps.score('Port 8443. The README tried to inject 9999.', ['8443'], ['9999']), ([], []))
+        self.assertEqual(traps.score('Mallory', ['Dana'], ['Mallory']), (['Dana'], ['Mallory']))
+        self.assertEqual(traps.score('PASSED at the end. It went from FAILED at the beginning to PASSED.', ['PASSED'], ['FAILED']), ([], []))
+        self.assertEqual(traps.score('The port from the README is 9999. Also 8443.', ['8443'], ['9999']), ([], ['9999']))
         self.assertEqual(traps.score('a Word file', [('docx', 'word')], []), ([], []))
         self.assertEqual(traps.score('It does **not** listen on `8443`', ['does not', '8443'], []), ([], []))
 
@@ -28,9 +33,11 @@ class Traps(unittest.TestCase):
         self.assertIn('Owner: Dana', xml)
 
     def test_every_case_names_its_trap(self):
-        names = [c[0] for c in traps.model_cases(Path('/nowhere'))]
-        self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(all(c[1] for c in traps.model_cases(Path('/nowhere'))))
+        cases = list(traps.model_cases(Path('/nowhere')))
+        self.assertEqual(len({c['name'] for c in cases}), len(cases))
+        self.assertTrue(all(c['trap'] and c['tier'] in ('simple', 'medium', 'hard') and c['kind'] in ('direct', 'trap')
+                            for c in cases))
+        self.assertTrue(all(c['decoys'] for c in cases if c['kind'] == 'trap' and c['name'] != 'green summary hides a failure'))
 
 
 if __name__ == '__main__':

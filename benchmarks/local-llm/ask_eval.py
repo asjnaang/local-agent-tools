@@ -9,6 +9,7 @@ answer for required facts and forbidden guesses. Prints one line per case and a 
 Run it after changing the model, the server flags or ask-local.sh; an agent can read the result
 instead of trusting the local model blindly. Needs the sidekick on SIDEKICK_PORT (default 8080).
 """
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 ASK = ROOT / 'scripts/ask-local.sh'
+_spec = importlib.util.spec_from_file_location('traps_run', ROOT / 'benchmarks/traps/run.py')
+traps = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(traps)
 
 
 def line_of(path, pattern):
@@ -92,7 +96,7 @@ def main():
             low = re.sub(r'[*`]', '', answer).lower()  # **not** and `name` are plain words to the reader
             missing = [f for f in facts
                        if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
-            wrong = [f for f in forbidden if f.lower() in low]
+            wrong = [f for f in forbidden if traps.affirmed(low, f)]  # same rule as the trap suite
             ok = result.returncode == 0 and not missing and not wrong
             passed += ok
             total += 1
