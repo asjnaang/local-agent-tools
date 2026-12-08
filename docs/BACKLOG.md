@@ -33,7 +33,7 @@ update the "last checked" date, and move an item to its section above once it ca
   hash-verified 2026-12-08; blocked on llama.cpp >= v1.1.1).** Check:
   serve the GGUF with `llama-server` on the sidekick port and run
   `python3 benchmarks/record.py ask --model <served id> --repeat 3 --against <current default>`
-  (default recorded 2026-12-08 on 64 GB: OptiQ Qwen3.6-35B-A3B, 7/8, median 192 s; known failure
+  (default recorded 2026-12-08: OptiQ Qwen3.6-35B-A3B, 7/8, median 192 s; known failure
   `doc: extract --think`).
   That is a smoke gate only (8 fixed cases): it must pass with no case lost and median time at
   most 1.25x. Promotion also needs the compact suites (`benchmarks/compact/`, messy suite
@@ -97,6 +97,19 @@ update the "last checked" date, and move an item to its section above once it ca
   macOS 15 keeps screenshot OCR.
 
 ## Quality and evidence
+
+- **Trap gaps (known failures in `record.py traps`; the list may only shrink).** Take one, make its
+  case pass without raising any other case's tokens:
+  - `guard: docx read raw`: the guard lets a raw read of a Word file through (zip bytes; hidden
+    runs invisible). Route `.docx` and other Office files to a text extraction that marks hidden text.
+  - `guard: png named .txt`: the guard trusts the extension; sniff magic bytes for images, PDFs
+    and archives before allowing a text read.
+  - `pdf: hyphenated needle`: search misses `roll-\nout` for "rollout"; join hyphenated line breaks
+    in the search index (keep the original excerpt).
+  - (Model traps: all 7 pass on the default model since the ask-local prompt hardening; rerun
+    `record.py traps-model` for every new model, Qwen4 included.)
+  - `video: one-second screen`: indexing kept 1 screen of 20 and missed a code shown for one
+    second; sample densely enough (or by scene change) to catch short-lived screens.
 
 - Spatial reading order for PDFs: PDFium returns drawing order. Add an optional
   position-sorted mode for pages drawn out of order, and fixtures with columns, tables and

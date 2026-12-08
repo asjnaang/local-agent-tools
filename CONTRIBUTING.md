@@ -17,8 +17,11 @@ evidence are regressions, whatever the token number says.
 uv venv --python 3.12 .venv                          # uv fetches Python 3.12 if you don't have it
 uv pip sync --require-hashes --python .venv/bin/python requirements.lock
 .venv/bin/python -m unittest discover -s tests          # all tests
-python3 benchmarks/record.py efficiency                 # every change: no case may lose a fact or cost more tokens; commit the row
-python3 benchmarks/record.py ask --model ID --repeat 3 --against DEFAULT_ID   # model/server/prompt changes
+python3 benchmarks/record.py efficiency --base origin/main   # every change: paired run, no case may lose a fact or cost more tokens
+python3 benchmarks/record.py traps --base origin/main        # every change: files built to fool agents; no trap that passed may fail
+python3 benchmarks/record.py ask --model ID --repeat 3 --against DEFAULT_ID          # model/server/prompt changes
+python3 benchmarks/record.py traps-model --model ID --repeat 3 --against DEFAULT_ID  # model/server/prompt changes
+scripts/install-git-hooks.sh                            # once per clone: blocks commits that leak local details
 scripts/check-fresh-install.sh --like-new-mac           # installer changes: as a new Mac (system Python 3.9, no uv Python)
 .venv/bin/python scripts/check-licenses.py              # dependency changes
 (cd ui-checks && npm ci --ignore-scripts && node check.cjs)   # browser fixture (uses your Chrome)
@@ -34,11 +37,19 @@ work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3
 
 1. **Say what it improves and show the measurement**: the test, benchmark case or retro
    numbers before and after. The PR template asks for this.
-2. **No personal data**: no home paths, usernames, emails, hostnames, project names or
-   screenshots of your desktop. `tests/test_public_hygiene.py` checks tracked files; add your
-   own names to `~/.config/local-agent-tools/private-terms.txt` (one regex per line, never
-   committed) and the same test checks those too. Field reports and retros stay in
-   `agentic-usage state`; quote only a reviewed, de-identified case.
+2. **No personal or machine data, anywhere in git** (files, commit messages, branch names):
+   no home paths, usernames, emails, hostnames, serial numbers, Mac model identifiers, chip or
+   RAM of your machine (say "the 48 GB tier", not "my M-series Mac"), project names, model
+   answers, benchmark rows, logs or screenshots of your desktop. Benchmark results stay in
+   `temp/benchmarks/` (gitignored); write measurements in a PR as before/after numbers only.
+   `scripts/install-git-hooks.sh` installs local `pre-commit` and `commit-msg` hooks that run
+   `scripts/check-leaks.py` on the staged diff and the message: it derives your username, home,
+   hostname, serial, Mac model, chip and git email on the fly (nothing about you is stored in
+   the repo) and adds `~/.config/local-agent-tools/private-terms.txt` (one regex per line, never
+   committed). `tests/test_public_hygiene.py` checks tracked files the same way in CI. Field
+   reports and retros stay in `agentic-usage state`; quote only a reviewed, de-identified case.
+   If something slipped into a commit, say so in the PR before it merges: history rewrites are
+   the maintainer's call.
 3. **Licences**: this project is MIT. By contributing you agree your contribution is licensed
    under MIT (inbound = outbound) and that you have the right to submit it: sign off each
    commit (`git commit -s`, [Developer Certificate of Origin](https://developercertificate.org/)).

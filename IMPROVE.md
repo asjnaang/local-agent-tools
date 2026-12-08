@@ -37,9 +37,9 @@ scope, check the other records for the same problem from another harness or repo
 2. Make the smallest change that meets the check. Match existing style; no speculative options.
 3. Verify, all three:
    - `.venv/bin/python -m unittest discover -s tests` passes (see CONTRIBUTING.md for setup);
-   - `python3 benchmarks/record.py efficiency` exits 0: every case keeps its facts and no case or
-     total costs more tokens than the previous record; the appended
-     `benchmarks/history/efficiency.jsonl` row is committed with the change;
+   - `python3 benchmarks/record.py efficiency --base origin/main` and `... traps --base origin/main`
+     exit 0: every case keeps its facts, no trap that passed fails, and no case or total costs
+     more tokens than the base (results stay in `temp/benchmarks/`, never committed);
    - the item's own check passes.
    For an item chosen by share (input 2), the real check is the share itself: note the
    before value in the `improvements` row description and recheck it a week later.
@@ -55,7 +55,9 @@ scope, check the other records for the same problem from another harness or repo
 - `benchmarks/efficiency/run.py` is the ground truth. Change it only to add a case for a new
   tool or a newly found failure, or to remove machine noise from the score, in its own commit,
   before the change it measures. `record.py` compares totals over shared cases, so an added case
-  is not a regression; a scorer change starts a new baseline row recorded with `--accept`.
+  is not a regression; a scorer change is checked with `--base` (both sides use the new scorer).
+  `benchmarks/traps/run.py` follows the same rule; its failing cases are the known-gap list,
+  which may only shrink.
 - Quality first: a lower score that drops a required fact, an error, a warning or a
   truncation notice is a regression, whatever the number says.
 - No downloads, new dependencies, pushes or rule edits without the human's approval.
