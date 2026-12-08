@@ -35,6 +35,9 @@ work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3
 
 ## Rules for a PR
 
+0. **No change without a measured gain.** Efficiency, correctness, safety or a needed capability,
+   shown with evidence. A change that only matches other work, ports a pending branch or tidies up
+   is declined, however small (see AGENTS.md).
 1. **Say what it improves and show the measurement**: the test, benchmark case or retro
    numbers before and after. The PR template asks for this.
 2. **No personal or machine data, anywhere in git** (files, commit messages, branch names):
