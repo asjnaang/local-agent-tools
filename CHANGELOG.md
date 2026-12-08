@@ -8,6 +8,7 @@
 - `benchmarks/local-llm/ask_eval.py` exits 1 when any case fails and writes per-case results with `--json-out`.
 - An unsuffixed `ASK_MODEL` now gets the server's `:think` / `:no-think` variant, so forcing a model no longer drops `--think`.
 - `ask-local` resists instructions injected into files: the question comes first, files are fenced as untrusted `<file>` data, text addressing an assistant is named as an injection, and the answer leads with the fact. Measured on the default model (3 runs each): trap suite 6/7 → 7/7 (the injected README no longer wins), ask check 7/8 → 8/8, median time +9–12%.
+- Benchmark scorers ignore Markdown emphasis (`**not**`, backticks) when matching facts and decoys; re-scoring saved answers changed no reference result.
 - `scripts/check-leaks.py` and `scripts/install-git-hooks.sh`: local pre-commit and commit-msg hooks that block personal and machine details (derived at run time: home, names, hostnames, serial, Mac model, chip, git email; plus your private terms) and anything under `temp/`, `outputs/` or `artifacts/`; `--history` audits every ref. The hygiene test also checks this machine's identifiers.
 - `docs/BACKLOG.md` tracks work waiting on upstream (Qwen4 in mlx-lm, llama.cpp MTP/Engram) with the check that shows each is ready, and the Qwen4 promotion gate.
 - `agentic-tools install --profile browser|mcp --apply` updates an installed profile when its committed lock changes, not only when executables are missing.
