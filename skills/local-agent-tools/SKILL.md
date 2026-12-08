@@ -45,6 +45,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Browser MCP or DevTools debugging | Read [MCP](references/mcp.md): task-scoped servers and privacy settings; enable only when needed. |
 | Runtime or context-efficiency comparisons | Read [benchmark](references/benchmark.md): repeatable timing and honest measurement limits. |
 | Shared agent rules or new project instructions | `agent-setup check`; `agent-setup init [DIR]` keeps existing rules and adds missing connections. |
+| Before a commit, push or release; leaked personal or machine details | Read [leak-check](../leak-check/SKILL.md): `agentic-leaks install-hooks` once per repo; `agentic-leaks --history` before a push. |
 | Session retro, token review or self-check | Read [token-retro](../token-retro/SKILL.md): `agentic-usage retro --harness H --cwd "$PWD" --save`. |
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
 | Local mlx-lm compact, classify, extract, rewrite | Read [local-compact](../local-compact/SKILL.md) or [local-llm](../local-llm/SKILL.md). |

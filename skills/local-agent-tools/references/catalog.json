@@ -71,6 +71,31 @@
       "source": "https://docs.python.org/3/library/ast.html"
     },
     {
+      "id": "agentic-leaks",
+      "purpose": "Keep personal and machine details out of git in any repo: staged changes, messages, files, history",
+      "profiles": [
+        "core"
+      ],
+      "executables": [
+        "agentic-leaks"
+      ],
+      "requires": [
+        "agentic-leaks"
+      ],
+      "aliases": [
+        "leak",
+        "leaks",
+        "privacy",
+        "personal data",
+        "secrets",
+        "pre-commit",
+        "before push",
+        "publish"
+      ],
+      "recipe": "../../leak-check/SKILL.md",
+      "source": "https://git-scm.com/docs/githooks"
+    },
+    {
       "id": "agentic-run",
       "purpose": "Run tests builds or logs with full output on disk and a bounded summary",
       "profiles": [

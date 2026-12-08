@@ -8,7 +8,8 @@ As a git pre-push hook it reads the refs being pushed and checks every new commi
   - identity: author and committer emails must match `git config publish.email`
     (default: *@users.noreply.github.com);
   - content: every file added or changed in each commit (even if deleted later) and each commit
-    message is scanned with tests/test_public_hygiene.py patterns plus your private terms file;
+    message is scanned with the agentic-leaks rules (via tests/test_public_hygiene.py): public patterns,
+    your private terms file and this machine's identifiers;
   - binaries: only under the folders that test allows.
 Manual run over a range:  python3 scripts/pre_publish_check.py --range origin/main..HEAD
 """
@@ -34,6 +35,7 @@ def hygiene():
     spec.loader.exec_module(module)
     patterns = dict(module.PATTERNS)
     patterns.update({f'private term {i}': t for i, t in enumerate(module.private_terms(), 1)})
+    patterns.update({f'private machine {label}': rx for label, rx in module.machine_terms()})  # this Mac's ids
     return ({k: re.compile(v, re.I if k.startswith('private') else 0) for k, v in patterns.items()},
             module.BINARY_DIRS)
 
