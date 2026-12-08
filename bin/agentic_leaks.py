@@ -12,6 +12,8 @@ What it finds: home paths, emails, private keys and tokens; identifiers of THIS 
 time (home folder, full name, account name unless a common word, hostnames, serial number, Mac model,
 chip, git email unless a noreply address); your private terms, one regex per line in
 $PRIVATE_TERMS_FILE or ~/.config/local-agent-tools/private-terms.txt (names, accounts, folder layout).
+Lines a private repo must keep (e.g. required `Where:` lines) can be allowed per repo, never committed:
+`git config --add agentic-leaks.ignoreline REGEX`.
 Staged binaries are blocked unless under a folder in `git config --get-all agentic-leaks.allow`;
 anything under temp/, outputs/ or artifacts/ (plus `agentic-leaks.localonly`) is blocked as local-only.
 Nothing about you is stored in the repository. Findings print file:line and the rule, never the text.
@@ -84,7 +86,12 @@ def rules():
     return out
 
 
+IGNORE = []  # per-repo line patterns (`git config --add agentic-leaks.ignoreline REGEX`), set in main()
+
+
 def scan(where, text, compiled, problems, public=True):
+    if IGNORE:  # blank out allowed lines, keeping line numbers
+        text = '\n'.join('' if any(rx.search(l) for rx in IGNORE) else l for l in text.split('\n'))
     for label, rx in compiled:
         if not public and label in PATTERNS:
             continue
@@ -194,6 +201,7 @@ def main(argv=None):
     if argv[:1] in (['install-hooks'], ['uninstall-hooks']):
         return hooks(root, argv[0] == 'install-hooks')
     compiled = rules()
+    IGNORE[:] = [re.compile(rx) for rx in run('git', 'config', '--get-all', 'agentic-leaks.ignoreline', cwd=root).splitlines() if rx]
     if '--message' in argv:
         problems = []
         text = Path(argv[argv.index('--message') + 1]).read_text(errors='replace')
