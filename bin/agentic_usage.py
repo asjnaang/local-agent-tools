@@ -177,10 +177,11 @@ def describe(tool, arguments):
     if not command:
         return tool or "unknown", ""
     command = str(command)
-    local = LOCAL_TOOLS.search(command)
+    run = HEREDOC.sub("", command)  # the kind comes from what runs, not text written into a script
+    local = LOCAL_TOOLS.search(run)
     if local:
         return local.group(1), command
-    inner = re.sub(r"^\s*\w+=\$\((.*)", r"\1", command)
+    inner = re.sub(r"^\s*\w+=\$\((.*)", r"\1", run)
     loop = re.match(r"^\s*(?:for|while)\b.*?;\s*do\s+(.*)", inner, re.S)
     if loop:
         inner = loop.group(1)
@@ -244,6 +245,37 @@ def reported_secs(text):
     return float(ms) / 1000 if ms else float(ran or secs)
 
 
+# Commands whose output is file, diff or search text. An error phrase there is quoted, not something
+# that happened (a fixture read with sed, a diff, source shown by agentic-code, an rg hit).
+SHOWS_CONTENT = re.compile(r"(?:cat|sed|head|tail|less|nl|rg|grep|wc|jq|cut|sort|uniq|tr|column|"
+                           r"git\s+(?:-C\s+\S+\s+)?(?:diff|show|log|blame|grep)|agentic-code|"
+                           r"agentic-media\s+(?:pages|search))\b")
+CONTENT_TOOLS = ("Read", "read_file", "view", "open_file", "Grep", "Glob")
+QUOTED_LINE = re.compile(r"^(?:(?!\(eval\):|(?:-?z?sh|bash|sh):)\S+:\d+[:-]|[+-]|\s*\d+(?:\t|:\s|\s{2}))")  # rg hits, diff lines, numbered listings; a shell's own `zsh:1:` error stays
+
+
+DENIAL = re.compile(r"(?:^|:\s*)Operation not permitted\b", re.M)  # "ls: /x: Operation not permitted"
+
+
+def segments(command):
+    """The simple commands of a shell line, prefixes stripped; echo/printf/cd are dropped."""
+    parts = [SHELL_PREFIX.sub("", part).strip(" )") for part in re.split(r"&&|\|\||;|\||\n|\$\(", command or "")]
+    return [part for part in parts if part and not re.match(r"(?:echo|printf|cd|true|do|done)\b|[A-Za-z_]\w*=\S*$", part)]
+
+
+def reported(tool, command, text):
+    """Output lines that report what this call did, without file text it only displayed."""
+    if tool in CONTENT_TOOLS:
+        return ""
+    parts = segments(command)
+    if parts and all(SHOWS_CONTENT.match(part) for part in parts):
+        # Only the reader's own complaints ("cat: /x: Operation not permitted", "fatal: ...") count.
+        own = {part.split()[0] for part in parts} | {"fatal", "error"}
+        return "\n".join(line for line in text[:20000].splitlines()
+                         if line.split(":", 1)[0] in own and ":" in line)
+    return "\n".join(line for line in text[:20000].splitlines() if not QUOTED_LINE.match(line))
+
+
 def event(index, tool, arguments, output):
     kind, command = describe(tool, arguments)
     text = output if isinstance(output, str) else json.dumps(output)
@@ -258,9 +290,10 @@ def event(index, tool, arguments, output):
         found = re.search(r"\bpath[\"']?\s*[:=]\s*[\"'`]([^\"'`]+)", arguments if isinstance(arguments, str) else "")
         args = {**args, "path": found.group(1)} if found else args
     log = re.search(r'(?:\blog=|"log":\s*")([^\s"]+)', text[:4000]) if kind == "agentic-run" else None
+    said = reported(tool, command, text)
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
-            "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000],
-            "error": next((name for name, pattern in ERRORS if pattern.search(text[:20000])), ""),
+            "tokens": output_tokens(output), "denied": bool(DENIAL.search(said)),
+            "error": next((name for name, pattern in ERRORS if pattern.search(said)), ""),
             "log": log.group(1) if log else "", "secs": reported_secs(text),
             "own_failure": own_failure(kind, command, text)}
 
@@ -401,6 +434,15 @@ HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", re.S | re
 _SEG = r"(?:[^;&\n]|&(?!&))*"  # within one command of an && chain (2>&1 allowed)
 MASKED_GATE = re.compile(r"^(?![^\n]*pipefail)[^;\n]*?" + TEST_OR_BUILD.pattern + _SEG + r"\|\s*(?:tail|head)\b"
                          + _SEG + r"&&", re.M)
+RUNNER = re.compile(r"(?:\S*python[\d.]*\s+-m\s+|uv\s+run\s+|npx\s+|poetry\s+run\s+|\./|time\s+|timeout\s+\d+\s+)*")
+
+
+def runs_test_or_build(command):
+    """A test or build is run as the command itself, not named inside a pattern or path ("make-demo")."""
+    return any(re.match(RUNNER.pattern + "(?:" + TEST_OR_BUILD.pattern + r")(?![-\w.])", part)
+               for part in segments(command))
+
+
 IMAGE_FILE = re.compile(r"\.(png|jpe?g|gif|webp|heic|tiff?)$", re.I)
 RANGED = ("offset", "limit", "start_line", "end_line", "line_start", "view_range", "lines")
 WEB_TOOLS = {"WebFetch", "web__run", "fetch", "web_fetch", "read_url", "browse"}
@@ -500,7 +542,7 @@ def read_target(item):
 
 
 def subcommand(item):
-    match = re.search(r"\b(agentic-[\w-]+)\s+(\w[\w-]*)(?:\s+(start|stop|status))?", item["command"])
+    match = re.search(r"\b(agentic-[\w-]+)\s+(\w[\w-]*)(?:\s+(start|stop|status))?", HEREDOC.sub("", item["command"]))
     return " ".join(w for w in match.groups() if w) if match else item["kind"]
 
 
@@ -775,7 +817,7 @@ def retro(session, top=3):
             reads.setdefault(path, []).append(item)
             if not ranged and item["tokens"] >= 1500:
                 add("whole_file_reads", item, os.path.basename(path))
-        if item["command"] and TEST_OR_BUILD.search(item["command"]) and item["tokens"] >= 800:
+        if runs_test_or_build(item["command"]) and item["tokens"] >= 800:
             add("raw_test_build", item, item["kind"])
         if item["tokens"] >= 5000:
             add("large_outputs", item, item["kind"])

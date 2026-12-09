@@ -394,6 +394,39 @@ class RetroTests(unittest.TestCase):
             ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, "t" * 40)])
         self.assertEqual(json.loads(self.retro("--json", "--session", "parallel").stdout)["costs"], [])
 
+    def test_findings_ignore_error_text_that_is_only_displayed(self):
+        """Reading code, tests or diffs that quote an error is not that error happening. Found
+        in a real retro: 3 of 4 findings came from fixtures and source shown with sed, git diff,
+        agentic-code, and an rg pattern containing "make-demo"."""
+        quoted = 'calls = [("ls", "ls: /private: Operation not permitted")]\n' + "q" * 400
+        self.session("quoted", calls=[
+            ("Bash", {"command": "sed -n 180,240p tests/test_usage.py"}, quoted),
+            ("Bash", {"command": "git diff main -- bin tests"}, "+  ls: /private: Operation not permitted\n" + "d" * 400),
+            ("Bash", {"command": "agentic-code symbol native_binary bin/media_local.py"},
+             "    25      raise RuntimeError('On-device OCR is not installed on this Mac')"),
+            ("Bash", {"command": "rg -n 'check-change|make-demo' skills"}, "r" * 4000),
+            ("Bash", {"command": "git status -sb; rg -n 'make-demo' x | head"}, "s" * 4000),
+            ("Bash", {"command": "for s in x; do echo \"== $s\"; git log -S\"$s\"; done"},
+             '== "Operation not permitted" in text\n7a1d801 Initial release'),
+            ("Bash", {"command": "S=$(rg -n '^def retro' bin/u.py | cut -d: -f1); sed -n \"$S,+9p\" bin/u.py"},
+             '    "denied": "Operation not permitted" in said,'),
+            ("Bash", {"command": "python3 - <<'EOF'\nrun('agentic-llm eyes start')\nEOF"}, "ok")])
+        quiet = {row["finding"] for row in json.loads(self.retro("--json", "--session", "quoted").stdout)["findings"]}
+        self.assertFalse(quiet & {"sandbox_denials", "local_tool_errors", "raw_test_build", "eyes_left_running"},
+                         quiet)
+        self.session("real", calls=[
+            ("Bash", {"command": "ls -la /private"}, "ls: /private: Operation not permitted"),
+            ("Bash", {"command": "cat /private/var/db/x | head"}, "cat: /private/var/db/x: Operation not permitted"),
+            ("Bash", {"command": "cd app && make test"}, "m" * 4000),
+            ("Bash", {"command": "./gradlew assembleDebug 2>&1"}, "g" * 4000),
+            ("Bash", {"command": "agentic-llm eyes start"}, '{\n  "error": "No Metal device available"\n}')])
+        found = {row["finding"] for row in json.loads(self.retro("--json", "--session", "real").stdout)["findings"]}
+        self.assertTrue({"sandbox_denials", "local_tool_errors", "raw_test_build"} <= found, found)
+        self.session("zsh", calls=[("Bash", {"command": "agentic-llm eyes start"},
+                                    "(eval):1: command not found: agentic-llm")])
+        found = {row["finding"] for row in json.loads(self.retro("--json", "--session", "zsh").stdout)["findings"]}
+        self.assertIn("local_tool_errors", found)  # zsh prefixes its own errors like an rg hit
+
     def test_masked_gate_is_flagged_only_when_it_gates_an_action(self):
         self.session("gate", calls=[
             ("Bash", {"command": "python3 -m pytest 2>&1 | tail -3 && git commit -m x"}, "1 failed"),
