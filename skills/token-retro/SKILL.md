@@ -40,6 +40,9 @@ command names and file basenames reach your context.
      would have saved it; these often cost more than any tool finding.
    - **Broken tool:** a local command failed or misled you (wrong syntax, false
      result, missing output field). Run `agentic-ready` to rule out a broken install.
+   - **False finding:** check each example against what you actually ran. A denial, error or
+     test run that only appeared in text you displayed (a fixture, a diff, a search hit) is a
+     broken retro, not a habit: report it with that example and do not record a lesson from it.
 
    Media and local-model findings name the use case and the command that fits it. Treat each
    as a habit unless the command failed or was missing:

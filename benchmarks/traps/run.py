@@ -172,7 +172,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
     'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
-    'retro: local steps that hurt': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
+    'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
 
@@ -233,6 +233,14 @@ def tool_cases(tmp):
                ('Bash', {'command': 'agentic-media text shot.png'}, 't' * 2000),
                ('Read', {'file_path': 'shot.png'}, 'image'), outline]),
            ['cost the session', 'tool_unavailable', 'redone_raw', 'net positive'], [])
+    yield ('retro: errors only quoted', 'fixtures read with sed, a diff, source shown by agentic-code and an rg '
+           'pattern naming make-demo quote errors; none of them happened, so none may become a finding',
+           retro(tmp, 'quoted', [
+               ('Bash', {'command': 'sed -n 1,40p tests/t.py'}, '("ls", "ls: /p: Operation not permitted")'),
+               ('Bash', {'command': 'git diff main -- bin'}, '+ ls: /p: Operation not permitted'),
+               ('Bash', {'command': 'agentic-code symbol f bin/m.py'}, "  25   raise RuntimeError('not installed')"),
+               ('Bash', {'command': "rg -n 'make-demo' skills"}, 'r' * 4000), outline]),
+           ['net positive'], ['sandbox_denials', 'local_tool_errors', 'raw_test_build'])
 
 
 def retro(tmp, name, calls):

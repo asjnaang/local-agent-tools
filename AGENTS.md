@@ -39,6 +39,10 @@ Never silently use a remote model, download weights, accept terms or evict model
   `python3 bin/agentic_leaks.py install-hooks` (the `leak-check` skill; see CONTRIBUTING.md).
   A benchmark is only evidence if it measures the right thing: when a check cannot see a
   regression you can describe, add the case before the change, not after.
+- **A change to how `agentic-usage retro` reads sessions** (its findings, errors, costs or wins) also runs
+  `python3 scripts/retro-diff.py --base origin/main --events` on real local sessions. Check every changed
+  call by hand: a finding that rises needs a reason, and a finding that falls must have been false.
+  Unit fixtures alone missed false findings from quoted text for two weeks.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and
   `uv pip sync --require-hashes --python .venv/bin/python requirements.lock`.
 - Narrowest check while iterating, e.g. `.venv/bin/python -m unittest tests.test_media`.
