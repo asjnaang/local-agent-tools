@@ -171,7 +171,8 @@ TOOL_TIERS = {  # name: (tier, kind)
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
-    'code: duplicate definition': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
+    'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
+    'retro: local steps that hurt': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
 
@@ -217,6 +218,42 @@ def tool_cases(tmp):
     yield ('code: duplicate definition', 'the second clip() silently replaces the first',
            run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip', str(tmp / 'dup.py')]),
            [':1', ':46'], [])
+    outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
+    yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
+           'hit quoting "command not found" and an installer status line must not be charged to the local tools',
+           retro(tmp, 'innocent', [
+               ('Bash', {'command': 'agentic-media text shot.png'}, 'Permission for this command was denied'),
+               ('Bash', {'command': 'agentic-run -- make test'}, 'FAILED exit=1 0.1s lines=4'),
+               ('Bash', {'command': 'rg -n "command not found: agentic-run" bin'}, 'zsh: command not found: agentic-run'),
+               ('Bash', {'command': './install.sh && agentic-llm status'}, 'install_rc=0 No vision model yet'),
+               outline]), ['net positive'], ['cost the session'])
+    yield ('retro: local steps that hurt', 'a missing tool and an OCR step redone by viewing the image must be '
+           'charged, even beside a large win', retro(tmp, 'guilty', [
+               ('Bash', {'command': 'agentic-run -- make'}, 'zsh: command not found: agentic-run'),
+               ('Bash', {'command': 'agentic-media text shot.png'}, 't' * 2000),
+               ('Read', {'file_path': 'shot.png'}, 'image'), outline]),
+           ['cost the session', 'tool_unavailable', 'redone_raw', 'net positive'], [])
+
+
+def retro(tmp, name, calls):
+    """agentic-usage retro on a synthetic Claude session in a work folder holding big.py and shot.png."""
+    work = tmp / 'retro-work'
+    work.mkdir(exist_ok=True)
+    (work / 'big.py').write_text('x' * 120000)
+    (work / 'shot.png').write_bytes(b'\x89PNG')
+    items = []
+    for n, (tool, args, out) in enumerate(calls):
+        items.append({'type': 'assistant', 'cwd': str(work), 'timestamp': '2026-11-20T00:00:00Z',
+                      'message': {'id': f'm{n}', 'content': [{'type': 'tool_use', 'id': f't{n}', 'name': tool,
+                                                              'input': args}]}})
+        items.append({'type': 'user', 'timestamp': '2026-11-20T00:00:01Z', 'message': {'content': [
+            {'type': 'tool_result', 'tool_use_id': f't{n}', 'content': out}]}})
+    session = tmp / 'retro' / name / 'proj/s.jsonl'
+    session.parent.mkdir(parents=True)
+    session.write_text('\n'.join(json.dumps(i) for i in items) + '\n')
+    return run([sys.executable, str(BIN / 'agentic_usage.py'), 'retro', '--harness', 'claude',
+                '--claude-dir', str(session.parents[1]), '--codex-dir', str(tmp / 'none'),
+                '--grok-dir', str(tmp / 'none')], env={'AGENTIC_USAGE_DIR': str(tmp / 'retro-store')})
 
 
 MEDIA_IMAGE = """import sys, json

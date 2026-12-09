@@ -67,6 +67,17 @@ command names and file basenames reach your context.
    the full `agentic-run` log). Credit those, with their number, and nothing else: no wins
    from memory, no praise for ordinary use. A win is evidence, not applause; record it below.
 
+   **Costs.** The local tools are judged by the same rule. `retro` lists where a local route
+   hurt the session: the tool's own failures (missing command or model, local runtime refused),
+   a local step redone by reading the same file whole, local output larger than the file, and
+   a step of a minute or more that saved under 5,000 tokens. `net` sets tokens saved against
+   tokens lost and gives the seconds lost apart, as `mixed` when both matter. Report every cost
+   it lists as plainly as a win; do not explain one away, and do not add costs it did not
+   measure: denied permissions, a test failing under `agentic-run` and unattributed errors are
+   not the tool's fault. Each cost is a tool finding for the field report, with its fix; for a
+   `net_negative` or `mixed` session say which steps the raw route would have done better. A
+   wrong local answer is not visible in the logs: if one misled you, report it yourself.
+
 3. **Record.** Do this unprompted; the next agent and the developers learn only from
    what is written down.
    - Tooling findings (tool gaps, broken tools, instruction gaps): run
@@ -94,6 +105,7 @@ command names and file basenames reach your context.
    - requests, peak context and re-read per request, compared with the previous retro;
    - the top three avoidable costs, each with its fix;
    - what worked well: each win `retro` listed, with the tokens it saved (omit when none);
+   - what the local tools cost: each cost `retro` listed and the `net` line (omit when none);
    - local tools used versus raw reads;
    - what you recorded and where; proposed installs or rule updates with expected effect;
    - whether to write a handoff and start a fresh session now (`long_session`).

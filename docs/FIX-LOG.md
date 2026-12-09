@@ -189,4 +189,15 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Cause:** recognition and the search index were separate, and nothing wrote recognized text back under the original path and page number.
 - **Fix:** `agentic-media recognize` OCRs only low-text pages and stores that text in the original file's index at those page numbers. `index` does not run recognition; a later index reuses the cache. `pages` still returns the embedded text layer. Tesseract is the fallback without Apple Vision; `--pages` bounds a run; each page commits on its own so an interrupted run resumes.
 - **Verified:** `tests.test_media.MediaCLI.test_recognize_puts_empty_page_text_on_the_original_page` (text pages kept, one empty page recognized, second run and `index --force` do not call the recognizer again, original bytes unchanged) and `test_recognize_falls_back_to_tesseract_and_limits_pages`. New traps case `pdf: scanned page` (real OCR on an image-only PDF) passes and fails on the base: traps 9/13 vs 8/13, efficiency 9/9 at 633, no regressions. Full suite passes.
+- **Commit:** 856ef61
+
+## 2026-12-09 — token-retro credited local tools but never charged them
+
+- Where: local-agent-tools · branch token-retro-costs · claude
+- Scope: all-agents (every harness runs `agentic-usage retro` through the token-retro skill)
+- **Problem:** the retro listed wins for local routes, but skipped every local-tool event when it looked for waste, so a session where a local tool failed, was redone the raw way or made the user wait still read as a success.
+- **Cause:** `retro()` ignored `agentic-*` events for findings, and nothing measured local-tool failures or time.
+- **Fix:** a `costs` ledger beside `wins` (tool's own failures, redone raw, costlier than raw, slow for little), a `net` line with a `mixed` verdict when tokens were saved but time was lost. Time is the run time the tool printed itself (`agentic-run`, `elapsed_ms`, `elapsed_s`), never log timestamps, which also count permission prompts; this works in every harness. bash's `NAME: command not found` counts like zsh's, and a raw read counts as a redo only when it comes after the local step, not earlier in the same request. Denied permissions, tests failing under `agentic-run`, status lines and errors merely quoted by a search are not charged.
+- **Verified:** 5 new retro tests (the bash, permission-wait and same-request cases each failed on the first version) and 2 new trap cases fail on the old code and pass; on 59 real sessions (3 weeks, read-only) every remaining charge was checked by hand and was the tool's own failure; one false charge (an installer status line) was found that way and fixed.
+- **Also:** "local tools used" counted searches that only name a tool (828 counted, 693 real runs on the same sessions), and the agent's own gate-then-act misses (a masked check gating `&& git commit`, 6 in 6 sessions) were not reported; both fixed, the gate finding checked by hand on real data after excluding heredoc text.
 - **Commit:** this commit

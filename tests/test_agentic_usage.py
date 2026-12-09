@@ -183,7 +183,7 @@ class RetroTests(unittest.TestCase):
         self.claude = self.base / "claude"
         self.store = self.base / "store"
 
-    def session(self, name, cwd="/w/retro", calls=None):
+    def session(self, name, cwd="/w/retro", calls=None, one_request=False):
         calls = calls or [("Bash", {"command": "cat big_module.py"}, "x" * 8000),
                  ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
                  ("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400),
@@ -195,13 +195,14 @@ class RetroTests(unittest.TestCase):
                  ("Bash", {"command": "ls -la /private"}, "Operation not permitted"),
                  ("Bash", {"command": "agentic-code symbol parse src"}, "y" * 24000)]
         items = []
-        for number, (tool, arguments, output) in enumerate(calls):
+        for number, (tool, arguments, output, *secs) in enumerate(calls):
             items.append({"type": "assistant", "cwd": cwd, "timestamp": "2026-11-20T00:00:00Z",
-                          "message": {"id": f"{name}-{number}", "usage": {"input_tokens": 10},
+                          "message": {"id": f"{name}-0" if one_request else f"{name}-{number}", "usage": {"input_tokens": 10},
                                       "content": [{"type": "text", "text": SECRET},
                                                   {"type": "tool_use", "id": f"{name}{number}",
                                                    "name": tool, "input": arguments}]}})
-            items.append({"type": "user", "message": {"content": [
+            items.append({"type": "user", "timestamp": f"2026-11-20T00:{(secs or [0])[0] // 60:02d}:{(secs or [0])[0] % 60:02d}Z",
+                          "message": {"content": [
                 {"type": "tool_result", "tool_use_id": f"{name}{number}", "content": output}]}})
         items.append({"type": "assistant", "message": {"id": f"{name}-end", "content": []}})
         write_jsonl(self.claude / f"proj/{name}.jsonl", items)
@@ -316,6 +317,101 @@ class RetroTests(unittest.TestCase):
         self.assertIn("keep:", text)
         saved = json.loads((self.store / "retros.jsonl").read_text().splitlines()[-1])
         self.assertEqual(sorted(saved["wins"]), ["pdf_pages", "run_logs", "targeted_reads"])
+
+
+    def test_costs_blame_only_the_tool_itself(self):
+        """Traps that look like local-tool harm but are not: a denied permission, a test that failed
+        under agentic-run, a slow test run, and a search whose output merely quotes a tool error."""
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "big.py").write_text("x" * 120000)
+        (cwd / "shot.png").write_bytes(b"\x89PNG")
+        self.session("ok", cwd=str(cwd), calls=[
+            ("Bash", {"command": "agentic-media text shot.png"}, "Permission for this command was denied"),
+            ("Bash", {"command": "agentic-run -- make test"}, f"FAILED exit=1 0.1s lines=4 log={cwd}/run.log"),
+            ("Bash", {"command": "agentic-run -- python3 -m pytest"}, "ok exit=0 300.0s lines=9", 300),
+            ("Bash", {"command": 'rg -n "command not found: agentic-run" bin'},
+             "zsh: command not found: agentic-run --"),
+            ("Bash", {"command": "./install.sh --llm && agentic-llm status"}, "install_rc=0 No vision model yet"),
+            ("Bash", {"command": f"cd {cwd} && agentic-code outline big.py"}, "o" * 400, 2)])
+        data = json.loads(self.retro("--json").stdout)
+        self.assertEqual(data["costs"], [])
+        self.assertEqual(data["net"]["verdict"], "net_positive")
+        self.assertNotIn("cost the session", self.retro().stdout)
+
+    def test_costs_name_measured_harm_as_plainly_as_wins(self):
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "shot.png").write_bytes(b"\x89PNG")
+        (cwd / "photo.png").write_bytes(b"\x89PNG")
+        (cwd / "small.py").write_text("s" * 400)
+        self.session("bad", cwd=str(cwd), calls=[
+            ("Bash", {"command": "agentic-run -- make"}, "zsh: command not found: agentic-run"),
+            ("Bash", {"command": "agentic-llm eyes look a.png"},
+             '{"error": "the vision model needs about 19 GB; 18 GB is available"}', 5),
+            ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, '{"elapsed_ms": 20000, "text": "' + "t" * 1970 + '"}'),
+            ("Read", {"file_path": f"{cwd}/shot.png"}, "image"),
+            ("Bash", {"command": f"cd {cwd} && agentic-code outline small.py"}, "o" * 2000),
+            ("Bash", {"command": f"cd {cwd} && agentic-media look photo.png"}, '{"elapsed_s": 90, "a": "cat"}')])
+        data = json.loads(self.retro("--json").stdout)
+        found = {row["cost"]: row for row in data["costs"]}
+        self.assertEqual(set(found), {"tool_unavailable", "local_runtime_refused", "redone_raw",
+                                      "costlier_than_raw", "slow_for_little"})
+        self.assertEqual(found["redone_raw"]["examples"], ["shot.png"])
+        self.assertEqual(found["costlier_than_raw"]["tokens"], 500 - 100)
+        self.assertEqual(data["net"]["saved"], 1500 - 7)  # the slow look still kept the image out
+        self.assertEqual(data["net"]["verdict"], "mixed")  # fewer tokens, but two minutes lost
+        self.assertEqual(data["net"]["lost_secs"], 110)  # tool-reported time only
+        text = self.retro("--save").stdout
+        self.assertIn("cost the session", text)
+        self.assertIn("-> mixed", text)
+        saved = json.loads((self.store / "retros.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(saved["net"]["verdict"], "mixed")
+        self.session("worse", cwd=str(cwd), calls=[
+            ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, "t" * 2000),
+            ("Read", {"file_path": f"{cwd}/shot.png"}, "image")])
+        self.assertEqual(json.loads(self.retro("--json", "--session", "worse").stdout)["net"]["verdict"],
+                         "net_negative")
+
+    def test_costs_read_bash_errors_and_ignore_permission_waits(self):
+        """bash words a missing command differently from zsh; a permission prompt's wait is not the
+        tool's time."""
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "shot.png").write_bytes(b"\x89PNG")
+        self.session("bash", cwd=str(cwd), calls=[
+            ("Bash", {"command": "agentic-run -- make"}, "bash: agentic-run: command not found"),
+            ("Bash", {"command": f"cd {cwd} && agentic-media look shot.png"}, "a cat", 300)])
+        found = {row["cost"] for row in json.loads(self.retro("--json", "--session", "bash").stdout)["costs"]}
+        self.assertEqual(found, {"tool_unavailable"})
+
+    def test_a_raw_read_before_the_local_step_in_one_request_is_not_a_redo(self):
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "shot.png").write_bytes(b"\x89PNG")
+        self.session("parallel", cwd=str(cwd), one_request=True, calls=[
+            ("Read", {"file_path": f"{cwd}/shot.png"}, "image"),
+            ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, "t" * 40)])
+        self.assertEqual(json.loads(self.retro("--json", "--session", "parallel").stdout)["costs"], [])
+
+    def test_masked_gate_is_flagged_only_when_it_gates_an_action(self):
+        self.session("gate", calls=[
+            ("Bash", {"command": "python3 -m pytest 2>&1 | tail -3 && git commit -m x"}, "1 failed"),
+            ("Bash", {"command": "python3 -m pytest 2>&1 | tail -3"}, "1 failed"),  # read, not gated
+            ("Bash", {"command": "set -o pipefail; make test | tail -3 && git push"}, "ok"),
+            ("Bash", {"command": "make test > log; rc=$?; tail -5 log; exit $rc"}, "ok"),
+            ("Bash", {"command": "cat > t.py <<'EOF'\nrun('pytest | tail -1 && git commit')\nEOF\npython3 t.py"}, "ok"),
+            ("Bash", {"command": 'rg -n "agentic-media text" docs'}, "docs/a.md:1: agentic-media text")])
+        data = json.loads(self.retro("--json").stdout)
+        gates = [row for row in data["findings"] if row["finding"] == "masked_gate"]
+        self.assertEqual([g["count"] for g in gates], [1])
+        self.assertEqual(data["local_tools"], {})  # a search naming a tool is not a use of it
+
+    def test_no_local_use_gets_no_verdict(self):
+        self.session("none", calls=[("Read", {"file_path": "/w/retro/a.md"}, "a" * 400)])
+        data = json.loads(self.retro("--json").stdout)
+        self.assertEqual((data["costs"], data["net"]["verdict"]), ([], "no_local_use"))
+        self.assertNotIn("local tools net", self.retro().stdout)
 
 
 class WhereTests(unittest.TestCase):
