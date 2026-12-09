@@ -12,7 +12,7 @@ saved artifact. The standard install needs no model weights.
 | --- | --- | --- |
 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map or `symbol` for a definition with line numbers. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
-| Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. | The core handles embedded text and page rendering. Scanned pages need OCR. |
+| Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
 | Verify browser, desktop, or device UI | Start with accessibility or DOM state. Run `agentic-tools list --query browser` or `--query desktop` to find the recipe and prerequisites. | Depends on the task. Examples include Playwright and Chrome for browser checks, Cua Driver for macOS apps, and platform tools for devices. |
 | Summarize or extract with a local model | Use `agentic-llm` for bounded text jobs or `agentic-ask` for answers grounded in files and logs. | Install the optional MLX runtime and weights, or use an existing compatible local server where the recipe supports it. |
@@ -128,6 +128,7 @@ still govern what it can run and share.
 agentic-code outline src/app.py              # structure of a file without reading it all
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
+agentic-media recognize scan.pdf             # OCR low-text pages into that file's index
 agentic-media pages report.pdf 2,5 --chars 6000
 agentic-media render report.pdf 2 /tmp/page2.png
 agentic-media text screenshot.png --chars 3000   # on-device OCR

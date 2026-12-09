@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from media_pdf import index_pdf, read_pages, search_pdf, render_page, ocr_pdf
+from media_pdf import index_pdf, read_pages, search_pdf, render_page, ocr_pdf, recognize_pdf
 from media_local import native_text, image_analyze, doctor
 from media_images import image_info, crop_image, diff_images, sheet_images
 from media_device import device_check
@@ -27,6 +27,8 @@ def main():
     p = sub.add_parser('pages'); p.add_argument('file'); p.add_argument('pages'); p.add_argument('--chars', type=int, default=12000); p.add_argument('--offset', type=int, default=0)
     p = sub.add_parser('render'); p.add_argument('file'); p.add_argument('page', type=int); p.add_argument('output'); p.add_argument('--dpi', type=int, default=144); p.add_argument('--width', type=int, default=0, help='scale down to this many pixels wide (200-2000) for a whole-page preview')
     p = sub.add_parser('ocr'); p.add_argument('file'); p.add_argument('--output')
+    p = sub.add_parser('recognize', help='OCR low-text pages into this PDF search index, keeping its page numbers')
+    p.add_argument('file'); p.add_argument('--pages', help='only these low-text pages, e.g. 3,5,9')
     p = sub.add_parser('info'); p.add_argument('file')
     p = sub.add_parser('crop'); p.add_argument('file'); p.add_argument('output'); p.add_argument('--box', required=True)
     p = sub.add_parser('diff'); p.add_argument('first'); p.add_argument('second'); p.add_argument('--output'); p.add_argument('--tolerance', type=int, default=0)
@@ -50,6 +52,7 @@ def main():
         elif x.command == 'search': out = search_pdf(x.query, x.file, x.limit, x.chars)
         elif x.command == 'render': out = render_page(x.file, x.page, x.output, x.dpi, x.width)
         elif x.command == 'ocr': out = ocr_pdf(x.file, x.output)
+        elif x.command == 'recognize': out = recognize_pdf(x.file, [int(z) for z in x.pages.split(',')] if x.pages else None)
         elif x.command == 'info': out = image_info(x.file)
         elif x.command == 'crop': out = crop_image(x.file, x.output, [int(v) for v in x.box.split(',')])
         elif x.command == 'sheet': out = sheet_images(x.files, x.output, x.width, x.columns)

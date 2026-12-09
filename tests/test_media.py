@@ -385,6 +385,71 @@ class MediaCLI(unittest.TestCase):
         self.cli('vision', p, 'describe', '--backend', 'lmstudio', '--model', 'worker', '--url', url + '/redirect', ok=False)
         self.assertEqual(len(seen), 3)
 
+    def test_recognize_puts_empty_page_text_on_the_original_page(self):
+        line = 'Revenue alpha stays on the born-digital page'  # over the 30-character low-text line
+        text_only = self.pdf(line, name='text.pdf')
+        quiet = self.cli('recognize', text_only)
+        self.assertEqual(quiet['recognized_pages'], [])
+        self.assertEqual(quiet['text_pages_kept'], 1)
+
+        path = self.folder / 'mixed.pdf'
+        write_pdf(path, [line, ''])
+        original = path.read_bytes()
+        calls = self.folder / 'calls.txt'
+        run = self.folder / 'vision'
+        payload = json.dumps({'text': 'Invoice 98765 scanned', 'coordinates': 'normalized-bottom-left',
+                              'engine': 'stub', 'blocks': [], 'tables': []})
+        run.write_text('#!/usr/bin/env python3\nimport pathlib, sys\n'
+                       'pathlib.Path(' + repr(str(calls)) + ').open("a").write(sys.argv[1] + "\\n")\n'
+                       'print(' + repr(payload) + ')\n')
+        run.chmod(0o755)
+        env = {'AGENTIC_MEDIA_NATIVE': str(run)}
+        self.cli('index', path, env=env)
+        self.assertFalse(calls.exists())
+        self.assertFalse(self.cli('search', '98765', '--file', path, env=env)['matches'])
+        self.assertEqual(self.cli('search', 'alpha', '--file', path, env=env)['matches'][0]['page'], 1)
+
+        found = self.cli('recognize', path, env=env)
+        self.assertEqual(found['recognized_pages'], [2])
+        self.assertEqual(found['new_pages'], [2])
+        self.assertEqual(found['cached_pages'], [])
+        self.assertEqual(found['text_pages_kept'], 1)
+        self.assertEqual(len(calls.read_text().splitlines()), 1)
+        hit = self.cli('search', '98765', '--file', path, env=env)
+        self.assertEqual(hit['matches'][0]['page'], 2)
+        self.assertIn('98765', hit['matches'][0]['excerpt'])
+        self.assertEqual(hit['matches'][0]['file'], str(path.resolve()))
+        self.assertEqual(self.cli('search', 'alpha', '--file', path, env=env)['matches'][0]['page'], 1)
+        self.assertEqual(self.cli('pages', path, '2', env=env)['pages'][0]['text'].strip(), '')
+
+        again = self.cli('recognize', path, env=env)
+        self.assertEqual(again['cached_pages'], [2])
+        self.assertEqual(again['new_pages'], [])
+        self.cli('index', path, '--force', env=env)
+        self.assertEqual(len(calls.read_text().splitlines()), 1)
+        self.assertEqual(self.cli('search', '98765', '--file', path, env=env)['matches'][0]['page'], 2)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_recognize_falls_back_to_tesseract_and_limits_pages(self):
+        path = self.folder / 'scan.pdf'
+        write_pdf(path, ['', '', ''])
+        tools = self.folder / 'tools'
+        tools.mkdir()
+        fake = tools / 'tesseract'
+        fake.write_text('#!/bin/sh\necho "Ledger ref TEAL-7731 from $1" \n')
+        fake.chmod(0o755)
+        env = {'AGENTIC_MEDIA_NATIVE': str(self.folder / 'absent'), 'PATH': str(tools)}
+        first = self.cli('recognize', path, '--pages', '2', env=env)
+        self.assertEqual((first['new_pages'], first['engines']), ([2], ['tesseract']))
+        self.assertEqual(self.cli('search', 'TEAL-7731', '--file', path, env=env)['matches'][0]['page'], 2)
+        rest = self.cli('recognize', path, env=env)
+        self.assertEqual((rest['new_pages'], rest['cached_pages']), ([1, 3], [2]))
+        empty = self.folder / 'empty'
+        empty.mkdir()
+        failed = self.cli('recognize', self.pdf('', name='other.pdf'), ok=False,
+                          env={'AGENTIC_MEDIA_NATIVE': str(self.folder / 'absent'), 'PATH': str(empty)})
+        self.assertIn('Tesseract is not installed', json.dumps(failed))
+
     def test_ocr_searchable_pdf_preserves_original_and_caches(self):
         if not shutil.which('ocrmypdf'):
             self.skipTest('OCRmyPDF is not installed (optional)')

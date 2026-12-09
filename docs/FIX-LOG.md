@@ -180,3 +180,13 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Fix:** add `oai` to `COMMON_ACCOUNTS`.
 - **Verified:** the extended `tests.test_agentic_leaks` case fails before the fix and passes after; the scan of a private notes repo went from 4 findings to clean.
 - **Commit:** see the commit that adds this entry
+
+## 2026-12-09 — scanned pages were invisible to search on the original file
+
+- Where: local-agent-tools · branch pdf-recognize-scans · grok
+- Scope: all-agents (every harness searches PDFs through `agentic-media`)
+- **Problem:** a mixed PDF's scanned pages have no text layer, so `search` could not cite them on the original page. Whole-file `ocr` writes a second PDF, and `text --page` does not enter the search index. `index` only reports the empty pages.
+- **Cause:** recognition and the search index were separate, and nothing wrote recognized text back under the original path and page number.
+- **Fix:** `agentic-media recognize` OCRs only low-text pages and stores that text in the original file's index at those page numbers. `index` does not run recognition; a later index reuses the cache. `pages` still returns the embedded text layer. Tesseract is the fallback without Apple Vision; `--pages` bounds a run; each page commits on its own so an interrupted run resumes.
+- **Verified:** `tests.test_media.MediaCLI.test_recognize_puts_empty_page_text_on_the_original_page` (text pages kept, one empty page recognized, second run and `index --force` do not call the recognizer again, original bytes unchanged) and `test_recognize_falls_back_to_tesseract_and_limits_pages`. New traps case `pdf: scanned page` (real OCR on an image-only PDF) passes and fails on the base: traps 9/13 vs 8/13, efficiency 9/9 at 633, no regressions. Full suite passes.
+- **Commit:** this commit
