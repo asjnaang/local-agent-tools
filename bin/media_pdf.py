@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ from media_common import BASE, bounded, cache_json, digest, output_path, source,
 
 
 EXTRACTOR = 'pdfium1'  # bump when extraction output changes; old caches are then ignored
+LOW_TEXT_CHARS = 30  # below this, a page is a scan candidate; blank pages and diagrams qualify too
 
 
 def open_pdf(p):
@@ -36,8 +38,27 @@ def connect():
     BASE.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(BASE / 'pages.sqlite3', timeout=30)
     db.execute('CREATE TABLE IF NOT EXISTS documents (path TEXT PRIMARY KEY, sha TEXT, pages INTEGER)')
+    db.execute('CREATE TABLE IF NOT EXISTS page_ocr (sha TEXT, page INTEGER, content TEXT, PRIMARY KEY (sha, page))')
     db.execute('CREATE VIRTUAL TABLE IF NOT EXISTS page_search USING fts5(path UNINDEXED, page UNINDEXED, content)')
     return db
+
+
+def low_text_pages(texts):
+    return [i + 1 for i, text in enumerate(texts) if len(text.strip()) < LOW_TEXT_CHARS]
+
+
+def with_recognized(db, sha, texts):
+    """Use cached recognition for low-text pages. Index itself never runs recognition."""
+    saved = {page: content for page, content in db.execute(
+        'SELECT page, content FROM page_ocr WHERE sha=?', (sha,))}
+    if not saved:
+        return texts
+    out = list(texts)
+    for page, content in saved.items():
+        index = page - 1
+        if 0 <= index < len(out) and len(out[index].strip()) < LOW_TEXT_CHARS:
+            out[index] = content
+    return out
 
 
 def extracted(p, force=False):
@@ -57,15 +78,16 @@ def extracted(p, force=False):
 def index_pdf(filename, force=False):
     p = source(filename)
     sha, texts, cached = extracted(p, force)
+    candidates = low_text_pages(texts)
     with connect() as db:
         existing = db.execute('SELECT sha FROM documents WHERE path=?', (str(p),)).fetchone()
         if force or not existing or existing[0] != f'{sha}:{EXTRACTOR}':
+            stored = with_recognized(db, sha, texts)
             db.execute('DELETE FROM page_search WHERE path=?', (str(p),))
             db.executemany('INSERT INTO page_search VALUES (?,?,?)',
-                           [(str(p), i + 1, text) for i, text in enumerate(texts)])
+                           [(str(p), i + 1, text) for i, text in enumerate(stored)])
             db.execute('INSERT OR REPLACE INTO documents VALUES (?,?,?)', (str(p), f'{sha}:{EXTRACTOR}', len(texts)))
     db.close()
-    candidates = [i + 1 for i, text in enumerate(texts) if len(text.strip()) < 30]
     return {'path': str(p), 'sha256': sha, 'pages': len(texts), 'cached': cached,
             'text_chars': sum(map(len, texts)), 'extraction': str(BASE / 'extracted' / f'{sha}-{EXTRACTOR}.json'),
             'scanned_page_candidates': candidates[:25], 'candidate_count': len(candidates),
@@ -162,6 +184,66 @@ def render_page(filename, page, output, dpi=144, preview_width=0):
     finally:
         doc.close()
     return {'path': str(target), 'source': str(p), 'page': page, 'dpi': dpi, 'width': image.width, 'bytes': target.stat().st_size}
+
+
+def recognized_body(result):
+    artifact = result.get('artifact')
+    if artifact:
+        data = json.loads(Path(artifact).read_text())
+        if isinstance(data.get('text'), str):
+            return data['text']
+    return result['text']
+
+
+def recognize_page(p, sha, page):
+    """Text of one PDF page: Apple Vision when installed, else Tesseract. Returns (text, engine)."""
+    from media_local import native_binary, native_text
+    try:
+        native_binary()
+    except RuntimeError as missing:
+        if not shutil.which('tesseract'):
+            raise RuntimeError(f'{missing} Tesseract is not installed either; install one OCR engine '
+                               'or use pages/render instead.') from None
+        image = BASE / 'rendered' / f'{sha}-{page}-300.png'
+        if not image.exists():
+            render_page(p, page, image, 300)
+        proc = subprocess.run(['tesseract', str(image), 'stdout'], capture_output=True, text=True, timeout=180)
+        if proc.returncode:
+            raise RuntimeError(f'Tesseract failed on page {page}: {proc.stderr[-2000:]}')
+        return proc.stdout, 'tesseract'
+    return recognized_body(native_text(str(p), 'document', page, 12000)), 'apple-vision'
+
+
+def recognize_pdf(filename, pages=None):
+    """OCR low-text pages into this file's search index, keeping the original page numbers.
+
+    Plain index stays a text-layer extract. Recognition runs only here, and a later index
+    reuses the cache instead of calling the recognizer again. pages limits the run to those
+    page numbers; each page is saved as soon as it is read, so an interrupted run resumes.
+    """
+    p = source(filename)
+    sha, texts, _ = extracted(p)
+    candidates = low_text_pages(texts)
+    if pages:
+        candidates = [page for page in candidates if page in set(pages)]
+    fresh, cached_pages, engines = [], [], set()
+    with connect() as db:
+        for page in candidates:
+            if db.execute('SELECT 1 FROM page_ocr WHERE sha=? AND page=?', (sha, page)).fetchone():
+                cached_pages.append(page)
+                continue
+            body, engine = recognize_page(p, sha, page)
+            db.execute('INSERT OR REPLACE INTO page_ocr (sha, page, content) VALUES (?,?,?)', (sha, page, body))
+            db.commit()
+            fresh.append(page)
+            engines.add(engine)
+    db.close()
+    index_pdf(p, force=True)
+    return {'path': str(p), 'sha256': sha, 'recognized_pages': candidates, 'new_pages': fresh,
+            'cached_pages': cached_pages, 'text_pages_kept': len(texts) - len(low_text_pages(texts)),
+            'engines': sorted(engines),
+            'note': 'Search cites these page numbers on the original file. pages still returns the '
+                    'embedded text layer. index does not run recognition.'}
 
 
 def ocr_pdf(filename, output=None):

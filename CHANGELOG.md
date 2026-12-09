@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `agentic-media recognize FILE` OCRs only low-text pages and stores that text in the original file's search index at the same page numbers. `index` still extracts the embedded text layer and does not run recognition. `pages` still returns that layer. A later `index` reuses the recognized text from the cache. It uses Apple Vision, or Tesseract where Vision is not installed; `--pages 3,5` limits a run, and each page is saved as it is read.
+
 - New `agentic-rules-bench`: benchmark a change to your own agent rules (AGENTS.md, CLAUDE.md) in the repo that holds them. Its `rules-bench.json` lists required and forbidden rules, a token budget, duplicate checks and scenarios a local model answers with the rules as its system prompt (`--model`); the working tree and `--base` are scored with the same cases, and a change fails when a case regresses or the rules grow without a gained case.
 - `agentic-leaks` no longer flags `/home/oai/` (the ChatGPT sandbox account) as a personal home path, so pasted ChatGPT session handoffs pass without a per-repo exception.
 - The media helpers our tools call can now be installed: the catalog gives OCRmyPDF and Tesseract Homebrew formulas (scanned-PDF OCR), and ffmpeg/ffprobe (video) install only with `--copyleft` (LGPL/GPL). `./install.sh --helpers` (and `--copyleft`) installs them, `--interactive` asks, and the default run prints a tip when OCR helpers are missing.

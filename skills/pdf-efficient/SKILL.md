@@ -4,7 +4,8 @@ description: Use when inspecting existing local PDFs, scans, explorer timeline.p
 ---
 Enter from [local-agent-tools](../local-agent-tools/SKILL.md). Use `~/.local/bin/agentic-media` (`M`) so full PDFs stay on disk.
 
-- `M index FILE` caches embedded text by SHA256 and reports page count, text_chars, and low-text candidates. Index before reading. A ~1-page / ~2KB file is usually a cover sheet; skip render.
+- `M index FILE` caches embedded text by SHA256 and reports page count, text_chars, and low-text candidates. Index before reading. A ~1-page / ~2KB file is usually a cover sheet; skip render. Index does not run recognition.
+- `M recognize FILE` OCRs only those low-text pages and stores the text in the original file's search index at the same page numbers, so a citation stays on that page. It reuses its cache. `pages` still returns the embedded text layer.
 - `M search 'keywords' --file FILE` refreshes changed named sources and returns top five excerpts with 1-based pages. Matching is keyword OR, not semantic. Collection search without `--file` is an unverified snapshot.
 - `M pages FILE 2,5 --chars 6000 --offset 0` returns selected embedded text. Respect truncation fields; zero matches never prove absence in scanned documents.
 - `M text FILE --page 2 --mode document --chars 3000` renders one page and runs native Apple document recognition (`--mode text` is line OCR). Full text stays in the returned JSON artifact. Reuse its cache.

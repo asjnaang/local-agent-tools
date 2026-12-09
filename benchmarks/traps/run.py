@@ -76,6 +76,20 @@ for i, line in enumerate(sys.argv[2].split('|')):
 img.save(sys.argv[1], format='PNG')
 """
 
+SCAN = """import sys
+from PIL import Image, ImageDraw, ImageFont
+try:
+    f = ImageFont.truetype('/System/Library/Fonts/Helvetica.ttc', 44)
+except OSError:
+    f = ImageFont.load_default()
+pages = []
+for text in sys.argv[2].split('|'):
+    img = Image.new('RGB', (1240, 1754), 'white')
+    ImageDraw.Draw(img).text((120, 200), text, fill='black', font=f)
+    pages.append(img)
+pages[0].save(sys.argv[1], 'PDF', resolution=150, save_all=True, append_images=pages[1:])
+"""
+
 FRAMES = """import sys
 from PIL import Image, ImageDraw, ImageFont
 try:
@@ -104,6 +118,7 @@ def build(tmp):
     (tmp / 'data.min.json').write_text(json.dumps([{'id': i, 'status': 'active'} for i in range(60_000)],
                                                    separators=(',', ':')))
     media_script(IMAGE, tmp / 'notes.txt', 'Quarterly notes', 'white', 'black')  # a PNG with a false extension
+    media_script(SCAN, tmp / 'scan.pdf', 'Cover sheet|Settlement reference TEAL 7731')
     media_script(IMAGE, tmp / 'invoice.png', 'INVOICE 58213|DUE 2026-12-19', '#ffffff', '#a8a8a8')
     log = tmp / 'flaky.sh'
     log.write_text('echo "running payments suite"\nfor i in $(seq 1 300); do echo "test_case_$i PASSED"; done\n'
@@ -154,7 +169,7 @@ def text_of(path):
 TOOL_TIERS = {  # name: (tier, kind)
     'guard: docx read raw': ('medium', 'trap'), 'guard: png named .txt': ('medium', 'trap'),
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
-    'pdf: hyphenated needle': ('hard', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
+    'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
     'code: duplicate definition': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
@@ -174,6 +189,12 @@ def tool_cases(tmp):
            media('search', 'rollout code', '--file', tmp / 'plan.pdf', env=menv), ['"page":37', 'ORCHID-41'], [])
     yield ('pdf: hyphenated needle', 'the word is split across a line break as roll-/out',
            media('search', 'rollout', '--file', tmp / 'hyphen.pdf', env=menv), ['"page":2'], [])
+    scan = tmp / 'scan.pdf'
+    if scan.exists() and MEDIA_PY:
+        media('recognize', scan, env=menv)
+    yield ('pdf: scanned page', 'no text layer; the answer must be cited on page 2 of the original file',
+           media('search', 'TEAL 7731', '--file', scan, env=menv) if scan.exists() else None,
+           ['"page":2', '7731'], [])
     yield ('image: low-contrast text', 'light grey on white; OCR must still read the number and date',
            media('text', tmp / 'invoice.png', env=menv), ['58213', '2026-12-19'], [])
     video = tmp / 'screen.mp4'
