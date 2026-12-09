@@ -197,6 +197,53 @@ def command_kind(tool, arguments):
     return describe(tool, arguments)[0]
 
 
+# Failures that belong to a local tool itself, read from the head of its output: a missing command
+# or model, or a local runtime that refused. Permission denials, a wrapped test that failed under
+# agentic-run, and errors from other commands in the same line are not the tool's fault.
+OWN_FAILURES = (
+    ("tool_unavailable", re.compile(r"command not found: (?:agentic-[\w-]+|agent-browser|cua-driver)\b|"
+                                    r"\b(?:agentic-[\w-]+|agent-browser|cua-driver): command not found|"
+                                    r"Model absent|No vision model|No on-device model runtime")),
+    ("local_runtime_refused", re.compile(r"needs about \d+ GB; \d+ GB is available|No Metal device available|"
+                                         r"no_gpu_sandboxed|/v1/v1/")),
+)
+REPORTS_STATE = re.compile(r"install\.sh|\bdoctor\b|agentic-ready|\bstatus\b")  # "No vision model" is a status line there
+LOCAL_KIND = re.compile(r"^(?:agentic-[\w-]+|agent-browser|cua-driver|mcp__local-llm__\w+)$")
+
+
+def invoked(kind, command):
+    """True when a local tool is actually run, not merely named (rg "agentic-run" file)."""
+    if not command:
+        return kind.startswith("mcp__local-llm__")
+    for part in re.split(r"&&|\|\||;|\||\n|\$\(", command):
+        words = SHELL_PREFIX.sub("", part).split()
+        while words and (words[0] in ("timeout", "time", "env", "exec", "command") or words[0].isdigit()):
+            words = words[1:]
+        if words and os.path.basename(words[0]) == kind:
+            return True
+    return False
+
+
+def own_failure(kind, command, text):
+    if not LOCAL_KIND.match(kind) or not invoked(kind, command) or REPORTS_STATE.search(command):
+        return ""
+    head = text[:600]
+    return next((name for name, pattern in OWN_FAILURES if pattern.search(head)), "")
+
+
+REPORTED_TIME = re.compile(r'exit=\d+ ([\d.]+)s|"elapsed_ms": ([\d.]+)|"elapsed_s": ([\d.]+)')
+
+
+def reported_secs(text):
+    """Run time the local tool printed itself (agentic-run, agentic-media), or None. Log timestamps
+    are not used: they also count permission prompts and the user's reply."""
+    found = REPORTED_TIME.search(text[:2000])
+    if not found:
+        return None
+    ran, ms, secs = found.groups()
+    return float(ms) / 1000 if ms else float(ran or secs)
+
+
 def event(index, tool, arguments, output):
     kind, command = describe(tool, arguments)
     text = output if isinstance(output, str) else json.dumps(output)
@@ -214,7 +261,8 @@ def event(index, tool, arguments, output):
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
             "tokens": output_tokens(output), "denied": "Operation not permitted" in text[:20000],
             "error": next((name for name, pattern in ERRORS if pattern.search(text[:20000])), ""),
-            "log": log.group(1) if log else ""}
+            "log": log.group(1) if log else "", "secs": reported_secs(text),
+            "own_failure": own_failure(kind, command, text)}
 
 
 def finish(session):
@@ -348,6 +396,11 @@ def tools_report(args, cwd):
 TEST_OR_BUILD = re.compile(r"\b(pytest|unittest|npm (?:run )?test|pnpm test|yarn test|gradlew?|"
                            r"cargo (?:test|build)|go (?:test|build)|xcodebuild|make|mvn|"
                            r"swift (?:test|build)|tsc|jest|vitest|ruff|mypy|eslint)\b")
+# A test or build piped into tail/head (exit status lost) whose result gates a following `&&` command.
+HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", re.S | re.M)
+_SEG = r"(?:[^;&\n]|&(?!&))*"  # within one command of an && chain (2>&1 allowed)
+MASKED_GATE = re.compile(r"^(?![^\n]*pipefail)[^;\n]*?" + TEST_OR_BUILD.pattern + _SEG + r"\|\s*(?:tail|head)\b"
+                         + _SEG + r"&&", re.M)
 IMAGE_FILE = re.compile(r"\.(png|jpe?g|gif|webp|heic|tiff?)$", re.I)
 RANGED = ("offset", "limit", "start_line", "end_line", "line_start", "view_range", "lines")
 WEB_TOOLS = {"WebFetch", "web__run", "fetch", "web_fetch", "read_url", "browse"}
@@ -385,6 +438,9 @@ INSPECT = re.compile(r"\bagentic-media\s+(?:info|text|crop|look|sheet|diff|devic
 ADVICE = {
     "long_session": "Write the plan/handoff at each verified milestone and start a fresh session; "
                     "every request re-sends the whole context.",
+    "masked_gate": "A check piped into tail/head returns tail's exit status, so the `&&` action after it ran "
+                   "even if the check failed: `cmd > log; rc=$?; tail -5 log; exit $rc`, or `agentic-run -- cmd`, "
+                   "then act only after reading the result.",
     "whole_file_reads": "Use `agentic-code outline FILE` or `agentic-code symbol NAME PATH`, or "
                         "`rg -n` then `sed -n 'a,bp'` on the hit.",
     "repeated_reads": "Read a file once; keep a note of the lines that matter instead of re-reading.",
@@ -534,10 +590,10 @@ def pdf_tokens(path):
         return 0
 
 
-def wins(session, events, top=3):
-    """Local routes that kept at least WIN_MIN_TOKENS out of context, measured against the raw
-    route on the same files (their current size): one whole read of each file, every PDF page,
-    each image viewed, each run's full log. A file also read whole or viewed earns nothing."""
+def savings(session, events, top=3):
+    """What each local route kept out of context, measured against the raw route on the same files
+    (their current size): one whole read of each file, every PDF page, each image viewed, each
+    run's full log. A file also read whole or viewed earns nothing."""
     cwd = session.get("cwd") or ""
     uses, whole = {}, set()
 
@@ -587,8 +643,112 @@ def wins(session, events, top=3):
         name = os.path.basename(key.split("#")[0])
         if name not in row["examples"] and len(row["examples"]) < top:
             row["examples"].append(name)
+    return totals
+
+
+def wins(totals, top=3):
+    """Routes that kept at least WIN_MIN_TOKENS out of context."""
     rows = [{**row, "keep": KEEP[row["win"]]} for row in totals.values() if row["saved"] >= WIN_MIN_TOKENS]
     return sorted(rows, key=lambda row: -row["saved"])[:top]
+
+
+# ---- costs: where a local route measurably hurt the session ----------------------------------
+
+INSPECT_FILE = re.compile(r"\bagentic-code\s+(?:outline|symbol)\b|"
+                          r"\bagentic-media\s+(?:text|look|info|search|index|pages|crop|sheet)\b")
+SLOW_SECS = 60          # a local step this slow costs the user a visible wait ...
+SLOW_RAW_TOKENS = 5000  # ... worth it only when the raw route would have cost more than this
+COST_FIX = {
+    "tool_unavailable": "Run `agentic-ready --repair` (or install the missing helper) before relying on it; "
+                        "until then use the raw route.",
+    "local_runtime_refused": "The local model could not run here (memory, GPU sandbox or URL): free memory or run "
+                             "outside the sandbox, or take the raw route for this step.",
+    "redone_raw": "The local step was followed by a raw read of the same file, so it only added cost: when "
+                  "you will need the whole file anyway, read it once directly.",
+    "costlier_than_raw": "The local output was larger than the file: read small files directly.",
+    "slow_for_little": "A local step took a minute or more to save a few thousand tokens at most: for small "
+                       "inputs the raw route is faster.",
+}
+
+
+def raw_cost(path):
+    if IMAGE_FILE.search(str(path)):
+        return IMAGE_TOKENS
+    if path.suffix.lower() == ".pdf":
+        return pdf_tokens(path)
+    return path.stat().st_size // 4
+
+
+def costs(session, events, top=3):
+    """Measured harm from local tools, counted as plainly as wins: the tool's own failures, local
+    steps redone the raw way, outputs larger than the raw route and slow steps on small inputs.
+    Unattributable errors, permission denials and wrapped commands that failed count for nothing."""
+    cwd = session.get("cwd") or ""
+    rows = {}
+
+    def add(name, item, tokens, example):
+        row = rows.setdefault(name, {"cost": name, "count": 0, "tokens": 0, "secs": 0.0, "examples": []})
+        row["count"] += 1
+        row["tokens"] += tokens
+        row["secs"] += item.get("secs") or 0
+        if example and example not in row["examples"] and len(row["examples"]) < top:
+            row["examples"].append(example)
+
+    inspected = []
+    for item in events:
+        if item.get("own_failure"):
+            add(item["own_failure"], item, item["tokens"], item["kind"])
+            continue
+        if not LOCAL_KIND.match(item["kind"]) or not INSPECT_FILE.search(item["command"]) \
+                or not invoked(item["kind"], item["command"]):
+            continue
+        words = re.split(r"<<|\||;|&&", SHELL_PREFIX.sub("", item["command"]))[0].split()
+        path = next((p for p in map(lambda w: source(w, cwd), reversed(words)) if p), None)
+        if path:
+            inspected.append((item, path))
+    position = {id(e): n for n, e in enumerate(events)}  # "i" counts requests; parallel calls share one
+    for item, path in inspected:
+        later = events[position[id(item)] + 1:]
+        later = [e for e in later if not LOCAL_KIND.match(e["kind"])]
+        redone = False
+        for other in later:
+            if other["kind"] == "view_image":
+                target, ranged = other["args"].get("path") or "", False
+            else:
+                target, ranged = read_target(other)
+            hit = source(target, cwd) if target else None
+            if hit and not ranged and hit.resolve() == path.resolve():
+                redone = True
+                break
+        raw = raw_cost(path)
+        name = os.path.basename(str(path))
+        if redone:
+            add("redone_raw", item, item["tokens"], name)
+        elif raw and item["tokens"] > raw:
+            add("costlier_than_raw", item, item["tokens"] - raw, name)
+        elif (item.get("secs") or 0) >= SLOW_SECS and raw < SLOW_RAW_TOKENS:
+            add("slow_for_little", item, 0, f"{name} {round(item['secs'])}s")
+    out = [{**row, "secs": round(row["secs"]), "fix": COST_FIX[row["cost"]]} for row in rows.values()]
+    return sorted(out, key=lambda row: (-row["tokens"], -row["secs"]))
+
+
+def net(totals, cost_rows, local_calls):
+    """Tokens the local routes saved against what they lost, and the seconds lost. Time is not
+    converted to tokens: a session that saved tokens but lost a minute or more is "mixed"."""
+    saved = sum(row["saved"] for row in totals.values())
+    lost = sum(row["tokens"] for row in cost_rows)
+    secs = sum(row["secs"] for row in cost_rows)
+    if not local_calls:
+        verdict = "no_local_use"
+    elif lost > saved:
+        verdict = "net_negative"
+    elif secs >= SLOW_SECS:
+        verdict = "mixed"  # tokens saved, but the user waited a minute or more on failed or slow steps
+    elif saved > lost:
+        verdict = "net_positive"
+    else:
+        verdict = "no_measured_effect"
+    return {"saved": saved, "lost": lost, "lost_secs": secs, "verdict": verdict}
 
 
 def retro(session, top=3):
@@ -606,6 +766,8 @@ def retro(session, top=3):
     reads = {}
     commands = {}
     for item in events:
+        if MASKED_GATE.search(HEREDOC.sub("", item["command"])):  # script text written, not run
+            add("masked_gate", item, item["kind"])
         if item["kind"].startswith("agentic-"):
             continue
         path, ranged = read_target(item)
@@ -648,13 +810,15 @@ def retro(session, top=3):
                         "advice": ADVICE["long_session"]})
     local = {}
     for item in events:
-        if item["kind"].startswith("agentic-") or item["kind"] in ("agent-browser", "cua-driver"):
+        if LOCAL_KIND.match(item["kind"]) and invoked(item["kind"], item["command"]):
             local[item["kind"]] = local.get(item["kind"], 0) + 1
     raw_reads = sum(1 for items in reads.values() for _ in items)
+    totals, cost_rows = savings(session, events, top), costs(session, events, top)
     return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
             "tool_calls": len(events), "reread_total": total, "reread_per_request":
             round(total / max(session["requests"], 1)), "findings": rows,
-            "local_tools": local, "raw_reads": raw_reads, "wins": wins(session, events, top)}
+            "local_tools": local, "raw_reads": raw_reads, "wins": wins(totals, top), "costs": cost_rows,
+            "net": net(totals, cost_rows, sum(local.values()))}
 
 
 FIELD_REPORT_TEMPLATE = """# Field reports
@@ -860,6 +1024,17 @@ def print_retro(report, previous):
         print(f"+ {row['win']}: {row['count']}x, ~{row['saved']:,} tokens kept out of context "
               f"[{', '.join(row['examples'])}]")
         print(f"  keep: {row['keep']}")
+    if report["costs"]:
+        print("cost the session (measured; only the tool's own failures and redone or slower steps):")
+    for row in report["costs"]:
+        spent = ", ".join(x for x in (f"~{row['tokens']:,} tokens" if row["tokens"] else "",
+                                      f"{row['secs']}s" if row["secs"] else "") if x) or "no measured size"
+        print(f"- {row['cost']}: {row['count']}x, {spent} [{', '.join(row['examples'])}]")
+        print(f"  fix: {row['fix']}")
+    n = report["net"]
+    if n["verdict"] != "no_local_use":
+        print(f"local tools net: ~{n['saved']:,} tokens saved, ~{n['lost']:,} lost, {n['lost_secs']}s lost "
+              f"-> {n['verdict'].replace('_', ' ')}")
     used = ", ".join(f"{k} {v}" for k, v in sorted(report["local_tools"].items())) or "none"
     print(f"local tools used: {used}; raw file reads: {report['raw_reads']}")
 
@@ -1036,7 +1211,8 @@ def main(argv=None):
                                  "findings": len(report["findings"]),
                                  "names": [f["finding"] for f in report["findings"]],
                                  "wins": [w["win"] for w in report["wins"]],
-                                 "saved": sum(w["saved"] for w in report["wins"])}) + "\n"
+                                 "saved": sum(w["saved"] for w in report["wins"]),
+                                 "costs": [c["cost"] for c in report["costs"]], "net": report["net"]}) + "\n"
             # Agent sandboxes often cannot write the state folder; fall back, and say where it went.
             for target in (store, Path(tempfile.gettempdir()) / "agentic-usage/retros.jsonl"):
                 try:
