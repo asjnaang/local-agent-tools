@@ -19,6 +19,8 @@ local-agent-tools lets your Mac do that heavy reading, so your agent sees only w
 <a href="#your-data-stays-yours">Privacy</a>
 </p>
 
+<p align="center"><img src="docs/assets/demo.gif" width="900" alt="The same failing test run: 18,413 tokens read raw, 160 through agentic-run, failure found in both"></p>
+
 ---
 
 ## What changes

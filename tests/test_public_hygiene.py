@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location('agentic_leaks', ROOT / 'bin/agentic_leaks.py')
 leaks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(leaks)
-BINARY_DIRS = ('ui-checks/tests/fixture.spec.cjs-snapshots/',)
+BINARY_DIRS = ('ui-checks/tests/fixture.spec.cjs-snapshots/',
+               'docs/assets/')  # README images, drawn by scripts (make-readme-demo.py), never captures
 PATTERNS = leaks.PATTERNS  # one rule set: bin/agentic_leaks.py (the agentic-leaks command)
 SELF = 'tests/test_public_hygiene.py'
 
