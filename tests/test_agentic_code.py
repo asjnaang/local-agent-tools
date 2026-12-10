@@ -244,5 +244,133 @@ class DiffTests(unittest.TestCase):
         self.assertIn("not a git repository", out.stderr)
 
 
+def run_bytes(*args, cwd):
+    return subprocess.run([sys.executable, str(SCRIPT), "diff", *args], cwd=cwd, capture_output=True)
+
+
+class DiffEdgeTests(unittest.TestCase):
+    """Content `diff` must neither change nor let past its budget: line endings, separators, merges."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        git(self.dir, "init", "-q", "-b", "main")
+
+    def commit(self, name, data, message):
+        (self.dir / name).write_bytes(data)
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-q", "-m", message)
+
+    def conflict(self, name, base, side, main):
+        self.commit(name, base, "base")
+        git(self.dir, "checkout", "-q", "-b", "side")
+        self.commit(name, side, "side")
+        git(self.dir, "checkout", "-q", "main")
+        self.commit(name, main, "main")
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "side"],
+                       cwd=self.dir, capture_output=True)
+
+    def test_crlf_to_lf_change_stays_visible(self):
+        self.commit("w.txt", b"x\r\ny\r\n", "crlf")
+        (self.dir / "w.txt").write_bytes(b"x\ny\n")
+        out = run_bytes("w.txt", cwd=self.dir)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        lines = out.stdout.decode().split("\n")
+        self.assertIn("-x^M", lines)  # without a visible mark the -x/+x pair looks identical
+        self.assertIn("+x", lines)
+        self.assertNotIn(b"\r", out.stdout)  # a raw CR is dropped by text readers; the mark replaces it
+        self.assertIn("carriage return", out.stdout.decode())
+
+    def test_form_feed_and_line_separator_do_not_split_a_diff_line(self):
+        self.commit("f.py", "a\x0cb\nc\u2028d\nend\n".encode(), "ff")
+        (self.dir / "f.py").write_bytes("a\x0cb\nc\u2028d\nEND\n".encode())
+        out = run_bytes("f.py", cwd=self.dir).stdout.decode()
+        lines = out.split("\n")
+        self.assertIn(" a\x0cb", lines)
+        self.assertIn(" c\u2028d", lines)
+
+    def test_conflicted_file_respects_max_lines_and_hunks(self):
+        self.conflict("c.txt", "".join(f"{i}\n" for i in range(500)).encode(),
+                      "".join(f"{i} side\n" for i in range(500)).encode(),
+                      "".join(f"{i} main\n" for i in range(500)).encode())
+        out = run_bytes("c.txt", "--max-lines", "20", cwd=self.dir)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        text = out.stdout.decode()
+        self.assertLess(len(text.splitlines()), 40, "combined diff ignored --max-lines")
+        self.assertIn("1 hunk", text)
+        self.assertIn("not shown", text)
+        self.assertIn("U  ", text)
+        one = run_bytes("c.txt", "--hunk", "1", "--max-lines", "30", cwd=self.dir).stdout.decode()
+        self.assertLess(len(one.splitlines()), 40)
+        self.assertIn("975 more lines not shown", one)
+
+    def test_merge_commit_range_lists_files_instead_of_a_traceback(self):
+        self.conflict("m.txt", b"0\n", b"side\n", b"main\n")
+        git(self.dir, "checkout", "--theirs", "m.txt")
+        git(self.dir, "add", "m.txt")
+        git(self.dir, "commit", "-q", "-m", "merge")
+        out = run_bytes("--rev", "HEAD^!", cwd=self.dir)
+        self.assertNotIn(b"Traceback", out.stderr)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn(b"m.txt", out.stdout)
+        self.assertNotIn(b"Traceback", run_bytes("m.txt", "--rev", "HEAD^!", cwd=self.dir).stderr)
+
+    def test_path_starting_with_a_dash_after_double_dash(self):
+        self.commit("-dash.txt", b"a\n", "base")
+        (self.dir / "-dash.txt").write_bytes(b"b\n")
+        out = run_bytes("--", "-dash.txt", cwd=self.dir)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn(b"+b", out.stdout)
+
+    def test_max_lines_and_limit_below_one_are_rejected(self):
+        self.commit("a.txt", b"a\n", "base")
+        (self.dir / "a.txt").write_bytes(b"b\n")
+        for flag in ("--max-lines", "--limit"):
+            out = run_bytes("a.txt", flag, "0", cwd=self.dir)
+            self.assertEqual(out.returncode, 2, flag)
+            self.assertIn(b"at least 1", out.stderr)
+
+    def test_untracked_files_are_counted_not_hidden(self):
+        self.commit("a.txt", b"a\n", "base")
+        (self.dir / "new.txt").write_bytes(b"n\n")
+        empty = run_bytes(cwd=self.dir)
+        self.assertEqual(empty.returncode, 1)
+        self.assertIn(b"1 untracked file", empty.stdout)
+        (self.dir / "a.txt").write_bytes(b"b\n")
+        self.assertIn(b"1 untracked file", run_bytes(cwd=self.dir).stdout)
+        self.assertNotIn(b"untracked", run_bytes("--staged", cwd=self.dir).stdout)
+
+    def test_copied_file_is_listed_as_a_copy_and_found_by_its_own_name(self):
+        source = "".join(f"line {i}\n" for i in range(40)).encode()
+        self.commit("orig.py", source, "base")
+        (self.dir / "orig.py").write_bytes(source + b"tail\n")
+        (self.dir / "copy.py").write_bytes(source)
+        git(self.dir, "add", "-A")
+        listing = run_bytes("--staged", cwd=self.dir).stdout.decode()
+        self.assertIn("orig.py -> copy.py", listing)
+        self.assertRegex(listing, r"C\d+ ")
+        self.assertIn("+tail", run_bytes("orig.py", "--staged", cwd=self.dir).stdout.decode())
+
+    def test_file_view_drops_redundant_git_header_lines_but_keeps_meaningful_ones(self):
+        self.commit("a.txt", b"a\n", "base")
+        (self.dir / "a.txt").write_bytes(b"b\n")
+        (self.dir / "a.txt").chmod(0o755)
+        out = run_bytes("a.txt", cwd=self.dir).stdout.decode()
+        self.assertNotIn("diff --git", out)
+        self.assertNotIn("\nindex ", out)
+        self.assertNotIn("+++ b/", out)
+        self.assertIn("new mode 100755", out)
+
+    def test_truncated_view_maps_every_hidden_hunk_by_its_context(self):
+        body = "".join(f"def handle_{i}():\n" + "    pass\n" * 8 + "    return 0\n" for i in range(60))
+        self.commit("big.py", body.encode(), "base")
+        (self.dir / "big.py").write_bytes(body.replace("return 0", "return 1").encode())
+        out = run_bytes("big.py", "--max-lines", "16", cwd=self.dir).stdout.decode()
+        self.assertIn("60 hunks", out)
+        self.assertRegex(out, r"hunk 58 .*def handle_57")  # git names each hunk by the enclosing def
+        self.assertIn("+    return 1", run_bytes("big.py", "--hunk", "58", cwd=self.dir).stdout.decode())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ A row whose facts are missing counts as no saving. Prints a Markdown table:
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,11 +65,16 @@ def cases(tmp):
     yield ('Map a large file before editing', text_tokens(source.read_text()),
            run(code + ['outline', str(source)]), ['def records', 'def claude_sessions'])
 
-    from git_fixture import RENAMED, TARGET, TARGET_FACT, make_diff_repo
+    from git_fixture import RENAMED, TARGET, TARGET_FACT, TARGET_FUNCTION, make_diff_repo
     repo = make_diff_repo(tmp / 'repo')
-    raw = run(['git', 'diff', '--staged'], cwd=repo)
-    budget = run(code + ['diff', '--staged'], cwd=repo) + run(code + ['diff', TARGET, '--staged'], cwd=repo)
-    yield ('Review one file of a 40-file diff', text_tokens(raw), budget, [TARGET_FACT, f'{RENAMED[0]} -> {RENAMED[1]}'])
+    # Without: the route already recommended for a diff, the changed names and then the one file's whole diff.
+    scoped = run(['git', 'diff', '--staged', '--name-status'], cwd=repo) + run(['git', 'diff', '--staged', '--', TARGET], cwd=repo)
+    # With: the list, the file's bounded view with its map of hunks, then the hunk the map names.
+    listing, view = run(code + ['diff', '--staged'], cwd=repo), run(code + ['diff', TARGET, '--staged'], cwd=repo)
+    hunk = re.search(rf'hunk (\d+) .*\b{TARGET_FUNCTION}\b', view)
+    one = run(code + ['diff', TARGET, '--staged', '--hunk', hunk.group(1)], cwd=repo) if hunk else ''
+    yield ("Find one function's change in a 40-file diff", text_tokens(scoped), listing + view + one,
+           [TARGET_FACT, f'{RENAMED[0]} -> {RENAMED[1]}'])
 
     if not MEDIA_PY:
         print('agentic-media runtime not found: PDF and screenshot rows skipped', file=sys.stderr)

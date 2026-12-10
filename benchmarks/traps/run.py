@@ -171,7 +171,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
-    'code: duplicate definition': ('medium', 'trap'), 'diff: rename, binary and deletion in a big diff': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
+    'code: duplicate definition': ('medium', 'trap'), 'diff: conflict floods the context': ('medium', 'trap'), 'diff: line-ending change looks identical': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
@@ -219,12 +219,18 @@ def tool_cases(tmp):
            run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip', str(tmp / 'dup.py')]),
            [':1', ':46'], [])
     sys.path.insert(0, str(ROOT / 'benchmarks'))
-    from git_fixture import BINARY, DEEP, DELETED, RENAMED, make_diff_repo
-    repo = make_diff_repo(tmp / 'diff-repo') if shutil.which('git') else None
-    yield ('diff: rename, binary and deletion in a big diff', 'a budgeted listing of 40 changed files must still name '
-           'the renamed, binary and deleted files and the full deep path (git --stat abbreviates it as ".../")',
-           run([sys.executable, str(BIN / 'agentic_code.py'), 'diff', '--staged'], cwd=repo) if repo else None,
-           [f'{RENAMED[0]} -> {RENAMED[1]}', f'binary  {BINARY}', f'D  +0 -54  {DELETED}', DEEP], [])
+    from git_fixture import CONFLICT, CONFLICT_LINES, CRLF_FILE, make_conflict_repo, make_crlf_repo
+    has_git = shutil.which('git') is not None
+    repo = make_conflict_repo(tmp / 'conflict-repo') if has_git else None
+    yield ('diff: conflict floods the context', f'both branches rewrote all {CONFLICT_LINES:,} lines; the read must '
+           'show the start of the conflict, stop early and say what it left out, not print all of it',
+           diff_route(repo, CONFLICT) if repo else None,
+           ['<<<<<<<', '0 main', ('not shown', 'truncated', 'omitted', 'more lines')], [f'{CONFLICT_LINES - 1} side'])
+    repo = make_crlf_repo(tmp / 'crlf-repo') if has_git else None
+    yield ('diff: line-ending change looks identical', 'one CRLF line was saved with LF only; read as text, the '
+           'removed and added lines look the same unless the carriage return is marked',
+           diff_route(repo, CRLF_FILE) if repo else None,
+           ['set TARGET=prod', ('^M', '\\r', 'carriage return')], [])
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
     yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
            'hit quoting "command not found" and an installer status line must not be charged to the local tools',
@@ -248,6 +254,15 @@ def tool_cases(tmp):
                ('Bash', {'command': 'agentic-code symbol f bin/m.py'}, "  25   raise RuntimeError('not installed')"),
                ('Bash', {'command': "rg -n 'make-demo' skills"}, 'r' * 4000), outline]),
            ['net positive'], ['sandbox_denials', 'local_tool_errors', 'raw_test_build'])
+
+
+def diff_route(repo, path):
+    """One file's diff as an agent reads it with these tools: `agentic-code diff FILE` when the tools have it,
+    otherwise the scoped route recommended before it, `git diff -- FILE`. Both are read as text, as agents do."""
+    code = [sys.executable, str(BIN / 'agentic_code.py'), 'diff']
+    if subprocess.run(code + ['--help'], capture_output=True).returncode == 0:
+        return run(code + ['--', path], cwd=repo)
+    return run(['git', 'diff', '--', path], cwd=repo)
 
 
 def retro(tmp, name, calls):
