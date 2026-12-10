@@ -91,6 +91,9 @@ class ToolboxCLITests(unittest.TestCase):
             'archive': {'7z'},
             'desktop': {'cua-driver'},
             'computer use': {'cua-driver'},
+            'screenshot': {'agent-browser'},
+            'accessibility': {'agent-browser'},
+            'page text': {'agent-browser'},
         }
         for query, expected in cases.items():
             with self.subTest(query=query):

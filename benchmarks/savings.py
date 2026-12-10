@@ -11,6 +11,8 @@ A row whose facts are missing counts as no saving. Prints a Markdown table:
 import importlib.util
 import os
 from pathlib import Path
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,6 +42,49 @@ def image_tokens(width, height):
     return int(width * scale) * int(height * scale) // 750
 
 
+CARD_PAGE = """<!doctype html><title>dashboard</title><body style="margin:0;font:16px sans-serif">
+<header style="height:64px;background:#234"></header>
+<main style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:16px">
+<div style="height:200px;background:#eee"></div><div id="card" style="height:120px;background:#c33"></div>
+<div style="height:200px;background:#eee"></div><div style="height:260px;background:#eee"></div></main></body>"""
+
+
+def png_size(path):
+    with open(path, 'rb') as f:
+        return struct.unpack('>II', f.read(24)[16:24])
+
+
+def web_case(tmp):
+    """A visual check of one dashboard card: the viewport screenshot the browser recipe used to lead to, against the
+    card alone. Skipped without agent-browser and Chrome."""
+    browser = os.environ.get('AGENT_BROWSER') or str(Path.home() / '.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
+    browser = browser if Path(browser).exists() else shutil.which('agent-browser')
+    if not browser:
+        print('agent-browser not found: web row skipped', file=sys.stderr)
+        return
+    page = tmp / 'dashboard.html'
+    page.write_text(CARD_PAGE)
+    env = {**os.environ, 'TMPDIR': '/tmp'}  # Chrome's profile socket path must stay short
+    ab = [browser, '--session', 'savings']
+    shots = {'viewport': tmp / 'viewport.png', 'card': tmp / 'card.png'}
+
+    def call(*args, **kw):
+        return subprocess.run(ab + list(args), env=env, timeout=60, stdin=subprocess.DEVNULL, **kw).returncode
+
+    try:
+        call('open', page.as_uri(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # the first call starts the daemon
+        call('set', 'viewport', '1280', '720', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        call('screenshot', str(shots['viewport']), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        call('screenshot', '#card', str(shots['card']), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        call('close', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not all(p.exists() for p in shots.values()):
+        print('browser capture failed: web row skipped', file=sys.stderr)
+        return
+    yield ('Check one dashboard card visually: card, not viewport (estimate)', image_tokens(*png_size(shots['viewport'])),
+           image_tokens(*png_size(shots['card'])), [])
+
+
 def cases(tmp):
     """(task, tokens without the tools, tool output text or image tokens, facts the output must keep)."""
     env = {'AGENTIC_RUN_DIR': str(tmp / 'runs')}
@@ -63,6 +108,8 @@ def cases(tmp):
            text_tokens(source.read_text()), run(code + ['symbol', 'records', str(source)]), ['def records'])
     yield ('Map a large file before editing', text_tokens(source.read_text()),
            run(code + ['outline', str(source)]), ['def records', 'def claude_sessions'])
+
+    yield from web_case(tmp)
 
     if not MEDIA_PY:
         print('agentic-media runtime not found: PDF and screenshot rows skipped', file=sys.stderr)

@@ -53,6 +53,23 @@ its broader workflow is needed. Keep repeatable assertions in project Playwright
 tests; CLI snapshots alone do not verify behavior or pixels. No speed or token
 savings are assumed without a representative equal-correctness comparison.
 
+## State before pixels
+
+A capture costs roughly 1,000 to 1,600 tokens and is re-read on every later request; a snapshot, status or
+text read costs a few hundred at most. Ask the question in this order:
+
+1. **State**: `ui-web.sh SESSION status | text [CSS] | snap [REGEX]`, `agent-browser snapshot -i`, or the browser
+   MCP's page-text, read-page and find tools. A page that loaded, a message that appeared, a value that
+   changed, a control that exists: state answers all of these. Never take a screenshot after navigation to
+   confirm the page loaded; `get url`, `status` or one snapshot does.
+2. **A screenshot only for a visual question**: layout, clipping, overlap, colour, a chart or canvas, image
+   content. Capture the one element: `agent-browser screenshot CSS FILE` (or `ui-web.sh SESSION screenshot CSS
+   FILE`); a viewport capture only when the whole screen's layout is the question, never `--full`. Check it with
+   `agentic-media text FILE` or `crop` before viewing it. Re-capturing a view after an action:
+   `agent-browser screenshot --if-changed`.
+3. **State and pixels disagree, or state is hidden** (canvas, shadow DOM, an element that must be seen to be
+   trusted): the capture is then the right evidence; take it, scoped to that element.
+
 For native macOS apps without an XCTest target, use [computer-use](computer-use.md)
 (Cua Driver). For apps that ship XCTest/XCUITest, reuse `xcodebuild test` and its
 result bundles. macOS permissions remain user-managed.

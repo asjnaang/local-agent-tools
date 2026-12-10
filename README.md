@@ -8,7 +8,7 @@
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
 local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters:<br>
-<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">five measured everyday tasks</a>.
+<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">six measured everyday tasks</a>.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**99.0% fewer tokens across five everyday tasks, with every required fact kept.**
+**99.0% fewer tokens across six everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
@@ -46,11 +46,13 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | Map a large file before editing | 18,151 | 412 | 97.7% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **125,749** | **1,155** | **99.0%** |
+| Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
+| **All tasks** | **126,977** | **1,219** | **99.0%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot. Text tokens are characters/4;
-the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
+the screenshot rows use Anthropic's published image-token estimate (the dashboard row needs agent-browser and Chrome and is
+left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
