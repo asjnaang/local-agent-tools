@@ -394,6 +394,25 @@ class RetroTests(unittest.TestCase):
             ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, "t" * 40)])
         self.assertEqual(json.loads(self.retro("--json", "--session", "parallel").stdout)["costs"], [])
 
+    def test_parallel_calls_are_not_redos_and_tool_output_text_is_not_a_failure(self):
+        """Calls issued in one message were chosen together, whatever order the results came in.
+        Text a local tool recognized or found (OCR, search hits) is its answer, not its error."""
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "shot.png").write_bytes(b"\x89PNG")
+        self.session("parallel2", cwd=str(cwd), one_request=True, calls=[
+            ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"}, "t" * 40),
+            ("Read", {"file_path": f"{cwd}/shot.png"}, "image")])
+        self.assertEqual(json.loads(self.retro("--json", "--session", "parallel2").stdout)["costs"], [])
+        self.session("ocrtext", cwd=str(cwd), calls=[
+            ("Bash", {"command": f"cd {cwd} && agentic-media text shot.png"},
+             json.dumps({"text": "Settings\nNo vision model\nNo Metal device available " + "x" * 30000}, indent=2)),
+            ("Bash", {"command": "agentic-media search 'Model absent' --limit 3"},
+             '{"hits": [{"page": 2, "text": "Model absent from Hub cache"}]}')])
+        data = json.loads(self.retro("--json", "--session", "ocrtext").stdout)
+        self.assertFalse({"tool_unavailable", "local_runtime_refused"} & {row["cost"] for row in data["costs"]})
+        self.assertNotIn("local_tool_errors", {row["finding"] for row in data["findings"]})
+
     def test_findings_ignore_error_text_that_is_only_displayed(self):
         """Reading code, tests or diffs that quote an error is not that error happening. Found
         in a real retro: 3 of 4 findings came from fixtures and source shown with sed, git diff,
@@ -410,7 +429,8 @@ class RetroTests(unittest.TestCase):
              '== "Operation not permitted" in text\n7a1d801 Initial release'),
             ("Bash", {"command": "S=$(rg -n '^def retro' bin/u.py | cut -d: -f1); sed -n \"$S,+9p\" bin/u.py"},
              '    "denied": "Operation not permitted" in said,'),
-            ("Bash", {"command": "python3 - <<'EOF'\nrun('agentic-llm eyes start')\nEOF"}, "ok")])
+            ("Bash", {"command": "python3 - <<'EOF'\nrun('agentic-llm eyes start')\nEOF"}, "ok"),
+            ("Bash", {"command": "cat build.log"}, "error: Operation not permitted\nfatal: cannot open x\n" + "l" * 400)])
         quiet = {row["finding"] for row in json.loads(self.retro("--json", "--session", "quoted").stdout)["findings"]}
         self.assertFalse(quiet & {"sandbox_denials", "local_tool_errors", "raw_test_build", "eyes_left_running"},
                          quiet)
@@ -431,13 +451,15 @@ class RetroTests(unittest.TestCase):
         self.session("gate", calls=[
             ("Bash", {"command": "python3 -m pytest 2>&1 | tail -3 && git commit -m x"}, "1 failed"),
             ("Bash", {"command": "python3 -m pytest 2>&1 | tail -3"}, "1 failed"),  # read, not gated
+            ("Bash", {"command": "make test | tail -3 && git commit -m x  # pipefail should be on"}, "1 failed"),
+            ("Bash", {"command": "set -euo pipefail\nmake test | tail -3 && git push"}, "ok"),
             ("Bash", {"command": "set -o pipefail; make test | tail -3 && git push"}, "ok"),
             ("Bash", {"command": "make test > log; rc=$?; tail -5 log; exit $rc"}, "ok"),
             ("Bash", {"command": "cat > t.py <<'EOF'\nrun('pytest | tail -1 && git commit')\nEOF\npython3 t.py"}, "ok"),
             ("Bash", {"command": 'rg -n "agentic-media text" docs'}, "docs/a.md:1: agentic-media text")])
         data = json.loads(self.retro("--json").stdout)
         gates = [row for row in data["findings"] if row["finding"] == "masked_gate"]
-        self.assertEqual([g["count"] for g in gates], [1])
+        self.assertEqual([g["count"] for g in gates], [2])  # a comment naming pipefail does not set it
         self.assertEqual(data["local_tools"], {})  # a search naming a tool is not a use of it
 
     def test_no_local_use_gets_no_verdict(self):
@@ -445,6 +467,46 @@ class RetroTests(unittest.TestCase):
         data = json.loads(self.retro("--json").stdout)
         self.assertEqual((data["costs"], data["net"]["verdict"]), ([], "no_local_use"))
         self.assertNotIn("local tools net", self.retro().stdout)
+
+
+class ClassifierTests(unittest.TestCase):
+    """Each detector on the exact text, so a retro total with thresholds cannot hide a wrong call."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import agentic_usage
+        cls.u = agentic_usage
+
+    def test_text_a_local_tool_returned_is_not_its_failure(self):
+        u = self.u
+        self.assertEqual(u.own_failure("agentic-media", "agentic-media text shot.png",
+                                       '{"text": "Settings\\nNo vision model"}'), "")
+        self.assertEqual(u.own_failure("agentic-media", "agentic-media search 'Model absent'",
+                                       '{"hits": [{"text": "Model absent from Hub cache"}]}'), "")
+        self.assertEqual(u.own_failure("agentic-llm", "agentic-llm eyes start",
+                                       '{"error": "No Metal device available"}'), "local_runtime_refused")
+        self.assertEqual(u.own_failure("agentic-run", "agentic-run -- make",
+                                       "zsh: command not found: agentic-run"), "tool_unavailable")
+        # agentic-run numbers the error lines of what it ran; that is a failure, not a quoted listing
+        self.assertEqual(u.own_failure("agentic-run", "agentic-run -- python3 bin/llm_generate.py",
+                                       'FAILED exit=1 0.1s lines=1 log=x\n      1: {"error": "Model absent from Hub cache: m"}'),
+                         "tool_unavailable")
+
+    def test_pipefail_counts_only_when_set(self):
+        gate = lambda c: bool(u.masked_gate(c))
+        u = self.u
+        self.assertTrue(gate("make test | tail -3 && git commit -m x  # pipefail should be on"))
+        self.assertTrue(gate("echo pipefail; make test | tail -3 && git push"))
+        self.assertFalse(gate("set -euo pipefail\nmake test | tail -3 && git push"))
+        self.assertFalse(gate("set -o pipefail; make test | tail -3 && git push"))
+
+    def test_displayed_error_and_fatal_lines_are_not_the_reader_failing(self):
+        u = self.u
+        self.assertEqual(u.reported("Bash", "cat build.log", "error: Operation not permitted\nfatal: x"), "")
+        self.assertIn("Operation not permitted",
+                      u.reported("Bash", "cat /p/x", "cat: /p/x: Operation not permitted"))
+        self.assertIn("fatal: bad revision", u.reported("Bash", "git show nope:x", "fatal: bad revision 'nope'"))
 
 
 class WhereTests(unittest.TestCase):

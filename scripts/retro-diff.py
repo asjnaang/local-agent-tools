@@ -32,7 +32,7 @@ def load(path, name):
 def classify(module, item):
     test = module.runs_test_or_build(item["command"]) if hasattr(module, "runs_test_or_build") else \
         bool(item["command"] and module.TEST_OR_BUILD.search(item["command"]))
-    return (item["kind"], item["denied"], item["error"], test and item["tokens"] >= 800)
+    return (item["kind"], item["denied"], item["error"], test and item["tokens"] >= 800, item.get("own_failure", ""))
 
 
 def main():
@@ -59,8 +59,10 @@ def main():
         if not before or not after:
             continue
         compared += 1
-        a = {row["finding"]: row["count"] for row in old.retro(before)["findings"]}
-        b = {row["finding"]: row["count"] for row in new.retro(after)["findings"]}
+        ra, rb = old.retro(before), new.retro(after)
+        # Findings and costs both: a cost is a claim about the session too.
+        a = {**{r["finding"]: r["count"] for r in ra["findings"]}, **{"cost " + r["cost"]: r["count"] for r in ra.get("costs", [])}}
+        b = {**{r["finding"]: r["count"] for r in rb["findings"]}, **{"cost " + r["cost"]: r["count"] for r in rb.get("costs", [])}}
         for name in sorted(set(a) | set(b)):
             if a.get(name, 0) != b.get(name, 0):
                 totals[(name, "more" if b.get(name, 0) > a.get(name, 0) else "fewer")] += abs(b.get(name, 0) - a.get(name, 0))

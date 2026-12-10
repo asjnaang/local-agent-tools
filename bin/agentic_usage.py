@@ -225,10 +225,31 @@ def invoked(kind, command):
     return False
 
 
+CONTENT_KEYS = {"text", "hits", "content", "answer", "a", "excerpt", "snippet", "lines", "matches"}
+
+
+def without_content(text, command):
+    """The tool's own report: JSON minus what it recognized or found; a display command's text minus
+    quoted lines. Other plain text stays whole: agentic-run numbers the error lines of what it ran."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        parts = segments(command)
+        if not (parts and all(SHOWS_CONTENT.match(part) for part in parts)):
+            return text
+        return "\n".join(line for line in text.splitlines() if not QUOTED_LINE.match(line))
+
+    def strip(value):
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if k not in CONTENT_KEYS}
+        return [strip(v) for v in value] if isinstance(value, list) else value
+    return json.dumps(strip(data))
+
+
 def own_failure(kind, command, text):
     if not LOCAL_KIND.match(kind) or not invoked(kind, command) or REPORTS_STATE.search(command):
         return ""
-    head = text[:600]
+    head = without_content(text, command)[:600]  # whole output: cut JSON does not parse
     return next((name for name, pattern in OWN_FAILURES if pattern.search(head)), "")
 
 
@@ -270,7 +291,9 @@ def reported(tool, command, text):
     parts = segments(command)
     if parts and all(SHOWS_CONTENT.match(part) for part in parts):
         # Only the reader's own complaints ("cat: /x: Operation not permitted", "fatal: ...") count.
-        own = {part.split()[0] for part in parts} | {"fatal", "error"}
+        own = {part.split()[0] for part in parts}
+        if "git" in own:  # git words its own failures "fatal:" / "error:"; a displayed file may too, other readers never
+            own |= {"fatal", "error"}
         return "\n".join(line for line in text[:20000].splitlines()
                          if line.split(":", 1)[0] in own and ":" in line)
     return "\n".join(line for line in text[:20000].splitlines() if not QUOTED_LINE.match(line))
@@ -290,7 +313,7 @@ def event(index, tool, arguments, output):
         found = re.search(r"\bpath[\"']?\s*[:=]\s*[\"'`]([^\"'`]+)", arguments if isinstance(arguments, str) else "")
         args = {**args, "path": found.group(1)} if found else args
     log = re.search(r'(?:\blog=|"log":\s*")([^\s"]+)', text[:4000]) if kind == "agentic-run" else None
-    said = reported(tool, command, text)
+    said = reported(tool, command, without_content(text, command) if LOCAL_KIND.match(kind) else text)
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
             "tokens": output_tokens(output), "denied": bool(DENIAL.search(said)),
             "error": next((name for name, pattern in ERRORS if pattern.search(said)), ""),
@@ -432,8 +455,18 @@ TEST_OR_BUILD = re.compile(r"\b(pytest|unittest|npm (?:run )?test|pnpm test|yarn
 # A test or build piped into tail/head (exit status lost) whose result gates a following `&&` command.
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", re.S | re.M)
 _SEG = r"(?:[^;&\n]|&(?!&))*"  # within one command of an && chain (2>&1 allowed)
-MASKED_GATE = re.compile(r"^(?![^\n]*pipefail)[^;\n]*?" + TEST_OR_BUILD.pattern + _SEG + r"\|\s*(?:tail|head)\b"
+MASKED_GATE = re.compile(r"(?:^|(?<=;))[^;\n]*?" + TEST_OR_BUILD.pattern + _SEG + r"\|\s*(?:tail|head)\b"
                          + _SEG + r"&&", re.M)
+PIPEFAIL = re.compile(r"\bset\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o\s+pipefail\b")  # set -o / -euo pipefail
+
+
+def masked_gate(command):
+    """A gated test or build whose exit status a pipe lost; pipefail counts only if set before it."""
+    run = re.sub(r"(?:^|(?<=\s))#[^\n]*", "", HEREDOC.sub("", command or ""))  # script text and comments do not run
+    found = MASKED_GATE.search(run)
+    return bool(found) and not PIPEFAIL.search(run[:found.start()])
+
+
 RUNNER = re.compile(r"(?:\S*python[\d.]*\s+-m\s+|uv\s+run\s+|npx\s+|poetry\s+run\s+|\./|time\s+|timeout\s+\d+\s+)*")
 
 
@@ -751,7 +784,7 @@ def costs(session, events, top=3):
     position = {id(e): n for n, e in enumerate(events)}  # "i" counts requests; parallel calls share one
     for item, path in inspected:
         later = events[position[id(item)] + 1:]
-        later = [e for e in later if not LOCAL_KIND.match(e["kind"])]
+        later = [e for e in later if not LOCAL_KIND.match(e["kind"]) and e["i"] != item["i"]]  # same message: chosen together
         redone = False
         for other in later:
             if other["kind"] == "view_image":
@@ -808,7 +841,7 @@ def retro(session, top=3):
     reads = {}
     commands = {}
     for item in events:
-        if MASKED_GATE.search(HEREDOC.sub("", item["command"])):  # script text written, not run
+        if masked_gate(item["command"]):
             add("masked_gate", item, item["kind"])
         if item["kind"].startswith("agentic-"):
             continue

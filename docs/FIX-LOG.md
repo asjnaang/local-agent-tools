@@ -211,3 +211,26 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Fix:** output of commands that only display text (`cat`, `sed`, `rg`, `git diff/show/log`, `agentic-code`, `agentic-media pages/search`, read tools) counts only the reader's own complaint lines (`cat: /x: Operation not permitted`, `fatal:`). Other output skips `path:line:` hits, diff lines and numbered listings, but keeps a shell's own `zsh:1:` errors. A denial must read `...: Operation not permitted`. A test or build counts only as the command run (after `python -m`, `uv run`, `npx`, `./`), not as a word inside it. Kinds and subcommands ignore heredoc bodies.
 - **Verified:** a unit test covering each false case and each real one (failed before, passes after), and a traps case `retro: errors only quoted`. `scripts/retro-diff.py --base HEAD --events` on 37 real sessions showed 26 findings removed and none added. Every changed call was checked by hand. Two mistakes of my own were caught this way before commit: a filter that hid `zsh:1:` errors, and heredoc stripping that made different scripts count as retries (+40). Full suite passes. Efficiency 9/9 at 633 and traps 12/16 at 2078 against origin/main, no regressions.
 - **Commit:** this commit
+
+## 2026-12-10 — token-retro: tool answers read as failures, parallel calls as redos, pipefail by name
+
+- Where: local-agent-tools · branch review-fixes-codex · claude
+- Scope: all-agents (the retro parses every harness; found by an adversarial review of the earlier fixes)
+- **Problem:** four classifier errors. (1) `agentic-media text` returning a screenshot that says "No vision
+  model" was charged as the tool failing; OCR or search text also raised `local_tool_errors`. (2) `cat build.log`
+  showing `error: Operation not permitted` counted as a denial. (3) A local step and a whole read issued in
+  one message were charged as `redone_raw`. (4) `# pipefail` in a comment hid a masked gate, `set -o pipefail`
+  on an earlier line did not count, and a gate after `;` was never seen.
+- **Cause:** failure patterns ran on the tool's whole output, content included; `error`/`fatal` were kept for
+  every display command; redo order used result position, not the request; `pipefail` was a substring test
+  on one line, anchored at line start.
+- **Fix:** match failures on the tool's own report (JSON minus content keys; display commands minus quoted
+  lines; other text whole, since `agentic-run` numbers the errors of what it ran); keep `error`/`fatal` only
+  for `git`; skip calls from the same request; `masked_gate()` strips comments and heredocs and looks for
+  `set ... pipefail` before the match. `retro-diff.py` now compares costs and per-call failures too.
+- **Verified:** new direct classifier tests fail on f36e095 and pass; the earlier end-to-end tests had passed
+  with these bugs because thresholds hid single calls. retro-diff on 37 real sessions: one rise, a real
+  `... && pytest | tail -1 && git commit` after `;`. A first fix dropped a real `agentic-run` "Model absent"
+  failure; retro-diff caught it and the text filter was narrowed. Full suite OK; efficiency 9/9 (633), traps
+  12/16 (2078), no regressions.
+- **Commit:** this commit
