@@ -36,10 +36,21 @@ From AGENTS.md; nothing here relaxes it.
    "another tool has it" and "might be useful" are not reasons.
 2. **Case first**: add the savings row (`benchmarks/savings.py`) and a trap case
    (`benchmarks/traps`) that the current tools fail or do worse on, before adding the tool.
+   - The savings row measures the route the router already recommends for that input on the same
+     input (for example `git diff --name-status` then `git diff -- FILE`, or a scoped `rg`), not only
+     a read of the whole input. If the new tool doesn't beat that route, its case must rest on a
+     situation where it does (bounds, encodings, conflicts) or it is recorded as a loser.
+   - The trap is a real case where the old route misleads or floods context (a huge conflict, a
+     CRLF change, a YAML anchor, a look-alike name). Failing only because the command is missing
+     does not count, and the expected facts are never the new tool's own output format.
+   - Each item also runs a small set of tricky inputs (encodings, line endings, empty, huge,
+     malformed) through the new path.
 3. **No regressions**: `record.py efficiency --base origin/main` and `record.py traps --base origin/main`
    pass; model or engine changes also run the matched rerun (candidate, current default and best
    earlier config, two or more runs each, win larger than the spread).
 4. **Licence and pinning**: permissive licence (`scripts/check-licenses.py`), pinned with hashes.
+   Exception: a Homebrew formula (for example `yq`) can't be hash-pinned by the catalog; it is
+   installed by formula name and its install check confirms the expected tool and version family.
    Copyleft tools go to the `alternatives` profile only, never the defaults.
 5. **Optional by default**: new tools join an install profile (`code`, `data`, `media`, ...), not the
    core, unless the core needs them. Installers stay Python 3.9 compatible and never install without
@@ -88,6 +99,12 @@ From AGENTS.md; nothing here relaxes it.
   one that wins; Serena's tool descriptions cost tokens on every session, so it must win by more than
   that overhead on a small repo too, or it goes in an opt-in profile.
 - Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
+- Outcome: `agentic-code refs` won. On a 41-file repo, finding every caller costs 399 tokens against
+  8,067 for `rg` hits plus confirming reads; both it and Serena found every call and no look-alikes.
+  Serena cost more tokens per query and about 2.5 to 3 s against 0.06 s, and its lock fails the
+  licence check (about 50 dependencies without a licence identifier) with no installer for an
+  optional Python lock. Serena is not shipped and is recorded as a measured loser; it can come back
+  only if `refs` falls short on a real repo.
 
 ### 2. `tool-session-budget` — restart at the right moment (P1)
 - The cost of a request is the whole context re-sent, so a long session burns quota per turn even far
