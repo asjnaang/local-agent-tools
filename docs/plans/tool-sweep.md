@@ -55,7 +55,7 @@ From AGENTS.md; nothing here relaxes it.
 | Input | Current route | Gap | Candidate (licence) | Priority |
 | --- | --- | --- | --- | --- |
 | Code, any language (incl. `.kt`, `.swift`, `.ts`) | `rg`, `agentic-code outline/symbol` (Python AST; `ast-grep` for others) | no "who calls this" or "go to definition" across files; agents read ranges with `sed` | **Serena** MCP (MIT, language-server backed, 40+ languages), or `agentic-code refs` built on `ast-grep` | P1 |
-| Long reading sessions | rules say fresh session per phase | nothing measures or nudges it | `agentic-usage` flag when a session's re-read cost passes a threshold | P1 |
+| Long sessions | rules say fresh session per phase | one fixed threshold for every model; no phase detection | `agentic-usage` window-aware, phase-aware restart advice with the cost each way | P1 |
 | Web pages, docs sites | cloud web fetch or raw `curl` | no main-content extraction | **trafilatura** (Apache-2.0) in `agentic-media` (`web URL`, cached, cited) | P1 |
 | git diffs | `git diff` whole | large diffs pasted whole | `agentic-run`-style budget: `--stat` first, then per file and hunk (no new dependency) | P2 |
 | Word, PowerPoint, Excel, EPUB | `pandoc` (GPL, optional) for .docx only | .pptx, .xlsx, .epub uncovered | **MarkItDown** (MIT) in `agentic-media index/search` | P2 |
@@ -89,11 +89,27 @@ From AGENTS.md; nothing here relaxes it.
   that overhead on a small repo too, or it goes in an opt-in profile.
 - Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
 
-### 2. `tool-session-budget` — make long sessions visible (P1)
-- `agentic-usage` reports when one session's re-read cost passes a threshold and suggests a fresh
-  session with a compact seed (`local-compact`). The threshold is set from the 121-session data.
-- Done when: a fixture test with a long and a short session, the look-alike case (a long session with
-  small outputs), and the retro-diff check in AGENTS.md.
+### 2. `tool-session-budget` — restart at the right moment (P1)
+- The cost of a request is the whole context re-sent, so a long session burns quota per turn even far
+  below the model's window. Quality is a separate limit: the window size decides when length starts
+  to hurt answers. The rule to encode: **restart when the work changes, not at a fixed size.**
+- Replace the fixed `long_session` finding in `agentic-usage retro` with:
+  - **harness- and window-aware thresholds**: the quality ceiling is a share of the model's window
+    (the owner's working rule: about 60%), read from the session's model, never one number for all;
+  - **cost of continuing against restarting**: current context per request against a fresh
+    session's baseline (system prompt, tools and rules, mostly cached) plus the task context it
+    would need back; report the estimated tokens per request each way;
+  - **phase change detection**: a new repo or working directory, a new branch, or a topic with no
+    overlap in files touched since the last milestone; flag "unrelated work in a long context"
+    there, not at a request count;
+  - a suggestion that names the cheaper move: stay, `/compact`, or write the handoff
+    (`local-compact`) and start fresh.
+- Case first: fixtures for (a) a long session on one task (no flag), (b) a short session that
+  switches repos (flag at the switch), (c) a 1M-window model at 25% vs a 200K model at 60%,
+  and the look-alike: a long session whose later phases reuse the same files (no flag).
+- Done when: the fixtures pass, `scripts/retro-diff.py --base origin/main --events` on real sessions
+  shows each changed call checked by hand (AGENTS.md), and the token-retro skill reports the trade-off
+  with numbers instead of a fixed "start fresh".
 
 ### 3. `tool-web-extract` — web pages to main text (P1)
 - `agentic-media web URL` (or `index` on a saved `.html`): trafilatura main text, cached by URL and
