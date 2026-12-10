@@ -234,3 +234,14 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
   failure; retro-diff caught it and the text filter was narrowed. Full suite OK; efficiency 9/9 (633), traps
   12/16 (2078), no regressions.
 - **Commit:** this commit
+
+## 2026-12-10 — agentic-rules-bench: a case deleted with its rule passed
+
+- Where: local-agent-tools · branch review-fixes-codex · claude
+- Scope: all-agents (any repo that benchmarks its rules)
+- **Problem:** removing a rule and its case from `rules-bench.json` in one change reported no regression.
+- **Cause:** the working-tree case file scored both sides, so the case was absent from the base too.
+- **Fix:** read the case file at the base with `git show` (fall back to the current one when the base has
+  none or it does not parse) and score the base with it; `compare` then lists the case as removed.
+- **Verified:** new test fails on the previous commit and passes; rules-bench suite OK.
+- **Commit:** this commit

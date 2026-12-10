@@ -62,6 +62,15 @@ class RulesBenchTests(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn('REGRESSION: leak check rule: passed at the base, fails now', out)
 
+    def test_deleting_a_case_together_with_its_rule_is_a_regression(self):
+        """The base is scored with its own case file, so a case removed from the manifest still counts."""
+        self.edit(RULES.replace('run the leak check', 'tidy up'))
+        cases = {**CASES, 'cases': [c for c in CASES['cases'] if c['name'] != 'leak check rule']}
+        (self.root / 'rules-bench.json').write_text(json.dumps(cases))
+        rc, out = self.run_cli()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('case removed: leak check rule', out)
+
     def test_growth_needs_a_gained_case(self):
         self.edit(RULES + '- Prefer small reversible commits.\n')
         rc, out = self.run_cli()
