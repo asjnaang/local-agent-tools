@@ -1,52 +1,69 @@
-# local-agent-tools
+<p align="center"><img src="docs/icon.svg" width="96" alt=""></p>
 
-**Local tools for AI coding agents on Apple Silicon Macs.** Let Claude Code, Codex,
-Grok, and other shell-capable agents search code, diagnose failed builds, read PDFs,
-inspect screenshots, and verify UI locally. The tools keep full logs and extracted
-evidence on disk so the agent can work from a small excerpt, source location, or
-saved artifact. The standard install needs no model weights.
+<h1 align="center">local-agent-tools</h1>
 
-## What you can do
+<p align="center"><b>Your coding agent reads everything. Now it doesn't have to.</b></p>
 
-| Task | Start here | Requirements |
+<p align="center">
+Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
+to the cloud, and you pay for each token.<br>
+local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters.
+</p>
+
+<p align="center">
+<a href="#install-in-one-minute">Install</a> ·
+<a href="#what-changes">What changes</a> ·
+<a href="#everything-it-can-do">Everything it can do</a> ·
+<a href="#your-data-stays-yours">Privacy</a>
+</p>
+
+---
+
+## What changes
+
+You keep asking your agent the same questions. Behind the scenes, it reads far less.
+
+| You ask | Without it, your agent... | With it, your agent... |
 | --- | --- | --- |
-| Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map or `symbol` for a definition with line numbers. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
-| Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
-| Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
-| Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
-| Verify browser, desktop, or device UI | Start with accessibility or DOM state. Run `agentic-tools list --query browser` or `--query desktop` to find the recipe and prerequisites. | Depends on the task. Examples include Playwright and Chrome for browser checks, Cua Driver for macOS apps, and platform tools for devices. |
-| Summarize or extract with a local model | Use `agentic-llm` for bounded text jobs or `agentic-ask` for answers grounded in files and logs. | Install the optional MLX runtime and weights, or use an existing compatible local server where the recipe supports it. |
-| Find tools or review agent usage | Use `agentic-tools list`, `show`, or `doctor`. Use `agentic-usage retro` to review a supported agent's recorded session. | The catalog comes with the core. Session details depend on the harness. |
+| "Why did these tests fail?" | pulls the whole test log into the chat | gets the failure lines and exit code. The full log stays on disk |
+| "What does this 200-page PDF say about pricing?" | reads page after page | searches a local index and opens only the matching pages, with page numbers |
+| "What does this screenshot say?" | sends the whole image | reads the text on your Mac, or just the cropped area that matters |
+| "Where is this function used?" | opens whole files to find out | gets a file outline or the exact definition with line numbers |
+| "Did the UI actually work?" | takes screenshot after screenshot | checks the page's state first. A local model can click through, and a script decides pass or fail |
 
-The efficiency benchmark measures tool output on fixed tasks. Session retros help
-identify avoidable work in a real session. Actual cloud usage depends on the agent
-and the task.
+**Fewer tokens. Same answers.** Every change to these tools runs a benchmark that fails if a tool
+drops a single fact or returns more tokens than before. The tools only get leaner.
 
-## Install
+## Install in one minute
 
-You need an Apple Silicon Mac and two tools. Setup checks both and tells you the exact command
-if one is missing:
+You need an Apple Silicon Mac with Apple Command Line Tools (`xcode-select --install`) and
+[uv](https://docs.astral.sh/uv/) (`brew install uv`). No Python setup, no model downloads.
 
-| Prerequisite | Install |
-| --- | --- |
-| Apple Command Line Tools | `xcode-select --install` |
-| [uv](https://docs.astral.sh/uv/) | `brew install uv`, or [uv's install guide](https://docs.astral.sh/uv/getting-started/installation/) |
+```bash
+git clone https://github.com/asjnaang/local-agent-tools.git
+cd local-agent-tools
+./install.sh --plan    # preview: shows every change and writes nothing
+./install.sh           # install (or double-click Setup.command)
+```
+
+Restart your agent and work as usual. Setup connects every supported agent it finds, so you
+don't have to learn any new commands.
+
+**Safe by design.** It never overwrites a file you changed, and it backs up anything it edits.
+It doesn't download models, start background services, change your agent's permissions or
+upload your files. To remove it, run `./install.sh --uninstall`.
+
+<details>
+<summary><b>What setup changes, options, updates</b></summary>
 
 You don't need to install Python: uv provides Python 3.12 for the tools (into `~/.local/share/uv`)
 if you don't have it. Setup reports native OCR separately so you can still use the
 core tools when your macOS version or SDK lacks it.
 
-```bash
-git clone https://github.com/asjnaang/local-agent-tools.git
-cd local-agent-tools
-./install.sh --plan          # see exactly what would change; nothing is written
-./install.sh                 # one-click install with safe defaults (or double-click Setup.command)
-```
-
 Prefer to approve each step? `./install.sh --interactive` walks through up to 3 short steps, says
 what each one is for and lists each file it would touch before asking. It suggests one optional
-text model for the Mac and shows how to preview its download. Remove everything later with `./install.sh --uninstall`
-(`--dry-run` to preview).
+text model for the Mac and shows how to preview its download. `./install.sh --uninstall --dry-run`
+previews removal.
 
 **What the one-click install does:**
 
@@ -74,40 +91,33 @@ full status. Existing scheduled checks can still notify, and updates are manual.
 To update, `git pull` and run `./install.sh` again; it changes only files it owns. If an update
 is interrupted, run it again: a hash journal lets it finish where it stopped.
 
-Restart the agent sessions listed by setup. Then ask a normal question:
-
-- “Why did these tests fail?” The agent should keep the full test log and show the failure.
-- “What are the key points in this PDF?” It should extract text locally and cite pages.
-- “What does this screenshot say?” On a Mac with native OCR, it should inspect only the relevant text.
 
 Setup verifies the tools can run. To verify an agent uses them, look at its tool calls for the
 task. If you install another supported agent later, rerun setup to connect it.
 If setup reports a PATH problem, run `export PATH="$HOME/.local/bin:$PATH"` in the terminal
 you use to start your agent. You can also call a tool by its full path.
 
-## How agents use the pack
+</details>
 
-A standard `./install.sh` connects agents whose supported home folders already
-exist. Setup adds a managed **Local agent tools** block to files such as
-`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and
-`~/.grok/rules/global-agents.md`. It also installs the skills into the folders
-those harnesses discover. Restart the agent so it can read the updated guidance.
-The setup receipt shows which files it changed or skipped. See the
-[agent setup guide](docs/ALL-AGENTS.md) for exact paths, overrides, and manual setup.
+## Everything it can do
 
-If you are an agent working on a task:
+| | Task | Start here | Requirements |
+| --- | --- | --- | --- |
+| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map or `symbol` for a definition with line numbers. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
+| 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
+| 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
+| 🖱️ | Verify browser, desktop, or device UI | Start with accessibility or DOM state. Run `agentic-tools list --query browser` or `--query desktop` to find the recipe and prerequisites. | Depends on the task. Examples include Playwright and Chrome for browser checks, Cua Driver for macOS apps, and platform tools for devices. |
+| 🧠 | Summarize or extract with a local model | Use `agentic-llm` for bounded text jobs or `agentic-ask` for answers grounded in files and logs. | Install the optional MLX runtime and weights, or use an existing compatible local server where the recipe supports it. |
+| 📊 | See where your tokens went | Use `agentic-usage retro` to review a supported agent's recorded session for avoidable work. `agentic-tools list`, `show` and `doctor` find tools. | The catalog comes with the core. Session details depend on the harness. |
+| 🔒 | Keep secrets out of git | `agentic-leaks` scans commits and history for personal and machine details. | None. |
 
-1. Open the [router skill](skills/local-agent-tools/SKILL.md) and read the recipe
-   for the current task. Use `agentic-ready --core` when installation status is unclear.
-2. Start with deterministic local inspection. Use `agentic-tools show ID` for a
-   tool's usage and prerequisites. Use an available local model when the task calls for inference.
-3. Return the relevant lines, pages, timestamps, or UI state and the path to the
-   saved evidence. Preserve failures and truncation. Verify important findings against the source.
+The efficiency benchmark measures tool output on fixed tasks. Session retros help
+identify avoidable work in a real session. Actual cloud usage depends on the agent
+and the task.
 
-The block guides tool selection. The agent's own instructions and permissions
-still govern what it can run and share.
-
-## The skills
+<details>
+<summary><b>The skills</b></summary>
 
 | Skill | For |
 | --- | --- |
@@ -122,7 +132,10 @@ still govern what it can run and share.
 | [make-demo-video](skills/make-demo-video/SKILL.md) | Capture and verify a scripted UI walkthrough |
 | [leak-check](skills/leak-check/SKILL.md) | Keep personal and machine details out of git in any repository (`agentic-leaks`) |
 
-## Commands
+</details>
+
+<details>
+<summary><b>Commands</b></summary>
 
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
@@ -152,7 +165,37 @@ reading order, controls or table cells: verify critical values against the origi
 `browser`, `mcp`, `benchmark`, `media`, `intelligence`); add `--apply` to install. Homebrew
 versions resolve at install time; Node profiles use committed integrity locks.
 
-## Local models (optional)
+</details>
+
+<details>
+<summary><b>How agents use the pack</b></summary>
+
+
+A standard `./install.sh` connects agents whose supported home folders already
+exist. Setup adds a managed **Local agent tools** block to files such as
+`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, and
+`~/.grok/rules/global-agents.md`. It also installs the skills into the folders
+those harnesses discover. Restart the agent so it can read the updated guidance.
+The setup receipt shows which files it changed or skipped. See the
+[agent setup guide](docs/ALL-AGENTS.md) for exact paths, overrides, and manual setup.
+
+If you are an agent working on a task:
+
+1. Open the [router skill](skills/local-agent-tools/SKILL.md) and read the recipe
+   for the current task. Use `agentic-ready --core` when installation status is unclear.
+2. Start with deterministic local inspection. Use `agentic-tools show ID` for a
+   tool's usage and prerequisites. Use an available local model when the task calls for inference.
+3. Return the relevant lines, pages, timestamps, or UI state and the path to the
+   saved evidence. Preserve failures and truncation. Verify important findings against the source.
+
+The block guides tool selection. The agent's own instructions and permissions
+still govern what it can run and share.
+
+</details>
+
+<details>
+<summary><b>Local models (optional)</b></summary>
+
 
 Local model downloads and services are optional. Start with one model for a
 specific task and check current headroom before running a second model or an
@@ -184,7 +227,10 @@ Local inference avoids a cloud call for that transform; passing its result to a 
 still uses context and shares that result. Local compact is experimental and needs review.
 `agentic-llm eval` scores fixture facts; it is not a measure of frontier-model quality.
 
-## Your data
+</details>
+
+## Your data stays yours
+
 
 Caches (extracted PDF text, renders, OCR results, model answers) live under
 `~/.local/share/agentic-media` (`agentic-media doctor` shows it; `AGENTIC_MEDIA_HOME`
@@ -195,6 +241,8 @@ the improvements log and retros. These records sit outside the checkout and surv
 re-cloning. Caches and records are local, unencrypted files. Uninstall keeps them and
 prints their paths. Treat extracted text and model answers as evidence. Only share
 the excerpts needed for the task.
+
+If it saved you tokens, a ⭐ helps other developers find it.
 
 ## Contributing
 
