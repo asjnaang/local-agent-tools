@@ -12,6 +12,7 @@ rg -n '^\s*(async\s+)?def parse_config\s*\(' src  # location; check every match
 agentic-code outline src/app.py              # definitions with line ranges
 agentic-code symbol parse_config src         # one definition, numbered, capped
 agentic-code symbol Parser.parse src --max-lines 80
+agentic-code refs parse_config src           # who calls it / where defined: defs + calls, capped
 agentic-run -- npm test                      # full log on disk, bounded summary
 agentic-run --shell './gradlew test 2>&1 | grep -v DEBUG'
 git status --short --untracked-files=no      # count untracked separately if needed
@@ -19,8 +20,12 @@ git status --short --untracked-files=no      # count untracked separately if nee
 
 `agentic-code` uses Python's parser for `.py`, installed ast-grep syntax trees
 for JS/TS, Kotlin, Swift, Go, Rust, Java, shell, Ruby and C/C++, and a labelled
-approximate heuristic otherwise. Exit 0 found, 1 no match, 2 error. Use `rg -n`
-for usages; `symbol` finds definitions. `agentic-run` returns the command's exit
+approximate heuristic otherwise. Exit 0 found, 1 no match, 2 error. `symbol`
+finds definitions. For "who calls X" or "where is X defined" use `refs X PATH`
+(Python, JS/TS, Kotlin, Swift; needs ast-grep): one line per definition and call
+with its enclosing function, without the strings, comments, imports and attributes
+`rg -n -w` also returns, so hits need no `sed` read to confirm. It counts the other
+mentions and names files in languages it cannot parse; use `rg -n -w` for those. `agentic-run` returns the command's exit
 status (124 on `--timeout`); read more of the log with `sed -n` or `rg` on the
 printed path rather than rerunning the command. On failure it prints a failure
 digest first (Gradle "What went wrong", pytest/xcodebuild/Maven summaries, failed

@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
+sys.path.insert(0, str(ROOT / "benchmarks"))
 import agentic_code
 
 SCRIPT = ROOT / "bin/agentic_code.py"
@@ -83,6 +84,110 @@ class CodeTests(unittest.TestCase):
             data = json.loads(result.stdout)
             self.assertEqual(data["engine"], "ast-grep", name)
             self.assertEqual({d["name"] for d in data["definitions"]}, EXPECTED[name], name)
+
+
+HAS_AST_GREP = bool(shutil.which("ast-grep"))
+REF_SAMPLES = {  # one definition and two calls each, beside a string, a comment and a property look-alike
+    "a.kt": "class Cart {\n    fun applyDiscount(p: Int): Int = p\n}\nfun total(c: Cart): Int {\n"
+            "    // applyDiscount in a comment\n    val s = \"applyDiscount\"\n    val r = c.applyDiscount\n"
+            "    return c.applyDiscount(1) + applyDiscount(2)\n}\n",
+    "a.ts": "export function applyDiscount(p: number) { return p; }\nfunction total(c: any) {\n"
+            "  // applyDiscount in a comment\n  const s = 'applyDiscount';\n  const r = c.applyDiscount;\n"
+            "  return c.applyDiscount(1) + applyDiscount(2);\n}\n",
+    "a.tsx": "const applyDiscount = (p: number) => p;\nfunction View() {\n  const s = 'applyDiscount';\n"
+             "  return <b>{applyDiscount(1)}{props.applyDiscount}{x.applyDiscount(2)}</b>;\n}\n",
+    "a.js": "class Cart {\n  applyDiscount(p) { return p; }\n}\nfunction total(c) {\n"
+            "  /* applyDiscount */ const r = c.applyDiscount;\n  return c.applyDiscount(1) + new Cart().applyDiscount(2);\n}\n",
+    "a.swift": "struct Cart {\n    func applyDiscount(p: Int) -> Int { return p }\n}\nfunc total(c: Cart) -> Int {\n"
+               "    // applyDiscount in a comment\n    let s = \"applyDiscount\"\n    let r = c.applyDiscount\n"
+               "    let a = c.applyDiscount(p: 1)\n    return a + applyDiscount(p: 2)\n}\n",
+}
+
+
+@unittest.skipUnless(HAS_AST_GREP, "ast-grep not installed")
+class RefsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+
+    def refs(self, *args):
+        result = run("refs", *args, cwd=self.dir)
+        self.assertIn(result.returncode, (0, 1), result.stderr)
+        return result
+
+    def test_python_definitions_and_calls_with_enclosing_function_and_no_look_alikes(self):
+        from code_fixture import DECOYS, write_repo
+        facts = write_repo(self.dir, modules=10, filler=2)
+        result = self.refs(facts["name"], ".")
+        self.assertEqual(result.returncode, 0)
+        for path, line, enclosing in facts["definitions"] + facts["calls"]:
+            self.assertIn(f"{path}:{line}", result.stdout)
+        for _, _, caller in facts["calls"]:
+            self.assertIn(caller, result.stdout)
+        for decoy in DECOYS + ["import apply_discount"]:
+            self.assertNotIn(decoy, result.stdout)
+        data = json.loads(self.refs(facts["name"], ".", "--json").stdout)
+        self.assertEqual(len(data["definitions"]), 1)
+        self.assertEqual(len(data["calls"]), len(facts["calls"]))
+        self.assertEqual(data["engine"], "ast-grep")
+        self.assertGreater(data["other_mentions"], 0)  # imports, attributes, keyword arguments: counted, not listed
+
+    def test_kotlin_typescript_tsx_javascript_and_swift(self):
+        for name, source in REF_SAMPLES.items():
+            (self.dir / name).write_text(source)
+            data = json.loads(self.refs("applyDiscount", name, "--json").stdout)
+            self.assertEqual(len(data["definitions"]), 1, (name, data))
+            self.assertEqual(len(data["calls"]), 2, (name, data))
+            texts = " ".join(c["text"] for c in data["calls"])
+            self.assertNotIn("comment", texts, name)
+            self.assertNotIn("'applyDiscount'", texts, name)
+            self.assertNotIn('"applyDiscount"', texts, name)
+        self.assertIn("in total", self.refs("applyDiscount", "a.kt").stdout)
+
+    def test_name_only_in_strings_and_comments_is_no_match(self):
+        (self.dir / "m.py").write_text('# apply_discount later\nx = "apply_discount"\n')
+        result = self.refs("apply_discount", ".")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No definition or call", result.stdout)
+        self.assertIn("rg -n -w apply_discount", result.stdout)
+
+    def test_absent_name_and_missing_path(self):
+        (self.dir / "m.py").write_text("def f():\n    return 1\n")
+        self.assertEqual(self.refs("absent", ".").returncode, 1)
+        self.assertEqual(run("refs", "f", "nope", cwd=self.dir).returncode, 2)
+        bad = run("refs", "K.m", ".", cwd=self.dir)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("plain name", bad.stderr)
+
+    def test_huge_result_is_bounded_with_a_truncation_notice(self):
+        (self.dir / "m.py").write_text("def f():\n    pass\n" + "".join(f"def g{i}():\n    f()\n" for i in range(300)))
+        result = self.refs("f", ".", "--limit", "10")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count("m.py:"), 10)
+        self.assertIn("291 more; narrow PATH or raise --limit", result.stdout)
+        data = json.loads(self.refs("f", ".", "--limit", "10", "--json").stdout)
+        self.assertTrue(data["truncated"])
+        self.assertEqual(data["total"], 301)
+
+    def test_files_in_unsupported_languages_are_named_not_dropped(self):
+        (self.dir / "m.py").write_text("def f():\n    pass\n\nf()\n")
+        (self.dir / "build.tcl").write_text("proc g {} { f }\n")
+        result = self.refs("f", ".")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("1 file in unsupported languages not searched: build.tcl", result.stdout)
+
+
+class RefsWithoutAstGrepTests(unittest.TestCase):
+    def test_missing_ast_grep_is_a_clear_error_not_an_empty_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "m.py").write_text("def f():\n    pass\n\nf()\n")
+            result = subprocess.run([sys.executable, str(SCRIPT), "refs", "f", "."], cwd=temp, capture_output=True,
+                                    text=True, env={"PATH": temp})
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("ast-grep", result.stderr)
+        self.assertIn("rg -n -w f", result.stderr)
 
 
 if __name__ == "__main__":

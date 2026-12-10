@@ -64,6 +64,15 @@ def cases(tmp):
     yield ('Map a large file before editing', text_tokens(source.read_text()),
            run(code + ['outline', str(source)]), ['def records', 'def claude_sessions'])
 
+    from code_fixture import write_repo
+    repo = tmp / 'repo'
+    refs = write_repo(repo)
+    hits = run(['rg', '-n', '-w', refs['name'], '.'], cwd=repo)
+    yield (f"Find every caller of a function across a {sum(1 for _ in repo.rglob('*.py'))}-file repo",
+           text_tokens(hits + confirm_reads(repo, hits)),
+           run(code + ['refs', refs['name'], '.'], cwd=repo),
+           [f'{path}:{line}' for path, line, _ in refs['definitions'] + refs['calls']])
+
     if not MEDIA_PY:
         print('agentic-media runtime not found: PDF and screenshot rows skipped', file=sys.stderr)
         return
@@ -87,6 +96,26 @@ def cases(tmp):
                 str(tmp / 'crop.png')]).split()
     yield ('Read one panel of a Retina screenshot (estimate)', image_tokens(2880, 1800),
            image_tokens(*map(int, size)) if len(size) == 2 else 0, [])
+
+
+def confirm_reads(root, hits, context=10):
+    """The `sed -n` ranges an agent reads to tell a real call from a look-alike: each hit +-10 lines,
+    overlapping ranges in one file read once."""
+    spans = {}
+    for hit in hits.splitlines():
+        path, line = hit.split(':')[:2]
+        spans.setdefault(path, []).append((max(1, int(line) - context), int(line) + context))
+    out = []
+    for path, ranges in spans.items():
+        lines = (root / path).read_text().splitlines()
+        merged = []
+        for start, stop in sorted(ranges):
+            if merged and start <= merged[-1][1] + 1:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], stop))
+            else:
+                merged.append((start, stop))
+        out += [line for start, stop in merged for line in lines[start - 1:stop]]
+    return '\n'.join(out)
 
 
 def saved(before, after):

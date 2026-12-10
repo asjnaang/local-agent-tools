@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New `agentic-code refs NAME [PATH...]` answers "who calls X / where is X defined" across files in Python, JavaScript, TypeScript, Kotlin and Swift: one line per definition and call with its enclosing function, built on ast-grep syntax trees, so the name in strings, comments, imports, attributes and keyword arguments is not listed (it is counted). Output is capped (`--limit`, with a notice), files in other languages are named as not searched, and a missing ast-grep is an error, not an empty result. Finding every caller in a generated 41-file repo: 8,067 tokens of `rg` hits plus confirming reads -> 399 (new `benchmarks/savings.py` row); the `code: look-alike callers` trap now passes.
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.
