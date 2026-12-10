@@ -62,7 +62,32 @@ def summarize(lines, args):
         half = args.errors // 2
         errors = errors[:args.errors - half] + [(None, f"… {len(errors) - args.errors} more matches "
                                                  "in the log")] + errors[-half:]
-    return errors, list(enumerate(lines[tail_start - 1:], tail_start))
+    return errors, collapse(list(enumerate(lines[tail_start - 1:], tail_start)))
+
+
+def collapse(numbered, keep=6):
+    """Fold runs of `keep`+ lines that differ only in numbers (PASSED, UP-TO-DATE, ok N) into first,
+    a marker and last. Error-like lines never fold: each one can be a different failure."""
+    out, run = [], []
+
+    def flush():
+        if len(run) >= keep:
+            out.extend([run[0], (None, f"… {len(run) - 2} similar lines ({run[1][0]}–{run[-2][0]}) in the log"), run[-1]])
+        else:
+            out.extend(run)
+        run.clear()
+
+    shape = None
+    for n, line in numbered:
+        s = None if ERROR.search(line) and not BENIGN.search(line) else re.sub(r"\d+", "#", line)
+        if s is None or s != shape:
+            flush()
+        shape = s
+        run.append((n, line))
+        if s is None:
+            flush()
+    flush()
+    return out
 
 
 def failure_digest(lines, since, root, limit=25):
@@ -179,10 +204,11 @@ def main(argv=None):
         print(f"-- error-like lines before the tail ({sum(1 for n, _ in errors if n)} shown):")
         for number, line in errors:
             print(f"{number:>7}: {clip(line, args.width)}" if number else f"         {line}")
-    if tail and len(tail) < len(lines):
-        print(f"-- last {len(tail)} lines:")
+    shown = len(lines) - tail[0][0] + 1 if tail else 0
+    if tail and shown < len(lines):
+        print(f"-- last {shown} lines:")
     for number, line in tail:
-        print(f"{number:>7}: {clip(line, args.width)}")
+        print(f"{number:>7}: {clip(line, args.width)}" if number else f"         {line}")
     return code
 
 

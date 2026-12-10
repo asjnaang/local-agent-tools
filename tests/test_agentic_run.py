@@ -35,6 +35,21 @@ class RunTests(unittest.TestCase):
         self.assertEqual(numbers, [11, 51, 171, 211])  # first and last matches survive the cap
         self.assertNotIn(21, numbers)  # "0 failed" is a counter, not an error
 
+    def test_repetitive_passing_lines_in_tail_collapse_but_failure_lines_stay(self):
+        suite = ("import sys\nfor i in range(1500): print(f'tests/test_m{i // 50}.py::test_{i} PASSED [{i // 15:3d}%]')\n"
+                 "for i in range(8): print(f'E   assert {i} == 120')\n"
+                 "print('FAILED tests/test_cart.py::test_total - assert 118 == 120')\nsys.exit(1)\n")
+        result = self.run_tool("--json", "--", sys.executable, "-c", suite)
+        data = json.loads(result.stdout)
+        texts = [t["text"] for t in data["tail"]]
+        self.assertLess(len(texts), 20)  # 31 near-identical PASSED lines become first, marker, last
+        self.assertTrue(any("similar lines" in t and t.startswith("…") for t in texts), texts)
+        for i in range(8):  # error-like lines never collapse, even when they share a shape
+            self.assertIn(f"E   assert {i} == 120", texts)
+        self.assertIn("FAILED tests/test_cart.py::test_total - assert 118 == 120", texts)
+        numbered = [t["line"] for t in data["tail"] if t["line"]]
+        self.assertEqual(numbered[-1], 1509)
+
     def test_gradle_failure_digest_and_junit_cases(self):
         work = Path(self.env["AGENTIC_RUN_DIR"]) / "proj"
         (work / "build/test-results").mkdir(parents=True)
@@ -55,7 +70,8 @@ class RunTests(unittest.TestCase):
         self.assertIn("Execution failed for task :app:test.", data["failures"])
         self.assertNotIn("Run with --stacktrace", data["failures"])
         self.assertIn("a.WallTest.moves: expected motion", data["failures"])
-        self.assertEqual(len(data["tail"]), 10)  # a digest shrinks the default tail
+        numbers = [t["line"] for t in data["tail"] if t["line"]]
+        self.assertEqual(numbers[-1] - numbers[0] + 1, 10)  # a digest shrinks the default tail
         self.assertFalse(any("restricted method" in e["text"] for e in data["errors"]))
 
     def test_short_output_is_printed_whole(self):
