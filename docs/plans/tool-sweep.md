@@ -1,0 +1,138 @@
+# Plan: tool sweep — cover every bulky input an agent reads
+
+Status: planned (2026-12-10). One branch per work item, each made from `main`. An agent picking this
+up reads AGENTS.md, CONTRIBUTING.md and IMPROVE.md first, then works one item at a time.
+
+## Goal
+
+Every kind of input that makes a coding agent burn cloud tokens has a local route that returns
+less and loses nothing. A tool lands only when it wins on the benchmark; the sweep exists so no
+input type is left uncovered by accident, not so the catalog grows.
+
+## Evidence: where tokens actually go
+
+`agentic-usage tools --harness all --since 2026-11-10` over 121 real sessions (Claude Code, Codex,
+Grok): about 676M tokens re-read from tool output (each output is re-sent on every later request
+until compaction).
+
+| Share | Source | What it means |
+| ---: | --- | --- |
+| ~50% | `sed`, `rg`, `grep`, `cat`, `Read`, `read_file` | reading code: ranges, whole files, broad searches |
+| ~5% | `python3` one-liners, `ls`, `wc`, `for` loops | ad hoc inspection |
+| ~4% | `git diff`, `git status`, `git log`, `git ls-files` | whole diffs and long listings |
+| ~4% | browser tool screenshots, web search and fetch | 1,500–3,900 tokens per call, the costliest per call |
+| ~2% | `agentic-run`, `agentic-media`, `agentic-code` | the local routes (already small) |
+
+Public reports agree: the main cost is conversation length (one analysis: 28K tokens per turn in
+short conversations, 360K in long ones), so session hygiene matters as much as any tool.
+
+**Order of work follows the evidence:** code navigation first, then web pages, then the rest.
+
+## The gate every candidate goes through
+
+From AGENTS.md; nothing here relaxes it.
+
+1. **Earns its place**: fewer tokens, less time, more correct, or safer, shown by a number. "Popular",
+   "another tool has it" and "might be useful" are not reasons.
+2. **Case first**: add the savings row (`benchmarks/savings.py`) and a trap case
+   (`benchmarks/traps`) that the current tools fail or do worse on, before adding the tool.
+3. **No regressions**: `record.py efficiency --base origin/main` and `record.py traps --base origin/main`
+   pass; model or engine changes also run the matched rerun (candidate, current default and best
+   earlier config, two or more runs each, win larger than the spread).
+4. **Licence and pinning**: permissive licence (`scripts/check-licenses.py`), pinned with hashes.
+   Copyleft tools go to the `alternatives` profile only, never the defaults.
+5. **Optional by default**: new tools join an install profile (`code`, `data`, `media`, ...), not the
+   core, unless the core needs them. Installers stay Python 3.9 compatible and never install without
+   the owner asking.
+6. **Routing**: the router skill and the right recipe name the tool for its input type, in one line.
+   Every tool added is one more thing the agent reads, so a tool that doesn't win is removed.
+7. **Losers are recorded** in the machine-local notes with their numbers, so nobody retries them blindly.
+8. Each item: CHANGELOG entry under Unreleased, a fix-log entry if it fixes a bug, one commit per
+   coherent change, no push without the owner.
+
+## Input sweep
+
+| Input | Current route | Gap | Candidate (licence) | Priority |
+| --- | --- | --- | --- | --- |
+| Code, any language (incl. `.kt`, `.swift`, `.ts`) | `rg`, `agentic-code outline/symbol` (Python AST; `ast-grep` for others) | no "who calls this" or "go to definition" across files; agents read ranges with `sed` | **Serena** MCP (MIT, language-server backed, 40+ languages), or `agentic-code refs` built on `ast-grep` | P1 |
+| Long reading sessions | rules say fresh session per phase | nothing measures or nudges it | `agentic-usage` flag when a session's re-read cost passes a threshold | P1 |
+| Web pages, docs sites | cloud web fetch or raw `curl` | no main-content extraction | **trafilatura** (Apache-2.0) in `agentic-media` (`web URL`, cached, cited) | P1 |
+| git diffs | `git diff` whole | large diffs pasted whole | `agentic-run`-style budget: `--stat` first, then per file and hunk (no new dependency) | P2 |
+| Word, PowerPoint, Excel, EPUB | `pandoc` (GPL, optional) for .docx only | .pptx, .xlsx, .epub uncovered | **MarkItDown** (MIT) in `agentic-media index/search` | P2 |
+| Browser state | snapshot-first recipe | agents still take screenshots (1.5K tokens each) | measure, then tighten the recipe or the guard; no new tool | P2 |
+| PDFs with complex tables | `agentic-media` (PDFium text), `scanned-tables.md` | table structure lost in text | **Docling** (MIT, heavy) as an opt-in engine, only if it wins the matched rerun | P3 |
+| YAML, TOML configs | `python3` one-liners, `sed` | no query tool like `jq` | **yq** (MIT) in the `data` profile | P3 |
+| CSV, Parquet, JSON | DuckDB, jq, SQLite | covered | none (xsv is unmaintained; DuckDB does more) | — |
+| Images, screenshots | `agentic-media` crop, OCR, sheet | covered | none | — |
+| Audio, video | `agentic-media frames/index` with on-device speech | accuracy in other languages unknown | **whisper.cpp** (MIT) only if it wins a matched rerun; **PySceneDetect** (BSD) only if it beats `frames` | P3 |
+| Diagrams (`show-me` plans, Mermaid) | written by hand, unchecked | a broken diagram is found by the reader | **@mermaid-js/mermaid-cli** (MIT) render and check in the design recipes | P3 |
+| Plain text, Markdown, logs | `rg`, `sed -n`, `agentic-run` | covered | none | — |
+| Repo overview | `rg --files`, `agentic-code outline` | covered | none (`tree`, `tokei`, Repomix rejected below) | — |
+
+### Rejected, with reasons
+
+- **Repomix and similar packers**: they put the whole repo in context, the opposite of this pack's goal.
+- **xsv**: unmaintained; DuckDB covers it with SQL.
+- **tree, fd, tokei**: `rg --files` and `agentic-code outline` already give structure with less output.
+- **htmlq**: needs the page's CSS selector up front; trafilatura finds the main content by itself.
+- **difftastic**: easier for people to read, but no fewer tokens than a budgeted `git diff`.
+- **semgrep**: heavy, and its rule licences complicate defaults; `ast-grep` covers structural search.
+
+## Work items (one branch each, in this order)
+
+### 1. `tool-code-nav` — cross-file code navigation (P1)
+- Case first: a savings row "find every caller of a function across a mid-size repo" (raw: `rg` hits
+  plus the `sed` ranges an agent reads to confirm) and a trap where text search returns a look-alike
+  name.
+- Try both: `agentic-code refs NAME` on `ast-grep` (no new dependency) and Serena over MCP. Keep the
+  one that wins; Serena's tool descriptions cost tokens on every session, so it must win by more than
+  that overhead on a small repo too, or it goes in an opt-in profile.
+- Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
+
+### 2. `tool-session-budget` — make long sessions visible (P1)
+- `agentic-usage` reports when one session's re-read cost passes a threshold and suggests a fresh
+  session with a compact seed (`local-compact`). The threshold is set from the 121-session data.
+- Done when: a fixture test with a long and a short session, the look-alike case (a long session with
+  small outputs), and the retro-diff check in AGENTS.md.
+
+### 3. `tool-web-extract` — web pages to main text (P1)
+- `agentic-media web URL` (or `index` on a saved `.html`): trafilatura main text, cached by URL and
+  hash, searchable like PDFs, citations with the URL.
+- Case first: savings row for a real-size docs page saved as a fixture (raw HTML against extracted
+  text, facts kept), and a trap page whose navigation repeats the needle.
+- Done when: rows pass, the licence check passes, and the router names it for web pages.
+
+### 4. `tool-git-diff-budget` — budgeted diffs (P2)
+- `agentic-run`-style: `--stat` summary, then the hunks for one file on request; no dependency.
+- Case first: a savings row for a 40-file diff where the question concerns one file.
+
+### 5. `tool-office-docs` — Word, PowerPoint, Excel, EPUB (P2)
+- MarkItDown behind `agentic-media index/search` for `.docx/.pptx/.xlsx/.epub`; pandoc stays the
+  optional fallback.
+- Case first: savings rows for a 40-slide deck and a multi-sheet workbook; a trap with a hidden sheet.
+
+### 6. `tool-browser-snapshots` — fewer screenshots (P2)
+- Measure screenshot share per session with `agentic-usage tools`; tighten the browser recipe or the
+  guard where a snapshot answers the question. No new tool unless measurement shows one is needed.
+
+### 7. `tool-yq` — YAML and TOML queries (P3)
+- Catalog entry in the `data` profile and a one-line recipe in `data.md`; savings row on a large
+  CI workflow file.
+
+### 8. `tool-media-engines` — whisper.cpp, PySceneDetect, Docling (P3)
+- Each one is a new engine: a matched rerun against the current route (two or more runs each, same
+  machine and session), added only when it wins by more than the spread and loses no case.
+
+### 9. `tool-diagrams` — check Mermaid before showing it (P3)
+- mermaid-cli renders the diagram the `show-me` plans include; a syntax error is caught before the
+  owner sees it. Opt-in, since it needs Node and a headless browser.
+
+## Hand-off notes for the implementing agent
+
+- Work in order; stop and report after each item with its numbers (before/after tokens, cases,
+  checks). The owner reviews each branch before the next merges.
+- Pinned Python dependencies go into the project's locks (`requirements*.lock`) with hashes.
+  System-wide installs (Homebrew, npm globals) need the owner's yes each time.
+- Keep machine details out of git (`agentic-leaks`, `tests/test_public_hygiene.py`).
+- Recheck the evidence table after items 1–3 with the same `agentic-usage tools` command and record
+  the new shares in the plan.
