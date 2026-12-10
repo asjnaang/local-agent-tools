@@ -67,7 +67,9 @@ def cases(tmp):
     from code_fixture import write_repo
     repo = tmp / 'repo'
     refs = write_repo(repo)
-    hits = run(['rg', '-n', '-w', refs['name'], '.'], cwd=repo)
+    # Without: the best text route, a call regex, plus the reads that tell a call from the same text in a
+    # string or comment and name the calling function.
+    hits = run(['rg', '-n', r'\b%s\s*\(' % refs['name'], '.'], cwd=repo)
     yield (f"Find every caller of a function across a {sum(1 for _ in repo.rglob('*.py'))}-file repo",
            text_tokens(hits + confirm_reads(repo, hits)),
            run(code + ['refs', refs['name'], '.'], cwd=repo),

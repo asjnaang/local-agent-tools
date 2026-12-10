@@ -128,8 +128,10 @@ class RefsTests(unittest.TestCase):
         for decoy in DECOYS + ["import apply_discount"]:
             self.assertNotIn(decoy, result.stdout)
         data = json.loads(self.refs(facts["name"], ".", "--json").stdout)
-        self.assertEqual(len(data["definitions"]), 1)
-        self.assertEqual(len(data["calls"]), len(facts["calls"]))
+        # By name, not resolved: same-name methods, a shadowing local and an unrelated module are listed too.
+        by_name_defs = sum("def" in kind for _, _, kind in facts["by_name"])
+        self.assertEqual(len(data["definitions"]), 1 + by_name_defs)
+        self.assertGreater(len(data["calls"]), len(facts["calls"]))
         self.assertEqual(data["engine"], "ast-grep")
         self.assertGreater(data["other_mentions"], 0)  # imports, attributes, keyword arguments: counted, not listed
 

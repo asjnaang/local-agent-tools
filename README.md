@@ -37,21 +37,22 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**98.8% fewer tokens across six everyday tasks, with every required fact kept.**
+**98.4% fewer tokens across six everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
 | Failing test run, 1,500 tests | 18,413 | 142 | 99.2% |
 | Find one function in a 1,373-line file | 18,151 | 154 | 99.1% |
 | Map a large file before editing | 18,151 | 412 | 97.7% |
-| Find every caller of a function across a 41-file repo | 8,067 | 399 | 95.0% |
+| Find every caller of a function across a 42-file repo | 5,483 | 892 | 83.7% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **133,816** | **1,554** | **98.8%** |
+| **All tasks** | **131,232** | **2,047** | **98.4%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
-would read otherwise: the whole log, file, PDF text or screenshot, or for callers every `rg` hit plus
-the lines around it read to tell a call from a look-alike. Text tokens are characters/4;
+would read otherwise: the whole log, file, PDF text or screenshot, or for callers every hit of a call
+regex (`rg -n '\bNAME\s*\('`) plus the lines around it, read to tell a call from the same text in a
+string or comment. Text tokens are characters/4;
 the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
