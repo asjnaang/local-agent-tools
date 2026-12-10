@@ -183,6 +183,26 @@
       "formula": "jq"
     },
     {
+      "id": "yq",
+      "purpose": "Query YAML and TOML configs and CI workflows by path",
+      "profiles": [
+        "data"
+      ],
+      "executables": [
+        "yq"
+      ],
+      "requires": [
+        "yq"
+      ],
+      "aliases": [
+        "yaml",
+        "toml"
+      ],
+      "recipe": "data.md",
+      "source": "https://github.com/mikefarah/yq",
+      "formula": "yq"
+    },
+    {
       "id": "python",
       "purpose": "Parse transform and validate local evidence",
       "profiles": [

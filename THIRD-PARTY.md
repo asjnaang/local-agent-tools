@@ -14,6 +14,7 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | agent-browser (optional locked browser profile) | Compact browser snapshots and interaction | [Apache-2.0](https://github.com/vercel-labs/agent-browser/blob/main/LICENSE) |
 | Chrome DevTools MCP (optional locked profile) | Browser debugging / performance | [Apache-2.0](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/LICENSE) |
 | ast-grep / actionlint / Gitleaks (optional Homebrew core tools) | Structural search / workflow checks / secrets audit | [ast-grep MIT](https://github.com/ast-grep/ast-grep/blob/main/LICENSE), [actionlint MIT](https://github.com/rhysd/actionlint/blob/main/LICENSE.txt), [Gitleaks MIT](https://github.com/gitleaks/gitleaks/blob/master/LICENSE) |
+| yq (optional Homebrew core tool, `data` profile) | YAML and TOML queries | [MIT](https://github.com/mikefarah/yq/blob/master/LICENSE) |
 | Hyperfine (optional Homebrew core tool) | Command timing | [MIT or Apache-2.0](https://github.com/sharkdp/hyperfine#license) |
 | mlx-optiq, mlx-mcp-server (optional sidekick, pinned) | Local model server and MCP bridge | See each project's license before enabling |
 | mlx-lm (optional isolated text runtime) | Local text inference | [MIT](https://github.com/ml-explore/mlx-lm/blob/main/LICENSE) |

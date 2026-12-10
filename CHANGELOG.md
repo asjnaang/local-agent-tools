@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `yq` (MIT, Homebrew core) joins the `data` install profile, found by `agentic-tools list --query yaml` or `toml`, with a one-line recipe in `data.md` for querying one YAML or TOML path instead of reading the file (`./install.sh` still installs nothing unless asked). `benchmarks/savings.py` gains a row: one job's matrix from a 635-line CI workflow, 5,881 tokens read whole against 17 with `yq` (skipped where `yq` is not installed).
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.

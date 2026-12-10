@@ -83,6 +83,8 @@ class ToolboxCLITests(unittest.TestCase):
     def test_query_matches_capability_aliases(self):
         cases = {
             'json': {'jq', 'python', 'duckdb'},
+            'yaml': {'yq'},
+            'toml': {'yq'},
             'pdf': {'mutool', 'pdftotext', 'qpdf', 'ocrmypdf', 'agentic-media'},
             'ocr': {'tesseract', 'ocrmypdf', 'agentic-media'},
             'video': {'ffmpeg', 'ffprobe'},
@@ -286,6 +288,16 @@ class ToolboxSafetyTests(unittest.TestCase):
             self.assertTrue(any(m.startswith('ffmpeg (LGPL/GPL') for m in manual))
             steps, _ = self.module.install_steps(catalog, 'media', Path(tmp), copyleft=True)
             self.assertIn('homebrew/core/ffmpeg', [s['argv'][-1] for s in steps])
+
+    def test_yq_installs_with_the_data_profile_and_is_routed_by_the_data_recipe(self):
+        catalog = self.module.load_catalog()
+        tool = next(t for t in catalog['tools'] if t['id'] == 'yq')
+        self.assertEqual((tool['profiles'], tool['recipe'], tool['formula']), (['data'], 'data.md', 'yq'))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.module.shutil, 'which', return_value=None):
+            steps, _ = self.module.install_steps(catalog, 'data', Path(tmp))
+        self.assertIn('homebrew/core/yq', [s['argv'][-1] for s in steps])
+        recipe = (ROOT / 'skills/local-agent-tools/references/data.md').read_text()
+        self.assertRegex(recipe, r'(?m)^yq .*(yaml|toml)')
 
     def test_installed_profile_with_an_older_lock_is_updated(self):
         # Executables present is not enough: a committed lock change must reach the installed profile.

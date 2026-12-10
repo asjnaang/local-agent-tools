@@ -11,6 +11,7 @@ A row whose facts are missing counts as no saving. Prints a Markdown table:
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,17 @@ def cases(tmp):
     yield ('Map a large file before editing', text_tokens(source.read_text()),
            run(code + ['outline', str(source)]), ['def records', 'def claude_sessions'])
 
+    yq = shutil.which('yq')
+    if yq:
+        workflow = tmp / 'ci.yml'
+        workflow.write_text(ci_workflow())
+        yield (f'Read one job\'s matrix from a {len(workflow.read_text().splitlines()):,}-line CI workflow',
+               text_tokens(workflow.read_text()),
+               run([yq, '.jobs.test | [.strategy.matrix, ."timeout-minutes"]', str(workflow)]),
+               ["'3.13'", 'macos-15', '45'])
+    else:
+        print('yq not installed: CI workflow row skipped', file=sys.stderr)
+
     if not MEDIA_PY:
         print('agentic-media runtime not found: PDF and screenshot rows skipped', file=sys.stderr)
         return
@@ -87,6 +99,22 @@ def cases(tmp):
                 str(tmp / 'crop.png')]).split()
     yield ('Read one panel of a Retina screenshot (estimate)', image_tokens(2880, 1800),
            image_tokens(*map(int, size)) if len(size) == 2 else 0, [])
+
+
+def ci_workflow():
+    """A realistic multi-job GitHub Actions workflow: 12 jobs, one of them the `test` matrix the task asks about."""
+    jobs = []
+    for name in (f'service-{i:02d}' for i in range(11)):
+        jobs.append(f"  {name}:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    env:\n      SERVICE: {name}\n"
+                    "    steps:\n      - uses: actions/checkout@v4\n"
+                    + ''.join(f"      - name: Step {n} for {name}\n        run: make {name} STEP={n} --jobs 4\n"
+                              f"        env:\n          CACHE_KEY: {name}-{n}-${{{{ hashFiles('{name}/**') }}}}\n"
+                              for n in range(1, 13)))
+    test = ("  test:\n    runs-on: ${{ matrix.os }}\n    timeout-minutes: 45\n    strategy:\n      fail-fast: false\n"
+            "      matrix:\n        os: [ubuntu-24.04, macos-15]\n        python: ['3.9', '3.12', '3.13']\n"
+            "    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n"
+            "        with:\n          python-version: ${{ matrix.python }}\n      - run: python -m unittest discover -s tests\n")
+    return "name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n" + test + '\n'.join(jobs)
 
 
 def saved(before, after):
