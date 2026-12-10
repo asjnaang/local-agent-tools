@@ -1,5 +1,6 @@
 """Definition-level reads must find the right span, stay bounded and fail clearly."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -172,15 +173,93 @@ class RefsTests(unittest.TestCase):
         self.assertTrue(data["truncated"])
         self.assertEqual(data["total"], 301)
 
-    def test_files_in_unsupported_languages_are_named_not_dropped(self):
+    def test_code_in_other_languages_is_named_and_prose_is_not(self):
         (self.dir / "m.py").write_text("def f():\n    pass\n\nf()\n")
-        (self.dir / "build.tcl").write_text("proc g {} { f }\n")
+        (self.dir / "x.go").write_text("package x\nfunc g() { f() }\n")
+        (self.dir / "README.md").write_text("Call f() first.\n")
+        (self.dir / "conf.json").write_text('{"f": 1}\n')
         result = self.refs("f", ".")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("1 file in unsupported languages not searched: build.tcl", result.stdout)
+        self.assertIn("1 file in unsupported languages not searched: x.go", result.stdout)
+        self.assertNotIn("README.md", result.stdout)
+        self.assertNotIn("conf.json", result.stdout)
+
+    def test_jsx_elements_are_calls_of_a_component(self):
+        (self.dir / "v.tsx").write_text(
+            "export function Foo() { return null; }\n"
+            "export function View() { return <div><Foo /><Foo></Foo>{Foo()}<ui.Foo /></div>; }\n")
+        data = json.loads(self.refs("Foo", ".", "--json").stdout)
+        self.assertEqual(len(data["calls"]), 4, data)
+        (self.dir / "w.jsx").write_text("function Foo() { return null; }\nconst v = <Foo />;\n")
+        self.assertEqual(len(json.loads(self.refs("Foo", "w.jsx", "--json").stdout)["calls"]), 1)
+
+    def test_decorators_callable_references_and_function_valued_members(self):
+        (self.dir / "d.py").write_text("def foo(f):\n    return f\n\n@foo\ndef g():\n    pass\n")
+        (self.dir / "d.ts").write_text("function foo(t: any) {}\nclass C {\n  @foo\n  m() {}\n}\n")
+        (self.dir / "d.kt").write_text("fun foo() = 1\nval a = ::foo\nval b = A::foo\n")
+        (self.dir / "d.js").write_text("const o = { foo: function () {} };\nclass K {\n  foo = () => 1;\n}\n")
+        kinds = {}
+        for name in ("d.py", "d.ts", "d.kt", "d.js"):
+            data = json.loads(self.refs("foo", name, "--json").stdout)
+            kinds[name] = sorted(r["kind"] for r in data["definitions"] + data["calls"])
+        self.assertEqual(kinds, {"d.py": ["def", "ref"], "d.ts": ["def", "ref"], "d.kt": ["def", "ref", "ref"],
+                                 "d.js": ["def", "def"]})
+
+    def test_a_minified_line_shows_the_call_site(self):
+        (self.dir / "app.js").write_text("function f() {}\n" + "var a=1;" * 200 + "f(42);" + "var b=2;" * 200 + "\n")
+        call = json.loads(self.refs("f", ".", "--json").stdout)["calls"][0]
+        self.assertIn("f(42)", call["text"])
+        self.assertLess(len(call["text"]), 200)
+
+    def test_skipped_directories_are_skipped_with_or_without_rg(self):
+        (self.dir / "m.py").write_text("def f():\n    pass\n")
+        for skipped in ("build", "node_modules"):
+            (self.dir / skipped).mkdir()
+            (self.dir / skipped / "gen.py").write_text("f()\n")
+        result = self.refs("f", ".")
+        self.assertNotIn("gen.py", result.stdout)
+
+    def test_definitions_name_their_class(self):
+        (self.dir / "m.py").write_text("class Ledger:\n    def f(self):\n        pass\n")
+        self.assertIn("Ledger.f", self.refs("f", ".").stdout)
+
+
+def fake_tool(directory, name, script):
+    directory.mkdir(exist_ok=True)
+    (directory / name).write_text("#!/bin/sh\n" + script)
+    (directory / name).chmod(0o755)
+    if shutil.which("rg") and not (directory / "rg").exists():
+        os.symlink(shutil.which("rg"), directory / "rg")
+    return str(directory)
 
 
 class RefsWithoutAstGrepTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        (self.dir / "m.py").write_text("def f():\n    pass\n\nf()\n")
+        (self.dir / "a.ts").write_text("function alpha() {}\n")
+
+    def run_with(self, path, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.dir, capture_output=True, text=True,
+                              env={"PATH": path})
+
+    def test_an_sg_that_is_not_ast_grep_is_ignored(self):
+        # Linux ships `sg` as newgrp: it must neither answer refs nor label an outline as ast-grep.
+        path = fake_tool(self.dir / "bin", "sg", "echo \"sg: unrecognized option '$2'\" >&2\nexit 1\n")
+        result = self.run_with(path, "refs", "f", ".")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ast-grep", result.stderr)
+        self.assertEqual(json.loads(self.run_with(path, "outline", "a.ts", "--json").stdout)["engine"],
+                         "heuristic (approximate)")
+
+    def test_ast_grep_output_that_is_not_json_is_an_error(self):
+        path = fake_tool(self.dir / "bin", "ast-grep", "echo 'error: something broke' >&2\nexit 1\n")
+        result = self.run_with(path, "refs", "f", ".")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ast-grep", result.stderr)
+
     def test_missing_ast_grep_is_a_clear_error_not_an_empty_result(self):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "m.py").write_text("def f():\n    pass\n\nf()\n")
