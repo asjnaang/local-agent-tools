@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import statistics
 import subprocess
 import sys
@@ -333,7 +334,7 @@ def finish(session):
 def codex_tool_sessions(directory):
     for path in sorted(directory.rglob("*.jsonl")):
         session = {"harness": "codex", "path": str(path), "id": path.stem, "start": "", "cwd": "",
-                   "events": [], "compactions": [], "requests": 0, "peak": 0}
+                   "events": [], "compactions": [], "requests": 0, "peak": 0, "contexts": []}
         calls = {}
         for item in records(path):
             payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
@@ -341,6 +342,8 @@ def codex_tool_sessions(directory):
             if item.get("type") == "session_meta":
                 session.update(start=payload.get("timestamp") or "", cwd=payload.get("cwd") or "",
                                id=payload.get("id") or session["id"])
+            elif item.get("type") == "turn_context" and payload.get("model"):
+                session.setdefault("models", set()).add(payload["model"])
             elif item.get("type") == "compacted":
                 session["compactions"].append(session["requests"])
             elif kind == "token_count":
@@ -348,6 +351,9 @@ def codex_tool_sessions(directory):
                 info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
                 last = info.get("last_token_usage") if isinstance(info.get("last_token_usage"), dict) else {}
                 session["peak"] = max(session["peak"], last.get("input_tokens") or 0)
+                session["contexts"].append(last.get("input_tokens") or 0)
+                if isinstance(info.get("model_context_window"), int) and info["model_context_window"] > 0:
+                    session["window"] = info["model_context_window"]
             elif kind in ("custom_tool_call", "function_call", "local_shell_call"):
                 calls[payload.get("call_id")] = (payload.get("name") or "shell", payload.get("input")
                                                  or payload.get("arguments") or payload.get("action"))
@@ -362,8 +368,8 @@ def codex_tool_sessions(directory):
 def claude_tool_sessions(directory):
     for path in sorted(directory.rglob("*.jsonl")):
         session = {"harness": "claude", "path": str(path), "id": path.stem, "start": "", "cwd": "",
-                   "events": [], "compactions": [], "requests": 0, "peak": 0}
-        calls, seen = {}, set()
+                   "events": [], "compactions": [], "requests": 0, "peak": 0, "contexts": []}
+        calls, seen, calls_branch, calls_cwd = {}, set(), {}, {}
         for item in records(path):
             if not session["cwd"] and item.get("cwd"):
                 session.update(start=item.get("timestamp") or "", cwd=item.get("cwd"))
@@ -376,16 +382,24 @@ def claude_tool_sessions(directory):
                 usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
                 size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
                                                        "cache_creation_input_tokens"))
-                session["peak"] = max(session["peak"], size)
+                if not item.get("isSidechain"):
+                    session["peak"] = max(session["peak"], size)
+                    session["contexts"].append(size)
+                if message.get("model"):
+                    session.setdefault("models", set()).add(message["model"])
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_use":
                         calls[block.get("id")] = (block.get("name"), block.get("input"))
+                        calls_branch[block.get("id")] = item.get("gitBranch") or ""
+                        calls_cwd[block.get("id")] = item.get("cwd") or ""
             elif item.get("type") == "user":
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_result":
                         tool, arguments = calls.get(block.get("tool_use_id"), ("unknown", None))
-                        session["events"].append(event(len(seen), tool, arguments,
-                                                       block.get("content") or ""))
+                        made = event(len(seen), tool, arguments, block.get("content") or "")
+                        made["branch"] = item.get("gitBranch") or calls_branch.get(block.get("tool_use_id"), "")
+                        made["cwd"] = item.get("cwd") or calls_cwd.get(block.get("tool_use_id"), "")
+                        session["events"].append(made)
         session["requests"] = len(seen)
         if session["events"]:
             yield finish(session)
@@ -510,9 +524,26 @@ OCR_FALLBACK = re.compile(
 CAPTURE = re.compile(r"\bscreencap\b|\bsimctl\s+io\b.*\bscreenshot\b|\bagent-browser\b.*\bscreenshot\b|"
                      r"\bagentic-media\s+device\b")
 INSPECT = re.compile(r"\bagentic-media\s+(?:info|text|crop|look|sheet|diff|device|frames)\b")
+# Restart advice (`restart_advice`). Each value and why, from 121 real sessions (peak context, requests):
+# QUALITY_SHARE is the owner's working rule: answers degrade past about 60% of the window.
+# CONTEXT_WINDOWS: 40 sessions peaked above 200,000 tokens, so a 1,000,000 window is in real use and a
+# session's own peak is the lowest window it can have; AGENTIC_CONTEXT_WINDOW declares the real one.
+# MIN_RESTART_SAVING is provisional: 20,000 is below the smallest peak context among the 92 real sessions
+# that record one (23,002; their first quartile is 62,955), so a restart saving less is not worth a handoff.
+# FRESH_SEED_TOKENS is provisional (a compact handoff plus a few re-read files); no session records it.
+# PHASE_MIN_EVENTS is provisional: fewer tool calls in a new repo are a stray read, not a new phase.
+QUALITY_SHARE = 0.60
+CONTEXT_WINDOWS = (200_000, 1_000_000)
+MIN_RESTART_SAVING = 20_000
+FRESH_SEED_TOKENS = 4_000
+BASELINE_REQUESTS = 3
+PHASE_MIN_EVENTS = 3
+# COSTLY_PEAK: sessions peaking above 200,000 tokens are past the common 200K window. On 121 real
+# sessions the 40 above it hold 80% of re-read; AGENTIC_COSTLY_PEAK overrides it.
+COSTLY_PEAK = 200_000
+PATH_ARGS = ("file_path", "path", "notebook_path", "cwd", "workdir")
+ABSOLUTE_PATH = re.compile(r"(?<![\w./~$-])/(?:[\w.@+-]+/)+[\w.@+-]*")
 ADVICE = {
-    "long_session": "Write the plan/handoff at each verified milestone and start a fresh session; "
-                    "every request re-sends the whole context.",
     "masked_gate": "A check piped into tail/head returns tail's exit status, so the `&&` action after it ran "
                    "even if the check failed: `cmd > log; rc=$?; tail -5 log; exit $rc`, or `agentic-run -- cmd`, "
                    "then act only after reading the result.",
@@ -826,6 +857,251 @@ def net(totals, cost_rows, local_calls):
     return {"saved": saved, "lost": lost, "lost_secs": secs, "verdict": verdict}
 
 
+# Windows by model id, only where a public report says so: Claude 5.x ids run at 1M as recorded, 4.x ids
+# at 200K unless the id carries a [1m] suffix. An id not listed falls back to the peak.
+MODEL_WINDOWS = ((re.compile(r"claude-(?:opus|sonnet|haiku|fable)-5(?:[.-]|$)"), 1_000_000),
+                 (re.compile(r"claude-(?:opus|sonnet|haiku|fable)-4(?:[.-]|$)"), 200_000))
+WINDOW_SUFFIX = re.compile(r"\[(\d+)([mk])\]", re.I)
+
+
+def model_window(models):
+    """The window the session's model id states or is known for, else None."""
+    found = set()
+    for model in models:
+        suffix = WINDOW_SUFFIX.search(model)
+        if suffix:
+            found.add(int(suffix.group(1)) * (1_000_000 if suffix.group(2).lower() == "m" else 1_000))
+            continue
+        for pattern, window in MODEL_WINDOWS:
+            if pattern.search(model):
+                found.add(window)
+    return max(found) if found else None
+
+
+MIN_WINDOW = 8_000
+SETTING_SIZE = re.compile(r"^(\d+(?:\.\d+)?)\s*([km])?$", re.I)
+
+
+def parse_size(text):
+    """A token count: 200000, 200k, 1m, 258400. None when it is not a size of at least MIN_WINDOW."""
+    match = SETTING_SIZE.match((text or "").strip())
+    if not match:
+        return None
+    value = float(match.group(1)) * {None: 1, "k": 1_000, "m": 1_000_000}[
+        match.group(2).lower() if match.group(2) else None]
+    return int(value) if value >= MIN_WINDOW else None
+
+
+def context_window(session):
+    """(window, source): declared (AGENTIC_CONTEXT_WINDOW), recorded (Codex model_context_window),
+    model (the model id), else peak (inferred: the smallest known window the peak fits)."""
+    declared = os.environ.get("AGENTIC_CONTEXT_WINDOW") or user_setting("AGENTIC_CONTEXT_WINDOW")
+    if declared:
+        size = parse_size(declared)
+        if size:
+            return size, "declared"
+        print(f"agentic-usage: ignoring AGENTIC_CONTEXT_WINDOW={declared!r}: use a size like 200000, 200k or 1m",
+              file=sys.stderr)
+    if session.get("window"):
+        return session["window"], "recorded"
+    known = model_window(session.get("models", ()))
+    if known:
+        return known, "model"
+    peak = session["peak"]
+    return next((window for window in CONTEXT_WINDOWS if peak <= window), CONTEXT_WINDOWS[-1]), "peak"
+
+
+READ_ONLY = re.compile(r"^\s*(?:rg|grep|egrep|fgrep|ls|find|fd|tree)\b")
+QUOTED_PATH = re.compile(r"""(?:"(/[^"]+)"|'(/[^']+)')""")
+CD_COMMAND = re.compile(r"""(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))""")
+PACKAGE_MARKERS = ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "setup.py", "build.gradle",
+                   "build.gradle.kts")
+LOOKBACK_SHARE = 0.10
+
+
+def shell_words(command):
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def named_paths(item):
+    """Absolute paths a call names: path arguments, quoted paths, then bare absolute paths."""
+    found = [v for k, v in item["args"].items() if k in PATH_ARGS and isinstance(v, str) and v.startswith("/")]
+    command = HEREDOC.sub("", item["command"] or "")
+    found += [a or b for a, b in QUOTED_PATH.findall(command)]
+    found += ABSOLUTE_PATH.findall(QUOTED_PATH.sub(" ", command))[:8]
+    return list(dict.fromkeys(found))
+
+
+def is_read_only(item):
+    return item["tool"] in ("Grep", "Glob", "LS") or bool(READ_ONLY.match(item["command"] or ""))
+
+
+def ancestor_with(path, markers, stop=None):
+    folder = os.path.normpath(path)
+    while True:
+        if any(os.path.exists(os.path.join(folder, m)) for m in markers):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder or folder == stop:
+            return None
+        folder = parent
+
+
+def event_places(events):
+    """Per tool call that works somewhere: request, git root, package folder, topic folder, cwd, branch."""
+    places = []
+    cwd = None
+    session_cwd = next((e.get("cwd") for e in events if e.get("cwd")), None)
+    for item in events:
+        command = HEREDOC.sub("", item["command"] or "")
+        moved = CD_COMMAND.search(command)
+        if moved:
+            target = next(g for g in moved.groups() if g)
+            cwd = os.path.normpath(target if target.startswith("/") else os.path.join(cwd or "/", target))
+        if item.get("cwd") and item["cwd"] != session_cwd:
+            cwd = item["cwd"]
+        paths = named_paths(item)
+        if is_read_only(item):
+            paths = []
+        anchor = next(iter(paths), None)
+        if not anchor and cwd and not item.get("cwd_is_session"):
+            anchor = cwd
+        if not anchor or not anchor.startswith("/"):
+            if item.get("branch") in (None, "", "HEAD"):
+                continue
+            anchor = ""
+        root = ancestor_with(anchor, (".git",))
+        branch = item.get("branch") if item.get("branch") not in (None, "", "HEAD") else None
+        if not root:
+            files = [p for p in paths if os.path.splitext(p)[1]]
+            places.append({"i": item["i"], "root": None, "branch": branch,
+                           "topic": os.path.dirname(os.path.normpath(files[0])) if files else None})
+            continue
+        package = ancestor_with(anchor, PACKAGE_MARKERS, stop=root)
+        files = [p for p in paths if os.path.splitext(p)[1]]
+        places.append({"i": item["i"], "root": root, "package": package if package != root else None,
+                       "topic": os.path.dirname(os.path.normpath(files[0])) if files else None,
+                       "cwd": cwd if cwd and cwd.startswith(root) and cwd != root else None,
+                       "branch": branch})
+    return places
+
+
+def phase_change(labels):
+    """The latest start after which the calls are in labels the earlier work never used, allowing
+    look-backs of up to LOOKBACK_SHARE of the later calls. labels: [(request, label)]. One pass each way.
+
+    later_first[j] = the smallest first-occurrence index among labels[j:]; it never decreases with j, so
+    the starts whose later calls are all new (later_first[start] >= start) form a suffix of starts."""
+    n = len(labels)
+    if n < 2 * PHASE_MIN_EVENTS:
+        return None
+    first = {}
+    for index, (_, label) in enumerate(labels):
+        first.setdefault(label, index)
+    later_first = [n] * (n + 1)
+    for j in range(n - 1, -1, -1):
+        later_first[j] = min(later_first[j + 1], first[labels[j][1]])
+    for start in range(n - PHASE_MIN_EVENTS, PHASE_MIN_EVENTS - 1, -1):
+        if later_first[start] >= start:
+            before = labels[start - 1][1]
+            return {"request": labels[start][0], "from": os.path.basename(before),
+                    "to": os.path.basename(labels[start][1])}
+    return None
+
+
+def phase_change_tolerant(labels):
+    """phase_change, and when a strict split finds nothing, again with the look-backs removed: calls to a
+    label of the earlier work that reappear inside a later run of another label, if they are at most
+    LOOKBACK_SHARE of the calls after the switch."""
+    found = phase_change(labels)
+    if found or len(labels) < 2 * PHASE_MIN_EVENTS:
+        return found
+    names = [label for _, label in labels]
+    for start in range(len(labels) - PHASE_MIN_EVENTS, PHASE_MIN_EVENTS - 1, -1):
+        earlier = set(names[:start])
+        later = names[start:]
+        if names[start] in earlier:
+            continue
+        old_calls = sum(1 for label in later if label in earlier)
+        if old_calls and old_calls <= LOOKBACK_SHARE * len(later):
+            kept = labels[:start] + [pair for pair in labels[start:] if pair[1] not in earlier]
+            found = phase_change(kept)
+            if found:
+                return found
+    return None
+
+
+def areas_of(places, key):
+    return [(p["i"], p[key]) for p in places if p.get(key)]
+
+
+def restart_advice(session, events):
+    """Stay, /compact or start fresh, with the tokens per request each way. Restart when the work
+    changes or the context passes the quality ceiling, not at a request count."""
+    sizes = [size for size in session.get("contexts", []) if size]
+    now = sizes[-1] if sizes else None
+    baseline = min(sizes[:BASELINE_REQUESTS]) if sizes else None
+    window, window_source = context_window(session)
+    ceiling = int(window * QUALITY_SHARE)
+    fresh = baseline + FRESH_SEED_TOKENS if baseline else None
+    saving = now - fresh if now is not None else None
+    places = event_places(events)
+    phase = None
+    for kind in ("repo", "package", "branch", "cwd", "topic"):
+        key = "root" if kind == "repo" else kind
+        switched = phase_change_tolerant(areas_of(places, key))
+        if switched and (phase is None or switched["request"] > phase["request"]):
+            phase = {**switched, "kind": kind}
+    resolved = any(p.get("root") or p.get("topic") or p.get("branch") for p in places)
+    phase_check = "ok" if resolved else "unavailable"
+    advice = {"move": "stay", "reason": "", "window": window, "window_source": window_source, "ceiling": ceiling, "context_now": now,
+              "restart_estimate": fresh, "saving_per_request": saving,
+              "from": None, "to": None, "request": None, "phase_check": phase_check}
+    if phase and saving is not None and saving >= MIN_RESTART_SAVING:
+        advice.update(phase, move="fresh",
+                      reason=(f"unrelated work: {phase['kind'] + ' ' if phase['kind'] != 'repo' else ''}"
+                              f"{phase['from']} to {phase['to']} at request {phase['request']}"))
+    elif now is not None and now >= ceiling:
+        advice.update(move="compact", reason=f"context {now:,} is past {QUALITY_SHARE:.0%} of a {window:,} window")
+    if phase and advice["move"] == "stay":
+        advice.update({k: phase[k] for k in ("from", "to", "request")})
+        advice["reason"] = (f"unrelated work: {phase['kind']} {phase['from']} to {phase['to']} at request "
+                            f"{phase['request']}; the saving is unknown, no context sizes recorded")
+    return advice
+
+
+def costly_check(session, restart, reread_total):
+    """A costly session that context_restart left alone: a big context on a window large enough that
+    the quality ceiling is far away, so only the cost argues for a fresh start."""
+    declared = os.environ.get("AGENTIC_COSTLY_PEAK") or user_setting("AGENTIC_COSTLY_PEAK")
+    threshold = int(declared) if declared and declared.isdigit() and int(declared) > 0 else COSTLY_PEAK
+    peak = session["peak"]
+    return {"flagged": restart["move"] == "stay" and peak > threshold, "peak": peak, "threshold": threshold,
+            "reread_total": reread_total, "saving_per_request": restart["saving_per_request"]}
+
+
+def costly_text(costly):
+    saving = (f"a fresh start saves about {costly['saving_per_request']:,} tokens per request"
+              if costly["saving_per_request"] is not None else "the per-request saving is unknown")
+    return (f"Costly, consider a fresh session: peak context {costly['peak']:,} is above {costly['threshold']:,}; "
+            f"re-read ~{costly['reread_total'] / 1e6:.1f}M tokens; {saving}. Write the handoff (local-compact) "
+            "and start fresh when the work allows.")
+
+
+def restart_text(restart):
+    cost = ""
+    if restart["context_now"] is not None:
+        cost = (f" Each request re-sends {restart['context_now']:,} tokens now against about "
+                f"{restart['restart_estimate']:,} after a fresh start.")
+    if restart["move"] == "fresh":
+        return ("The work changed but the old context rides along: write the handoff (local-compact) and "
+                "start a fresh session." + cost)
+    return "One task has outgrown the quality ceiling: /compact, or write the handoff and start fresh." + cost
+
+
 def retro(session, top=3):
     events = session["events"]
     findings = {}
@@ -876,13 +1152,18 @@ def retro(session, top=3):
         if name in findings and findings[name]["count"] < 2:
             del findings[name]
     total = sum(e["reread"] for e in events) or 1
-    long_session = session["requests"] >= 120 or session["peak"] >= 200000
+    restart = restart_advice(session, events)
     rows = [{"finding": name, **data, "share": round(data["reread"] / total, 4), "advice": ADVICE[name]}
             for name, data in sorted(findings.items(), key=lambda kv: -kv[1]["reread"])]
-    if long_session:
-        rows.insert(0, {"finding": "long_session", "count": session["requests"], "tokens": session["peak"],
-                        "reread": 0, "share": None, "examples": [f"peak context {session['peak']:,}"],
-                        "advice": ADVICE["long_session"]})
+    if restart["move"] != "stay":
+        rows.insert(0, {"finding": "context_restart", "count": 1, "tokens": restart["context_now"] or 0,
+                        "reread": 0, "share": None, "examples": [restart["reason"]],
+                        "advice": restart_text(restart)})
+    costly = costly_check(session, restart, total)
+    if costly["flagged"]:
+        rows.insert(0, {"finding": "costly_session", "count": 1, "tokens": costly["peak"], "reread": total,
+                        "share": None, "examples": [f"peak context {costly['peak']:,}"],
+                        "advice": costly_text(costly)})
     local = {}
     for item in events:
         if LOCAL_KIND.match(item["kind"]) and invoked(item["kind"], item["command"]):
@@ -892,7 +1173,7 @@ def retro(session, top=3):
     return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
             "tool_calls": len(events), "reread_total": total, "reread_per_request":
             round(total / max(session["requests"], 1)), "findings": rows,
-            "local_tools": local, "raw_reads": raw_reads, "wins": wins(totals, top), "costs": cost_rows,
+            "restart": restart, "costly": costly, "local_tools": local, "raw_reads": raw_reads, "wins": wins(totals, top), "costs": cost_rows,
             "net": net(totals, cost_rows, sum(local.values()))}
 
 
@@ -1083,6 +1364,10 @@ def print_retro(report, previous):
     print(f"{s['harness']} session {s['id'][:12]} {s['start'][:16]} {s['cwd']}")
     print(f"requests={s['requests']} peak_context={s['peak']:,} tool_calls={report['tool_calls']} "
           f"re-read≈{report['reread_total'] / 1e6:.1f}M ({report['reread_per_request']:,}/request)")
+    r = report["restart"]
+    if r["context_now"] is not None:
+        print(f"context {r['context_now']:,} now, about {r['restart_estimate']:,} after a fresh start; "
+              f"quality ceiling {r['ceiling']:,} ({r['window']:,} window): {r['move']}")
     if previous:
         print(f"previous retro {previous['date'][:10]}: {previous['reread_per_request']:,}/request, "
               f"{previous['findings']} findings")

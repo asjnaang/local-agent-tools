@@ -111,7 +111,13 @@ command names and file basenames reach your context.
    - what the local tools cost: each cost `retro` listed and the `net` line (omit when none);
    - local tools used versus raw reads;
    - what you recorded and where; proposed installs or rule updates with expected effect;
-   - whether to write a handoff and start a fresh session now (`long_session`).
+   - the `restart` object and any `context_restart` finding: stay, `/compact`, or write the handoff and start fresh,
+     with the tokens per request each way (`context_now` against `restart_estimate`). Restart when the work changed or the
+     context passed the quality ceiling (60% of the window), not because the session is long. The window comes from the session's model id when the log records it (`window_source: model`), otherwise from
+     the peak (`peak`); `AGENTIC_CONTEXT_WINDOW` (`declared`) overrides both. Quote `context_now`, `restart_estimate` and
+     `saving_per_request`: the trade-off in tokens per request, not a fixed "start fresh". A phase change is a new repo, a new
+     `gitBranch`, or a new folder of files with no overlap with the earlier ones, and only if the earlier work never returns to it.
+   - the `costly` object and any `costly_session` finding: a costly session (peak context above 200,000 tokens, `AGENTIC_COSTLY_PEAK` overrides) that `context_restart` left alone, with its re-read total and the per-request saving of a fresh start.
 
 For trends across sessions: `agentic-usage tools --since YYYY-MM-DD --harness HARNESS`.
 Numbers are estimates (characters/4, about 1,500 tokens per image), not billing.
