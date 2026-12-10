@@ -433,7 +433,7 @@
     },
     {
       "id": "agentic-media",
-      "purpose": "Cached PDF/image OCR and screen-recording frames; skills pdf-efficient and image-efficient",
+      "purpose": "Cached PDF/image OCR, web page main text and screen-recording frames; skills pdf-efficient and image-efficient",
       "profiles": [
         "media"
       ],

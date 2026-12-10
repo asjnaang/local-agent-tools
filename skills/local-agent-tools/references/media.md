@@ -7,6 +7,12 @@ The `agentic-media` adapter owns cached extraction, native Vision OCR, bounds
 and source freshness. `doctor` checks presence, not quality or model readiness.
 `agentic-tools list --query pdf` (also `ocr`, `image`) indexes this adapter.
 
+Web pages: `agentic-media web URL` (or a saved `.html`) returns the main text without navigation,
+scripts or markup, 83% fewer tokens on a 171 KB docs page; `--offset N` reads on. The text is cached by
+content hash and indexed, so `agentic-media search "terms" --file URL` answers one fact with the URL and
+offset. A failed fetch returns the last copy marked `stale`. Needs the optional trafilatura package:
+`uv pip install --require-hashes --python ~/.local/share/agentic-media/.venv/bin/python -r requirements-web.lock`.
+
 Useful installed alternatives, selected only for a task gap:
 
 ```sh

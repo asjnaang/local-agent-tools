@@ -35,6 +35,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Task | Local route; read only when relevant |
 | --- | --- |
 | Existing PDFs, scans, explorer `timeline.pdf` | Read [pdf-efficient](../pdf-efficient/SKILL.md): `M index` first, then search/pages. Cover-only (~1 page, ~2KB) files skip render. |
+| Web pages, docs sites (a URL or a saved `.html`) | Read [media](references/media.md): `M web URL` (main text, cached, cited with the URL), `M search "terms" --file URL` for one fact; not a raw `curl` or web fetch. |
 | Pixels on a PDF page (phone screenshot beside logs, scans) | pdf-efficient `M render`, then [image-efficient](../image-efficient/SKILL.md): `M info`, crop the screenshot pane, OCR the crop. |
 | Images, screenshots, diagrams, visual differences | Read [image-efficient](../image-efficient/SKILL.md): metadata/crop, cached native OCR, optional explicit local vision. |
 | Code search, Python/shell/CI diagnostics, secrets audits | Read [code](references/code.md): scoped search, structural matching and focused diagnostics. |

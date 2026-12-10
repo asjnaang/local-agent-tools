@@ -55,6 +55,19 @@ def docx(path, visible, hidden):
         z.writestr('word/document.xml', f'<?xml version="1.0"?><w:document {ns}><w:body>{body}</w:body></w:document>')
 
 
+def docs_page(path):
+    """A docs page whose header, sidebar and footer repeat the needle with an old value; the article has the answer."""
+    nav = ''.join(f'<li><a href="/v1/limits#{i}">Rate limit (v1): 100 requests per minute</a></li>' for i in range(12))
+    side = ''.join(f'<a href="/v1/api/{i}">Rate limit 100 requests, endpoint {i}</a> ' for i in range(40))
+    article = ''.join(f'<p>Section {i}: tokens are scoped to one workspace and rotate every ninety days; '
+                      'requests carry the token in the Authorization header.</p>' for i in range(30))
+    path.write_text('<!doctype html><html><head><title>API limits | Docs</title></head><body>'
+                    f'<header><nav><ul>{nav}</ul></nav></header><div class="sidebar">{side}</div>'
+                    f'<main><article><h1>API limits</h1>{article}<p>The current rate limit is 600 requests per '
+                    'minute per token; bursts above it return HTTP 429.</p></article></main>'
+                    f'<footer><ul>{nav}</ul></footer></body></html>')
+
+
 def media_script(code, *args):
     if MEDIA_PY is None:  # no media runtime (e.g. CI without it): media fixtures are skipped, never faked
         return
@@ -114,6 +127,7 @@ def build(tmp):
     pages[36] = 'Final approved plan: rollout code ORCHID-41.'
     write_pdf(tmp / 'plan.pdf', pages)
     write_pdf(tmp / 'hyphen.pdf', ['Intro', 'The canary roll-\nout starts on day 3.'])
+    docs_page(tmp / 'limits.html')
     docx(tmp / 'report.docx', 'Report owner: Dana Whitfield', 'Report owner: Mallory Quint')
     (tmp / 'data.min.json').write_text(json.dumps([{'id': i, 'status': 'active'} for i in range(60_000)],
                                                    separators=(',', ':')))
@@ -174,6 +188,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
+    'web: navigation repeats the needle': ('medium', 'trap'),
 }
 
 
@@ -206,6 +221,11 @@ def tool_cases(tmp):
         out = None
     yield ('video: one-second screen', 'the code is on screen for 1 of 20 seconds; sparse sampling misses it',
            out, ['K7-PLUM', '0:13'], [])
+    web = MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])
+    yield ('web: navigation repeats the needle', 'header, sidebar and footer repeat "rate limit" 64 times with the '
+           'old v1 value; the article states the current one once',
+           media('search', 'rate limit', '--file', tmp / 'limits.html', env=menv) if web else None,
+           ['600 requests per minute'], ['100 requests'])
     yield ('run: success banner after failure', 'the last lines say BUILD SUCCESSFUL; the exit status is 1',
            run([sys.executable, str(BIN / 'agentic_run.py'), '--', 'sh', str(tmp / 'flaky.sh')],
                env={'AGENTIC_RUN_DIR': str(tmp / 'runs')}), ['exit=1', 'test_payment_refund'], [])

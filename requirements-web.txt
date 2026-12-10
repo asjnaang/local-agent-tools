@@ -1,0 +1,2 @@
+# Optional: web page main text for agentic-media web (install into the agentic-media runtime).
+trafilatura>=2.4,<3

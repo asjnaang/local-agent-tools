@@ -1,0 +1,169 @@
+import http.server
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'bin'))
+
+import media_web  # noqa: E402
+
+try:
+    media_web.load_trafilatura()
+    HAVE_TRAFILATURA = True
+except RuntimeError:
+    HAVE_TRAFILATURA = False
+
+PAGE = ('<!doctype html><html><head><title>Deploy guide</title>'
+        '<link rel="canonical" href="https://docs.example.org/deploy/"></head><body>'
+        '<nav>' + ''.join(f'<a href="/p{i}">Deploy timeout 10 seconds (old)</a>' for i in range(30)) + '</nav>'
+        '<main><article><h1>Deploy guide</h1>'
+        + ''.join(f'<p>Step {i}: the release pipeline builds, signs and uploads the bundle for review.</p>'
+                  for i in range(20))
+        + '<p>The deploy timeout is 45 seconds.</p>'
+        '<div class="highlight"><pre><code><a id="l1" href="#l1"></a>$ deploy --wait</code></pre></div>'
+        '</article></main></body></html>')
+
+
+class Server:
+    """Loopback HTTP server whose page body the test can change."""
+
+    def __init__(self, body, content_type='text/html; charset=utf-8'):
+        self.body, self.content_type = body, content_type
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = outer.body.encode() if isinstance(outer.body, str) else outer.body
+                self.send_response(200)
+                self.send_header('Content-Type', outer.content_type)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.httpd.server_port}/deploy/'
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def media(*args, home):
+    r = subprocess.run([sys.executable, str(ROOT / 'bin/media.py'), *map(str, args)], capture_output=True, text=True,
+                       env={**os.environ, 'AGENTIC_MEDIA_HOME': str(home)}, timeout=60)
+    return r.returncode, json.loads(r.stdout or r.stderr)
+
+
+class MissingDependencyTest(unittest.TestCase):
+    def test_missing_trafilatura_names_the_install_step(self):
+        import media_web
+        with mock.patch.dict(sys.modules, {'trafilatura': None}):
+            with self.assertRaises(RuntimeError) as caught:
+                media_web.load_trafilatura()
+        self.assertIn('requirements-web.lock', str(caught.exception))
+
+
+@unittest.skipUnless(HAVE_TRAFILATURA, 'trafilatura not installed: sync requirements-web.lock to run web tests')
+class WebPageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / 'home'
+
+    def test_saved_page_keeps_article_and_code_and_drops_navigation(self):
+        page = self.tmp / 'deploy.html'
+        page.write_text(PAGE)
+        code, out = media('web', page, home=self.home)
+        self.assertEqual(code, 0, out)
+        self.assertIn('45 seconds', out['text'])
+        self.assertIn('$ deploy --wait', out['text'])  # line anchors in code blocks must not drop the block
+        self.assertNotIn('10 seconds', out['text'])
+        self.assertEqual(out['url'], 'https://docs.example.org/deploy/')
+        self.assertEqual(out['title'], 'Deploy guide')
+        self.assertLess(out['text_chars'], out['html_chars'])
+
+    def test_index_and_search_cite_the_url_and_offset(self):
+        page = self.tmp / 'deploy.html'
+        page.write_text(PAGE)
+        code, indexed = media('index', page, home=self.home)
+        self.assertEqual(code, 0, indexed)
+        code, found = media('search', 'timeout', '--file', page, home=self.home)
+        self.assertEqual(code, 0, found)
+        hit = found['matches'][0]
+        self.assertIn('45 seconds', hit['excerpt'])
+        self.assertEqual(hit['url'], 'https://docs.example.org/deploy/')
+        code, more = media('web', page, '--offset', hit['offset'], '--chars', 200, home=self.home)
+        self.assertTrue(more['text'].startswith(found['matches'][0]['excerpt'][:50]))
+
+    def test_url_is_cached_by_content_and_refreshed_when_it_changes(self):
+        server = Server(PAGE)
+        self.addCleanup(server.close)
+        code, first = media('web', server.url, home=self.home)
+        self.assertEqual((code, first['cached'], first['url']), (0, False, server.url))
+        code, again = media('web', server.url, home=self.home)
+        self.assertTrue(again['cached'])
+        server.body = PAGE.replace('45 seconds', '90 seconds')
+        code, changed = media('web', server.url, home=self.home)
+        self.assertEqual((changed['cached'], changed['changed']), (False, True))
+        code, found = media('search', 'timeout', '--file', server.url, home=self.home)
+        self.assertIn('90 seconds', found['matches'][0]['excerpt'])
+        self.assertNotIn('45 seconds', json.dumps(found))
+
+    def test_network_failure_returns_last_copy_marked_stale_or_a_clear_error(self):
+        server = Server(PAGE)
+        url = server.url
+        media('web', url, home=self.home)
+        server.close()
+        code, stale = media('web', url, home=self.home)
+        self.assertEqual(code, 0, stale)
+        self.assertTrue(stale['stale'])
+        self.assertIn('fetch_error', stale)
+        self.assertIn('45 seconds', stale['text'])
+        code, err = media('web', url.replace('/deploy/', '/never-fetched/'), home=self.home)
+        self.assertEqual(code, 1)
+        self.assertIn('could not fetch', err['error'])
+
+    def test_non_html_url_is_refused_with_the_right_route(self):
+        server = Server(b'%PDF-1.4 fake', 'application/pdf')
+        self.addCleanup(server.close)
+        code, err = media('web', server.url, home=self.home)
+        self.assertEqual(code, 1)
+        self.assertIn('agentic-media index', err['error'])
+
+    def test_empty_and_garbled_pages_are_clear_errors(self):
+        for name, data in (('empty.html', b''), ('garbled.html', bytes(range(256)) * 40)):
+            page = self.tmp / name
+            page.write_bytes(data)
+            code, err = media('web', page, home=self.home)
+            self.assertEqual(code, 1, err)
+            self.assertIn('no main text', err['error'])
+
+    def test_long_page_and_capped_download_say_they_are_truncated(self):
+        page = self.tmp / 'long.html'
+        page.write_text(PAGE.replace('</article>', '<p>' + 'More text here. ' * 2000 + '</p></article>'))
+        code, out = media('web', page, '--chars', 1000, home=self.home)
+        self.assertTrue(out['truncated'])
+        self.assertEqual(out['next_offset'], 1000)
+        import media_web
+        server = Server(PAGE)
+        self.addCleanup(server.close)
+        import media_pdf
+        with mock.patch.object(media_web, 'MAX_BYTES', 400), mock.patch.object(media_web, 'BASE', self.home), \
+                mock.patch.object(media_pdf, 'BASE', self.home):
+            out = media_web.web_page(server.url)
+        self.assertTrue(out['download_truncated'])
+        self.assertIn('warning', out)
+
+
+if __name__ == '__main__':
+    unittest.main()

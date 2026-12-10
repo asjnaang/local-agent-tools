@@ -11,6 +11,7 @@ A row whose facts are missing counts as no saving. Prints a Markdown table:
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ _spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchma
 _eff = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_eff)
 normalize = _eff.normalize  # same rule as the efficiency suite: paths, pids and times don't count
+FIXTURES = ROOT / 'benchmarks/fixtures'
 MEDIA_PY = next((p for p in (Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.home() / '.local/share/agentic-media')
                              / '.venv/bin/python', ROOT / '.venv/bin/python') if p.exists()), None)
 
@@ -79,6 +81,19 @@ def cases(tmp):
     yield ('Answer one question from a 120-page PDF', text_tokens('\n'.join(pages)),
            run(media + ['search', 'enterprise pricing', '--file', str(tmp / 'report.pdf')], env=menv),
            ['"page":87', '42 dollars per seat'])
+
+    # A real docs page (uv, MIT OR Apache-2.0): 171 KB of HTML, most of it navigation and markup.
+    page = FIXTURES / 'docs-page.html'
+    if 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")']):
+        read, offset = [], 0
+        while offset is not None and len(read) < 10:  # the whole page, in the tool's largest chunks
+            out = run(media + ['web', str(page), '--chars', '12000', '--offset', str(offset)], env=menv)
+            read.append(out)
+            offset = next((int(m) for m in re.findall(r'"next_offset":(\d+)', out)), None)
+        yield ('Read a whole docs page (171 KB of HTML)', text_tokens(page.read_text()), '\n'.join(read),
+               ['$ uv add httpx', 'uv add --dev', 'importlib-metadata >=7.1.0', 'Managing dependencies'])
+    else:
+        print('trafilatura not in the agentic-media runtime: web page row skipped', file=sys.stderr)
 
     run([str(MEDIA_PY), '-c', "import sys\nfrom PIL import Image\nImage.new('RGB', (2880, 1800), (40, 40, 40)).save(sys.argv[1])",
          str(tmp / 'screen.png')])
