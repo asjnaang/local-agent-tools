@@ -444,6 +444,10 @@ class MediaCLI(unittest.TestCase):
         self.assertEqual(self.cli('search', 'TEAL-7731', '--file', path, env=env)['matches'][0]['page'], 2)
         rest = self.cli('recognize', path, env=env)
         self.assertEqual((rest['new_pages'], rest['cached_pages']), ([1, 3], [2]))
+        fake.write_text('#!/bin/sh\necho "Ledger ref TEAL-9904" \n')  # a better engine or version later
+        again = self.cli('recognize', path, '--pages', '2', '--force', env=env)
+        self.assertEqual((again['new_pages'], again['cached_pages']), ([2], []))
+        self.assertEqual(self.cli('search', 'TEAL-9904', '--file', path, env=env)['matches'][0]['page'], 2)
         empty = self.folder / 'empty'
         empty.mkdir()
         failed = self.cli('recognize', self.pdf('', name='other.pdf'), ok=False,

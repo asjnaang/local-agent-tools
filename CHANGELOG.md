@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.
 - `agentic-rules-bench` scores the base with the base's own `rules-bench.json`, so deleting a case together with the rule it checked shows as `case removed` instead of passing.
 - `agentic-usage retro` reads four more cases right. Text a local tool recognized or found (OCR, search hits) is its answer, not its failure. `error:` and `fatal:` lines in a file shown with `cat` or `sed` are not the reader failing (only `git` words its own errors that way). A raw read issued in the same message as a local step is not a redo. `masked_gate` counts `pipefail` only when `set` before the pipeline, not when a comment names it, and now sees a gate after `;`. `scripts/retro-diff.py` also compares costs.
 - `agentic-usage retro` no longer turns quoted text into findings. "Operation not permitted", "not installed" or "timed out" in a file shown with `sed`, `cat`, `git diff`, `rg` or `agentic-code` is not a denial or tool error, a test runner named inside a path or pattern (`make-demo`, `settings.gradle.kts`) is not a test run, and a heredoc that mentions `agentic-llm eyes start` does not start eyes. On 37 real sessions this removed 26 false findings and added none. New `scripts/retro-diff.py` replays real sessions through the base and the working tree and lists every finding and call that changed.

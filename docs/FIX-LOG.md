@@ -245,3 +245,15 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
   none or it does not parse) and score the base with it; `compare` then lists the case as removed.
 - **Verified:** new test fails on the previous commit and passes; rules-bench suite OK.
 - **Commit:** this commit
+
+## 2026-12-10 — recognized page text could never be refreshed
+
+- Where: local-agent-tools · branch review-fixes-codex · claude
+- Scope: all-agents
+- **Problem:** a page read once (say by the Tesseract fallback) kept that text forever; a better engine
+  later could not replace it.
+- **Cause:** `recognize_pdf` skipped every page already in `page_ocr`, with no option to redo it.
+- **Fix:** `recognize --force` recognizes the selected low-text pages again and replaces their text.
+- **Verified:** the recognize test swaps the fake engine's output and checks search finds the new text on
+  page 2; it fails on the previous commit (`--force` unknown). Media suite OK.
+- **Commit:** this commit
