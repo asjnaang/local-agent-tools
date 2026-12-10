@@ -15,6 +15,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# A frozen source file for the code cases: outlining a live bin/ file scored that file's growth, not the tool.
+SAMPLE = Path(__file__).resolve().parent / 'fixtures/sample_tool.py'
 BIN = ROOT / 'bin'
 MEDIA_PY = next((p for p in (Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.home() / '.local/share/agentic-media')
                              / '.venv/bin/python', ROOT / '.venv/bin/python') if p.exists()), None)
@@ -47,9 +49,9 @@ def cases(tmp):
     yield ('run: long success', run([sys.executable, str(BIN / 'agentic_run.py'), '--', sys.executable,
                                      '-c', noisy], env=env), ['ok exit=0', 'lines=2000'])
     yield ('code: outline', run([sys.executable, str(BIN / 'agentic_code.py'), 'outline',
-                                 str(BIN / 'agentic_run.py')]), ['def summarize', 'def main'])
+                                 str(SAMPLE)]), ['def summarize', 'def main'])
     yield ('code: symbol', run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip',
-                                str(BIN / 'agentic_run.py')]), ['def clip'])
+                                str(SAMPLE)]), ['def clip'])
     event = json.dumps({'tool_name': 'Read', 'tool_input': {'file_path': '/x/report.pdf'}})
     yield ('guard: pdf', run([sys.executable, str(BIN / 'agentic_guard.py')], stdin=event),
            ['pdf-efficient', 'agentic-media index'])

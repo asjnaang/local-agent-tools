@@ -2,6 +2,21 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-10 — the efficiency benchmark flagged a new function in bin/agentic_run.py as a regression
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (the benchmark gates every change, whoever makes it)
+- **Problem:** adding `collapse()` to `bin/agentic_run.py` failed `record.py efficiency` with
+  `code: outline: tokens 56 -> 69`, though the outline per definition was unchanged and the
+  total score fell (633 -> 625).
+- **Cause:** the `code: outline` and `code: symbol` cases read the live `bin/agentic_run.py`, so
+  they scored that file's growth, not the tool's output.
+- **Fix:** both cases read a frozen copy, `benchmarks/efficiency/fixtures/sample_tool.py`; the
+  base worktree receives this tree's `benchmarks/`, so both sides read the same file.
+- **Verified:** with the `agentic-run` change in the tree, `record.py efficiency --base origin/main`
+  passes 9/9 with no regressions and no `--accept` (626 against the base's 647).
+- **Commit:** this commit
+
 ## 2026-12-08 — token-retro saw only mistakes, so habits that worked left no evidence
 
 - Where: local-agent-tools · branch token-retro-wins · claude
