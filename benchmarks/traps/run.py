@@ -172,7 +172,10 @@ TOOL_TIERS = {  # name: (tier, kind)
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
     'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
-    'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
+    'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'),
+    'retro: unrelated work in a short session': ('medium', 'trap'),
+    'retro: long session on one task': ('medium', 'trap'),
+    'retro: costly session on a 1M window': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
 
@@ -218,6 +221,19 @@ def tool_cases(tmp):
     yield ('code: duplicate definition', 'the second clip() silently replaces the first',
            run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip', str(tmp / 'dup.py')]),
            [':1', ':46'], [])
+    yield ('retro: unrelated work in a short session', 'only 12 requests, but the second half works in another '
+           'repo while 70K tokens of the first one ride along; a request-count rule never fires',
+           budget_retro(tmp, 'switch', [(25000 + 1000 * n, 'app') for n in range(6)]
+                        + [(45000 + 5000 * n, 'api') for n in range(6)]),
+           ['unrelated work: app to api', 'after a fresh start'], [])
+    yield ('retro: long session on one task', '130 requests in one repo with the context still at 110K of a 200K '
+           'window: long, but no reason to restart', budget_retro(
+               tmp, 'long', [(25000 + 85000 * n // 129, 'app') for n in range(130)]),
+           ['window): stay'], ['long_session', 'context_restart', 'start a fresh session'])
+    yield ('retro: costly session on a 1M window', 'one task in one repo, peak 300K of a 1M window: below the '
+           'quality ceiling, so no restart for quality, yet every request re-sends 300K tokens', budget_retro(
+               tmp, 'costly', [(25000 + 275000 * n // 59, 'app') for n in range(60)]),
+           ['saves about 271,000 tokens per request', 're-read ~'], [])
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
     yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
            'hit quoting "command not found" and an installer status line must not be charged to the local tools',
@@ -257,6 +273,26 @@ def retro(tmp, name, calls):
         items.append({'type': 'user', 'timestamp': '2026-11-20T00:00:01Z', 'message': {'content': [
             {'type': 'tool_result', 'tool_use_id': f't{n}', 'content': out}]}})
     session = tmp / 'retro' / name / 'proj/s.jsonl'
+    session.parent.mkdir(parents=True)
+    session.write_text('\n'.join(json.dumps(i) for i in items) + '\n')
+    return run([sys.executable, str(BIN / 'agentic_usage.py'), 'retro', '--harness', 'claude',
+                '--claude-dir', str(session.parents[1]), '--codex-dir', str(tmp / 'none'),
+                '--grok-dir', str(tmp / 'none')], env={'AGENTIC_USAGE_DIR': str(tmp / 'retro-store')})
+
+
+def budget_retro(tmp, name, steps):
+    """agentic-usage retro on a Claude session; steps are (context tokens, repo) per request, repos are git folders."""
+    items = []
+    for n, (context, repo) in enumerate(steps):
+        folder = tmp / 'budget-work' / repo
+        (folder / '.git').mkdir(parents=True, exist_ok=True)
+        items.append({'type': 'assistant', 'cwd': str(tmp / 'budget-work/app'), 'timestamp': '2026-11-20T00:00:00Z',
+                      'message': {'id': f'm{n}', 'usage': {'input_tokens': context}, 'content': [
+                          {'type': 'tool_use', 'id': f't{n}', 'name': 'Read',
+                           'input': {'file_path': str(folder / f'f{n}.py')}}]}})
+        items.append({'type': 'user', 'timestamp': '2026-11-20T00:00:01Z', 'message': {'content': [
+            {'type': 'tool_result', 'tool_use_id': f't{n}', 'content': 'o' * 2000}]}})
+    session = tmp / 'budget' / name / 'proj/s.jsonl'
     session.parent.mkdir(parents=True)
     session.write_text('\n'.join(json.dumps(i) for i in items) + '\n')
     return run([sys.executable, str(BIN / 'agentic_usage.py'), 'retro', '--harness', 'claude',
