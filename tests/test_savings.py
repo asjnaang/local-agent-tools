@@ -18,6 +18,16 @@ class SavingsTest(unittest.TestCase):
             before, after = (int(c.strip(' *').replace(',', '')) for c in row.split('|')[2:4])
             self.assertLess(after, before, row)
 
+    def test_counts_do_not_depend_on_the_checkout_or_temp_path(self):
+        import os, tempfile
+        outputs = []
+        with tempfile.TemporaryDirectory() as base:
+            for name in ('t', 't' * 60):
+                os.mkdir(os.path.join(base, name))
+                outputs.append(subprocess.run([sys.executable, str(ROOT / 'benchmarks/savings.py')], capture_output=True,
+                                              text=True, timeout=300, env={**os.environ, 'TMPDIR': os.path.join(base, name)}).stdout)
+        self.assertEqual(outputs[0], outputs[1])
+
 
 if __name__ == '__main__':
     unittest.main()

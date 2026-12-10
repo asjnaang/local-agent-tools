@@ -19,7 +19,7 @@ local-agent-tools lets your Mac do that heavy reading, so your agent sees only w
 <a href="#your-data-stays-yours">Privacy</a>
 </p>
 
-<p align="center"><img src="docs/assets/demo.gif" width="900" alt="The same failing test run: 18,413 tokens read raw, 160 through agentic-run, failure found in both"></p>
+<p align="center"><img src="docs/assets/demo.gif" width="900" alt="The same failing test run: 18,413 tokens read raw, 142 through agentic-run, failure found in both"></p>
 
 ---
 
@@ -41,12 +41,12 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
-| Failing test run, 1,500 tests | 18,413 | 160 | 99.1% |
-| Find one function in a 1,373-line file | 18,151 | 165 | 99.0% |
-| Map a large file before editing | 18,151 | 423 | 97.6% |
-| Answer one question from a 120-page PDF | 68,989 | 143 | 99.7% |
+| Failing test run, 1,500 tests | 18,413 | 142 | 99.2% |
+| Find one function in a 1,373-line file | 18,151 | 154 | 99.1% |
+| Map a large file before editing | 18,151 | 412 | 97.7% |
+| Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **125,749** | **1,211** | **99.0%** |
+| **All tasks** | **125,749** | **1,155** | **99.0%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot. Text tokens are characters/4;

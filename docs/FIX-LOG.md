@@ -2,6 +2,18 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-10 — benchmarks/savings.py counts changed with the checkout's folder name
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (the README's headline numbers come from it)
+- **Problem:** the same tree gave 160 and 423 tokens in one checkout and 161 and 422 in another.
+- **Cause:** tool output includes the run-log and temp paths, and `savings.py` counted them raw.
+- **Fix:** count after the efficiency suite's `normalize()` (paths, pids, times); the README demo
+  script uses the same rule. Numbers: 1,211 -> 1,155 tokens on all tasks, still 99.0%.
+- **Verified:** a new test runs the benchmark under a short and a 60-character `TMPDIR` and
+  requires identical output; it failed before the fix.
+- **Commit:** this commit
+
 ## 2026-12-10 — the efficiency benchmark flagged a new function in bin/agentic_run.py as a regression
 
 - Where: local-agent-tools · branch main · claude

@@ -8,6 +8,7 @@ estimate (width*height/750 after scaling the long edge to 1568 px), so that row 
 A row whose facts are missing counts as no saving. Prints a Markdown table:
     python3 benchmarks/savings.py
 """
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +18,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'bin'
 sys.path.insert(0, str(ROOT / 'tests'))
+_spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchmarks/efficiency/run.py')
+_eff = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_eff)
+normalize = _eff.normalize  # same rule as the efficiency suite: paths, pids and times don't count
 MEDIA_PY = next((p for p in (Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.home() / '.local/share/agentic-media')
                              / '.venv/bin/python', ROOT / '.venv/bin/python') if p.exists()), None)
 
@@ -92,7 +97,7 @@ def main():
     rows = []
     with tempfile.TemporaryDirectory() as temp:
         for task, before, output, facts in cases(Path(temp)):
-            after = output if isinstance(output, int) else text_tokens(output)
+            after = output if isinstance(output, int) else text_tokens(normalize(output, temp))
             missing = [f for f in facts if isinstance(output, str) and f not in output]
             if missing or not after:
                 after = before
