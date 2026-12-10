@@ -51,7 +51,9 @@ Never silently use a remote model, download weights, accept terms or evict model
 - **A change to how `agentic-usage retro` reads sessions** (its findings, errors, costs or wins) also runs
   `python3 scripts/retro-diff.py --base origin/main --events` on real local sessions. Check every changed
   call by hand: a finding that rises needs a reason, and a finding that falls must have been false.
-  Unit fixtures alone missed false findings from quoted text for two weeks.
+  Unit fixtures alone missed false findings from quoted text for two weeks. Test each classifier directly
+  on the exact text (a retro total with thresholds hid four wrong calls), with the look-alike it must not
+  match: content a tool returned or displayed, a comment naming the guard, calls from one message.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and
   `uv pip sync --require-hashes --python .venv/bin/python requirements.lock`.
 - Narrowest check while iterating, e.g. `.venv/bin/python -m unittest tests.test_media`.
