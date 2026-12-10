@@ -179,7 +179,12 @@ class ToolboxCLITests(unittest.TestCase):
             self.assertTrue((data / t['recipe']).is_file(), t['id'])
             self.assertTrue(t['source'].startswith('https://'))
             self.assertTrue(t['requires'], t['id'])
-            self.assertIn(t['executables'][0], t['requires'], t['id'])
+            if t.get('python_module'):  # a Python package: no executable, present when its module imports
+                self.assertEqual(t['executables'], [], t['id'])
+                self.assertEqual(t['requires'], [t['python_module']], t['id'])
+                self.assertTrue(t['python_lock'].startswith('requirements-'), t['id'])
+            else:
+                self.assertIn(t['executables'][0], t['requires'], t['id'])
             self.assertTrue(all(isinstance(name, str) and name for name in t['requires']), t['id'])
             aliases = t.get('aliases', [])
             self.assertIsInstance(aliases, list, t['id'])
@@ -307,6 +312,55 @@ class ToolboxSafetyTests(unittest.TestCase):
                                               self.module.hashlib.sha256(lock.read_bytes()).hexdigest()}))
                 steps, _ = self.module.install_steps(self.module.load_catalog(), 'browser', root)
             self.assertEqual([s['profile'] for s in steps], ['browser'])
+
+class PythonProfileTests(unittest.TestCase):
+    """Optional Python packages (markitdown) install into the agentic-media runtime only when asked for."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, self.tmp)
+
+    def cli(self, *args, runtime=True):
+        home = self.tmp / 'media'
+        if runtime:
+            (home / '.venv/bin').mkdir(parents=True, exist_ok=True)
+            (home / '.venv/bin/python').write_text('#!/bin/sh\nexit 1\n')
+            (home / '.venv/bin/python').chmod(0o755)
+        env = {**__import__('os').environ, 'AGENTIC_MEDIA_HOME': str(home)}
+        state = ['--state-dir', str(self.tmp / 'state')] if args[0] == 'install' else []
+        return subprocess.run([sys.executable, str(CLI), *args, *state], capture_output=True, text=True, env=env)
+
+    def test_profile_previews_a_hashed_install_into_the_media_runtime(self):
+        out = json.loads(self.cli('install', '--profile', 'office').stdout)
+        self.assertFalse(out['applied'])
+        argv = out['steps'][0]['argv']
+        self.assertEqual(argv[:5], ['uv', 'pip', 'install', '--quiet', '--require-hashes'])
+        self.assertEqual(Path(argv[argv.index('--python') + 1]), self.tmp / 'media/.venv/bin/python')
+        self.assertEqual(Path(argv[argv.index('-r') + 1]).name, 'requirements-office.lock')
+        self.assertTrue(Path(argv[argv.index('-r') + 1]).is_file())
+
+    def test_without_the_media_runtime_the_profile_says_what_to_install_first(self):
+        out = json.loads(self.cli('install', '--profile', 'office', runtime=False).stdout)
+        self.assertEqual(out['steps'], [])
+        self.assertIn('run ./install.sh first', out['manual'][0])
+
+    def test_default_media_profile_installs_no_python_packages(self):
+        out = json.loads(self.cli('install', '--profile', 'media').stdout)
+        self.assertNotIn('pip', [step['kind'] for step in out['steps']])
+
+    def test_presence_means_the_runtime_can_import_the_module(self):
+        spec = importlib.util.spec_from_file_location('toolbox_under_test', CLI)
+        toolbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(toolbox)
+        self.assertTrue(toolbox.module_present(sys.executable, 'json'))
+        self.assertFalse(toolbox.module_present(sys.executable, 'no_such_module_for_test'))
+        self.assertFalse(toolbox.module_present(self.tmp / 'missing/python', 'json'))
+
+    def test_catalog_finds_the_tool_by_its_search_words(self):
+        for word in ['docx', 'pptx', 'xlsx', 'epub', 'office']:
+            found = json.loads(self.cli('list', '--query', word).stdout)['tools']
+            self.assertIn('markitdown', [t['id'] for t in found], word)
+
 
 if __name__ == '__main__':
     unittest.main()

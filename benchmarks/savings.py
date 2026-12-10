@@ -11,6 +11,7 @@ A row whose facts are missing counts as no saving. Prints a Markdown table:
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,41 @@ def cases(tmp):
            image_tokens(*map(int, size)) if len(size) == 2 else 0, [])
 
 
+def scoped(*stages):
+    """Output of a pipeline of argv lists: the narrowest manual route an agent already knows."""
+    data = None
+    for argv in stages:
+        data = subprocess.run(argv, input=data, capture_output=True, timeout=120).stdout
+    return (data or b'').decode('utf-8', 'replace')
+
+
+def baselines(tmp):
+    """(task, manual route's output, tool output, what the manual route lacks): the honest comparison.
+
+    The manual route already knows the term and the file, so its output is a lower bound on what an
+    agent reads without the tools; the tool may cost more there and earns its place on facts instead."""
+    env = {'AGENTIC_MEDIA_HOME': str(tmp / 'media-home')}
+    media = [str(MEDIA_PY), str(BIN / 'media.py')] if MEDIA_PY else None
+    if not media:
+        return
+    if not (shutil.which('rg') and shutil.which('unzip')
+            and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")'])):
+        return
+    make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
+            'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')
+    deck, book = tmp / 'deck.pptx', tmp / 'book.xlsx'
+    run([str(MEDIA_PY), '-c', make, str(ROOT / 'benchmarks'), str(deck), str(book)])
+    yield ('One answer from the 40-slide deck, against unzip -p then rg -o',
+           scoped(['unzip', '-p', str(deck), 'ppt/slides/*.xml'], ['rg', '-o', '<a:t>[^<]*hurn[^<]*</a:t>']),
+           run(media + ['search', 'churn target', '--file', str(deck), '--limit', '1'], env=env),
+           'no slide number: the hit cannot be cited')
+    yield ('One row from the workbook, against unzip -p then rg -o',
+           scoped(['unzip', '-p', str(book), 'xl/worksheets/*.xml'],
+                  ['rg', '-o', '<c [^>]*><is><t>SKU-7</t></is></c>.{0,80}']),
+           run(media + ['search', 'SKU-7', '--file', str(book), '--limit', '1'], env=env),
+           'two hits with no sheet name; the hidden sheet is indistinguishable')
+
+
 def saved(before, after):
     return f'{int((1 - after / before) * 1000) / 10:.1f}%'  # rounded down: never overclaim
 
@@ -118,6 +154,8 @@ def main():
             if missing or not after:
                 after = before
             rows.append((task, before, after, missing))
+        manual = [(task, text_tokens(normalize(raw, temp)), text_tokens(normalize(tool, temp)), lack)
+                  for task, raw, tool, lack in baselines(Path(temp))]
     print('| Task | Without the tools | With the tools | Saved |')
     print('| --- | ---: | ---: | ---: |')
     for task, before, after, missing in rows:
@@ -125,6 +163,12 @@ def main():
         print(f'| {task} | {before:,} | {after:,} | {saved(before, after)}{note} |')
     total_before, total_after = sum(r[1] for r in rows), sum(r[2] for r in rows)
     print(f'| **All tasks** | **{total_before:,}** | **{total_after:,}** | **{saved(total_before, total_after)}** |')
+    if manual:
+        print('\nAgainst the narrowest manual route (it already knows the term and the file; a lower bound):\n')
+        print('| Task | Manual route | With the tools | Tools read | What the manual route lacks |')
+        print('| --- | ---: | ---: | ---: | --- |')
+        for task, before, after, lack in manual:
+            print(f'| {task} | {before:,} | {after:,} | {after / before:.2f}x | {lack} |')
     return 1 if any(r[3] for r in rows) else 0
 
 

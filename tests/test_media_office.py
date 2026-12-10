@@ -59,7 +59,7 @@ class MissingDependencyTest(unittest.TestCase):
             with mock.patch.object(media_office, 'load_markitdown', return_value=None):
                 with self.assertRaises(RuntimeError) as caught:
                     media_office.convert(deck)
-        self.assertIn('requirements-office.lock', str(caught.exception))
+        self.assertIn('agentic-tools install --profile office', str(caught.exception))
 
     @unittest.skipUnless(shutil.which('pandoc'), 'pandoc not installed')
     def test_without_markitdown_a_word_file_falls_back_to_pandoc(self):
@@ -134,6 +134,14 @@ class OfficeTest(unittest.TestCase):
         self.assertTrue(out['text_truncated'])
         self.assertIn('was cut', out['warning'])
         self.assertLessEqual(out['text_chars'], 500)
+
+    def test_the_old_route_cannot_tell_the_hidden_sheet_from_a_visible_one(self):
+        """unzip plus rg over every sheet returns both prices for SKU-7, with nothing marking one hidden."""
+        import re
+        with zipfile.ZipFile(self.book) as z:
+            prices = [price for name in z.namelist() if name.startswith('xl/worksheets/')
+                      for price in re.findall(r'SKU-7</t></is></c><c [^>]*><v>([^<]*)</v>', z.read(name).decode())]
+        self.assertEqual(sorted(prices), ['10.5', '99.25'])
 
 
 if __name__ == '__main__':

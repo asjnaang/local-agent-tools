@@ -9,8 +9,7 @@ and source freshness. `doctor` checks presence, not quality or model readiness.
 
 Office files: `agentic-media index|search` also read `.docx`, `.pptx`, `.xlsx` and `.epub` through MarkItDown;
 a match cites its slide, sheet or section. Hidden sheets are not indexed and are named in `hidden_sheets`.
-Needs the optional MarkItDown package: `uv pip install --require-hashes --python
-~/.local/share/agentic-media/.venv/bin/python -r requirements-office.lock`; without it, `.docx` and `.epub`
+Needs the optional MarkItDown package: `agentic-tools install --profile office --apply`; without it, `.docx` and `.epub`
 fall back to pandoc when installed.
 
 Useful installed alternatives, selected only for a task gap:

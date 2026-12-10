@@ -14,6 +14,25 @@ DATA = Path(__file__).resolve().parents[1] / 'skills/local-agent-tools/reference
 STATE = Path.home() / '.local/share/agentic-tools'
 
 
+def media_python():
+    """The agentic-media runtime's interpreter: optional Python packages install into it."""
+    home = os.environ.get('AGENTIC_MEDIA_HOME') or str(Path.home() / '.local/share/agentic-media')
+    return Path(home).expanduser() / '.venv/bin/python'
+
+
+def module_present(python, module):
+    """True when `python` can import `module` (a missing interpreter counts as absent)."""
+    if not Path(python).is_file():
+        return False
+    probe = 'import importlib.util, sys; sys.exit(importlib.util.find_spec(sys.argv[1]) is None)'
+    return subprocess.run([str(python), '-c', probe, module], capture_output=True).returncode == 0
+
+
+def lock_path(name):
+    """Locks ship beside the catalog when installed, and at the repository root in a checkout."""
+    return next((p for p in (DATA / name, Path(__file__).resolve().parents[1] / name) if p.is_file()), DATA / name)
+
+
 def load_catalog():
     return json.loads((DATA / 'catalog.json').read_text())
 
@@ -41,6 +60,8 @@ def executable(tool, state):
         path = state / tool['node_profile'] / 'node_modules/.bin' / tool['executables'][0]
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
+    if tool.get('python_module') and module_present(media_python(), tool['python_module']):
+        return str(media_python())
     return None
 
 
@@ -71,7 +92,15 @@ def install_steps(catalog, profile, state, copyleft=False):
             if note not in manual:
                 manual.append(note)
             continue
-        if tool.get('formula'):
+        if tool.get('python_lock'):
+            python = media_python()
+            if not python.is_file():
+                manual.append(f"{tool['id']} (needs the agentic-media runtime; run ./install.sh first)")
+                continue
+            key = tool['python_lock']
+            step = {'kind': 'pip', 'argv': ['uv', 'pip', 'install', '--quiet', '--require-hashes',
+                                            '--python', str(python), '-r', str(lock_path(key))]}
+        elif tool.get('formula'):
             key = tool['formula']
             step = {'kind': 'brew', 'argv': ['brew', 'install', 'homebrew/core/' + key]}
         elif tool.get('node_profile'):

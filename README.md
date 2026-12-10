@@ -53,6 +53,18 @@ would read otherwise: the whole log, file, PDF text or screenshot. Text tokens a
 the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
+Optional profiles add rows, not to the total above (`agentic-tools install --profile office --apply`):
+
+| Task | Without the tools | With the tools | Saved |
+| --- | ---: | ---: | ---: |
+| Answer one question from a 40-slide deck | 31,248 | 72 | 99.7% |
+| Find one row in a 3-sheet, 800-row workbook | 43,443 | 239 | 99.4% |
+
+"Without" is the package's XML. Against the narrowest manual route, `unzip -p` then `rg -o` with the
+term and file already known, the tool reads more: 72 tokens against 14 for the deck, 239 against 65 for
+the workbook. What it adds is the slide or sheet citation, and the hidden sheet: the manual route
+returns both SKU-7 prices (10.5 and the hidden sheet's 99.25) with nothing to tell them apart.
+
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before.
 

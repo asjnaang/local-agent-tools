@@ -15,6 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402  (one table of where each agent reads rules and skills)
+import toolbox  # noqa: E402  (catalog of optional Python packages and their locks)
 SKILLS = harnesses.SKILLS
 
 
@@ -52,6 +53,13 @@ def ocr_support():
     return True, ''
 
 
+def installed_extra_locks(python):
+    """Locks of optional Python profiles already installed in `python`: syncing only the base lock would remove them."""
+    catalog = toolbox.load_catalog()
+    return [toolbox.lock_path(t['python_lock']) for t in catalog['tools']
+            if t.get('python_lock') and toolbox.module_present(python, t['python_module'])]
+
+
 def build_runtime(runtime):
     """Python environment (uv fetches Python 3.12 if needed) plus the OCR adapter when supported.
     Returns (native bytes or None, OCR note)."""
@@ -68,7 +76,8 @@ def build_runtime(runtime):
                 native = built.read_bytes()
     python = runtime / '.venv/bin/python'
     subprocess.run(['uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(runtime / '.venv')], check=True)
-    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python), str(ROOT / 'requirements.lock')], check=True)
+    locks = [ROOT / 'requirements.lock', *installed_extra_locks(python)]
+    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python), *map(str, locks)], check=True)
     return native, note
 
 
@@ -236,12 +245,13 @@ def main():
     files = [*references.glob('*.md'), references / 'catalog.json', references / 'llm-roster.json']
     files += [references / profile / name for profile in ('browser', 'mcp')
               for name in ('package.json', 'package-lock.json')]
+    files += [ROOT / t['python_lock'] for t in toolbox.load_catalog()['tools'] if t.get('python_lock')]
     for item in files:
         content = item.read_text()
         if bindir != Path.home() / '.local/bin':
             content = content.replace('~/.local/bin/agentic-media', shlex.quote(str(launcher)))
             content = content.replace('~/.local/bin/agentic-tools', shlex.quote(str(tools_launcher)))
-        assets[skillsdir / 'local-agent-tools/references' / item.relative_to(references)] = content.encode()
+        assets[skillsdir / 'local-agent-tools/references' / (item.name if item.parent == ROOT else str(item.relative_to(references)))] = content.encode()
     # Harnesses that never read skillsdir get a full copy in a folder they do read; see harnesses.py.
     harnesses.mirror(assets, skillsdir, Path.home())
     # A skill can be owned by the LLM installer too; its manifest proves ownership as well.

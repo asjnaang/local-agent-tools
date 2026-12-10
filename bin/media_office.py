@@ -17,9 +17,8 @@ EXTRACTOR = 'office1'  # bump when extraction output changes; old caches are the
 OFFICE_SUFFIXES = {'.docx': 'section', '.pptx': 'slide', '.xlsx': 'sheet', '.epub': 'section'}
 SECTION_CHARS = 3000
 MAX_TEXT_CHARS = 2_000_000  # beyond this the text is cut and the result says so
-INSTALL_HINT = ('Office files need the optional MarkItDown package in the agentic-media runtime: run '
-                'uv pip install --require-hashes --python <agentic-media runtime>/.venv/bin/python '
-                '-r requirements-office.lock (from the local-agent-tools checkout)')
+INSTALL_HINT = ('Office files need the optional MarkItDown package: run '
+                'agentic-tools install --profile office --apply')
 
 
 def is_office(name):

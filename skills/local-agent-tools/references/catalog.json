@@ -10,7 +10,8 @@
     "media",
     "intelligence",
     "alternatives",
-    "desktop"
+    "desktop",
+    "office"
   ],
   "tools": [
     {
@@ -849,6 +850,31 @@
       ],
       "recipe": "computer-use.md",
       "source": "https://cua.ai/docs/cua-driver"
+    },
+    {
+      "id": "markitdown",
+      "purpose": "Word, PowerPoint, Excel and EPUB text for agentic-media index/search (optional Python packages, hashed lock)",
+      "profiles": [
+        "office"
+      ],
+      "executables": [],
+      "requires": [
+        "markitdown"
+      ],
+      "aliases": [
+        "docx",
+        "pptx",
+        "xlsx",
+        "epub",
+        "office",
+        "word",
+        "powerpoint",
+        "excel"
+      ],
+      "recipe": "media.md",
+      "source": "https://github.com/microsoft/markitdown",
+      "python_module": "markitdown",
+      "python_lock": "requirements-office.lock"
     }
   ]
 }

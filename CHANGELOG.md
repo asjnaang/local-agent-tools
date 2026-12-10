@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-tools install --profile office --apply` installs the optional MarkItDown lock into the agentic-media runtime (hash-checked, never part of the default install); `./install.sh` reinstalls keep it. `benchmarks/savings.py` also prints each Office task against the narrowest manual route (`unzip -p` then `rg -o`), which reads fewer tokens but cannot cite the slide or sheet or tell a hidden sheet apart.
 - `agentic-media index` and `search` read `.docx`, `.pptx`, `.xlsx` and `.epub` through MarkItDown from the optional `requirements-office.lock`; a match cites its slide, sheet or section. One answer from a 40-slide deck costs 72 tokens instead of 31,248 for its XML, one row from a 3-sheet workbook 239 instead of 43,443. Hidden sheets are left out of the index and named in `hidden_sheets`; text past 2 million characters is cut with a warning. Without MarkItDown, `.docx` and `.epub` fall back to pandoc when installed. `check-licenses.py --office` checks the optional lock.
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
