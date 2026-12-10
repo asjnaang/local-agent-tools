@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.
 - `agentic-rules-bench` scores the base with the base's own `rules-bench.json`, so deleting a case together with the rule it checked shows as `case removed` instead of passing.
 - `agentic-usage retro` reads four more cases right. Text a local tool recognized or found (OCR, search hits) is its answer, not its failure. `error:` and `fatal:` lines in a file shown with `cat` or `sed` are not the reader failing (only `git` words its own errors that way). A raw read issued in the same message as a local step is not a redo. `masked_gate` counts `pipefail` only when `set` before the pipeline, not when a comment names it, and now sees a gate after `;`. `scripts/retro-diff.py` also compares costs.

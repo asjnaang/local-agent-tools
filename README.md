@@ -7,12 +7,14 @@
 <p align="center">
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
-local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters.
+local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters:<br>
+<b>98.6% fewer tokens</b> on <a href="#measured-not-promised">five measured everyday tasks</a>.
 </p>
 
 <p align="center">
 <a href="#install-in-one-minute">Install</a> ·
 <a href="#what-changes">What changes</a> ·
+<a href="#measured-not-promised">Measured</a> ·
 <a href="#everything-it-can-do">Everything it can do</a> ·
 <a href="#your-data-stays-yours">Privacy</a>
 </p>
@@ -31,8 +33,26 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | "Where is this function used?" | opens whole files to find out | gets a file outline or the exact definition with line numbers |
 | "Did the UI actually work?" | takes screenshot after screenshot | checks the page's state first. A local model can click through, and a script decides pass or fail |
 
-**Fewer tokens. Same answers.** Every change to these tools runs a benchmark that fails if a tool
-drops a single fact or returns more tokens than before. The tools only get leaner.
+## Measured, not promised
+
+**98.6% fewer tokens across five everyday tasks, with every required fact kept.**
+
+| Task | Without the tools | With the tools | Saved |
+| --- | ---: | ---: | ---: |
+| Failing test run, 1,500 tests | 18,413 | 619 | 96.6% |
+| Find one function in a 1,373-line file | 18,151 | 165 | 99.0% |
+| Map a large file before editing | 18,151 | 423 | 97.6% |
+| Answer one question from a 120-page PDF | 68,989 | 143 | 99.7% |
+| Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
+| **All tasks** | **125,749** | **1,670** | **98.6%** |
+
+Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
+would read otherwise: the whole log, file, PDF text or screenshot. Text tokens are characters/4;
+the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
+fact counts as no saving. Your own savings depend on your tasks and your agent.
+
+**The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
+fact or returns more tokens than before.
 
 ## Install in one minute
 
