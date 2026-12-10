@@ -105,6 +105,9 @@ update the "last checked" date, and move an item to its section above once it ca
     runs invisible). Route `.docx` and other Office files to a text extraction that marks hidden text.
   - `guard: png named .txt`: the guard trusts the extension; sniff magic bytes for images, PDFs
     and archives before allowing a text read.
+  - `code: look-alike callers`: text search for a function's callers also returns the name in strings,
+    comments, attributes, keyword arguments and imports, and every hit needs a read to confirm. Add
+    `agentic-code refs NAME`: definitions and calls only, each with its enclosing function.
   - `pdf: hyphenated needle`: search misses `roll-\nout` for "rollout"; join hyphenated line breaks
     in the search index (keep the original excerpt).
   - (Model traps: all 7 pass on the default model since the ask-local prompt hardening; rerun

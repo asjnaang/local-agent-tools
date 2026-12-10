@@ -171,7 +171,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
-    'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
+    'code: duplicate definition': ('medium', 'trap'), 'code: look-alike callers': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
@@ -218,6 +218,14 @@ def tool_cases(tmp):
     yield ('code: duplicate definition', 'the second clip() silently replaces the first',
            run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip', str(tmp / 'dup.py')]),
            [':1', ':46'], [])
+    sys.path.insert(0, str(ROOT / 'benchmarks'))  # copied with the benchmark into a --base worktree
+    from code_fixture import DECOYS, write_repo
+    refs = write_repo(tmp / 'refs-repo', modules=10, filler=2)
+    yield ('code: look-alike callers', 'text search for a function also returns the name in strings, comments, '
+           'attributes, keyword arguments and imports; only definitions and calls answer "who calls it"',
+           run([sys.executable, str(BIN / 'agentic_code.py'), 'refs', refs['name'], str(tmp / 'refs-repo')]),
+           [f'{path}:{line}' for path, line, _ in refs['definitions'] + refs['calls']]
+           + [caller for _, _, caller in refs['calls']], DECOYS)
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
     yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
            'hit quoting "command not found" and an installer status line must not be charged to the local tools',
