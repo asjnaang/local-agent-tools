@@ -1,0 +1,2 @@
+# Optional: Word, PowerPoint, Excel and EPUB text for agentic-media index/search (install into the agentic-media runtime).
+markitdown[docx,pptx,xlsx]>=0.1,<0.2

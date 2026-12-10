@@ -98,15 +98,25 @@ def search_pdf(query, filename=None, limit=5, chars=600):
     bounded(limit, maximum=15)
     bounded(chars, minimum=100, maximum=1000)
     coverage = index_pdf(filename) if filename else None
+    results, more = search_index(query, str(source(filename)) if filename else None, limit, chars)
+    return {'matches': results, 'low_text_page_count': coverage['candidate_count'] if coverage else None,
+            'coverage_note': 'Embedded text only; low-text pages may need native text --page or OCRmyPDF.',
+            'more_matches': more, 'query_mode': 'keyword_OR',
+            'scope': 'refreshed_named_file' if filename else 'indexed_snapshot_not_freshness_verified',
+            'next': 'Use pages FILE PAGE --offset N for more context; narrow keywords for other matches.'}
+
+
+def search_index(query, path=None, limit=5, chars=600):
+    """Ranked excerpts from every indexed document, or one indexed path; returns (matches, more_matches)."""
     words = re.findall(r'[^\W_]+', query, flags=re.UNICODE)
     if not words or len(words) > 12:
         raise ValueError('Use 1–12 keyword terms')
     fts = ' OR '.join('"' + w + '"' for w in words)
     filters = ['page_search MATCH ?']
     params = [fts]
-    if filename:
+    if path:
         filters.append('path=?')
-        params.append(str(source(filename)))
+        params.append(path)
     with connect() as db:
         rows = db.execute('SELECT path,page,content FROM page_search WHERE ' + ' AND '.join(filters)
                           + ' ORDER BY bm25(page_search) LIMIT ?', params + [limit + 1]).fetchall()
@@ -123,11 +133,7 @@ def search_pdf(query, filename=None, limit=5, chars=600):
         results.append({'file': path, 'page': int(page), 'excerpt': excerpt, 'start': start,
                         'truncated': start > 0 or start + len(excerpt) < len(body),
                         'next_offset': start + len(excerpt) if start + len(excerpt) < len(body) else None})
-    return {'matches': results, 'low_text_page_count': coverage['candidate_count'] if coverage else None,
-            'coverage_note': 'Embedded text only; low-text pages may need native text --page or OCRmyPDF.',
-            'more_matches': len(rows) > len(results), 'query_mode': 'keyword_OR',
-            'scope': 'refreshed_named_file' if filename else 'indexed_snapshot_not_freshness_verified',
-            'next': 'Use pages FILE PAGE --offset N for more context; narrow keywords for other matches.'}
+    return results, len(rows) > len(results)
 
 
 def read_pages(filename, pages, chars=12000, offset=0):

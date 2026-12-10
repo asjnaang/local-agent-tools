@@ -8,6 +8,7 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | Dependency | Role | License source |
 | --- | --- | --- |
 | pypdfium2 / PDFium (reviewed exception in `scripts/check-licenses.py`: no SPDX expression in its metadata) | PDF text extraction and page rendering | [Apache-2.0 or BSD-3-Clause](https://github.com/pypdfium2-team/pypdfium2#licensing); PDFium [BSD-3-Clause](https://pdfium.googlesource.com/pdfium/+/main/LICENSE) |
+| MarkItDown with its docx, pptx and xlsx extras (optional, `requirements-office.lock`; licences without an SPDX expression are reviewed exceptions in `scripts/check-licenses.py`) | Word, PowerPoint, Excel and EPUB text (`agentic-media index/search`) | [MIT](https://github.com/microsoft/markitdown/blob/main/LICENSE); dependencies MIT, BSD, Apache-2.0 and PSF, except certifi (MPL-2.0, unmodified CA bundle) |
 | Pillow | Image handling | [Pillow license](https://github.com/python-pillow/Pillow/blob/main/LICENSE) |
 | Playwright and @playwright/test (optional development dependency; locked browser profile) | UI fixture tests; project UI suites | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
 | Playwright CLI / MCP (optional locked profiles) | Browser exploration / MCP | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE) |

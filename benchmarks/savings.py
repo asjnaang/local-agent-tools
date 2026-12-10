@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'bin'
@@ -79,6 +80,21 @@ def cases(tmp):
     yield ('Answer one question from a 120-page PDF', text_tokens('\n'.join(pages)),
            run(media + ['search', 'enterprise pricing', '--file', str(tmp / 'report.pdf')], env=menv),
            ['"page":87', '42 dollars per seat'])
+
+    if 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")']):
+        # Without the tools an agent unzips the package and reads its XML parts.
+        make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
+                'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')
+        run([str(MEDIA_PY), '-c', make, str(ROOT / 'benchmarks'), str(tmp / 'deck.pptx'), str(tmp / 'book.xlsx')])
+        for name, task, query, facts in (
+                ('deck.pptx', 'Answer one question from a 40-slide deck', 'churn target', ['"slide":27', '3.5 percent']),
+                ('book.xlsx', 'Find one row in a 3-sheet, 800-row workbook', 'SKU-7', ['"sheet":"Prices"', '10.5'])):
+            with zipfile.ZipFile(tmp / name) as z:
+                raw = '\n'.join(z.read(n).decode('utf-8', 'replace') for n in z.namelist() if n.endswith('.xml'))
+            yield (task, text_tokens(raw),
+                   run(media + ['search', query, '--file', str(tmp / name), '--limit', '1'], env=menv), facts)
+    else:
+        print('markitdown not in the agentic-media runtime: Office rows skipped', file=sys.stderr)
 
     run([str(MEDIA_PY), '-c', "import sys\nfrom PIL import Image\nImage.new('RGB', (2880, 1800), (40, 40, 40)).save(sys.argv[1])",
          str(tmp / 'screen.png')])

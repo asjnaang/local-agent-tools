@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local media evidence for AI agents (PDFs, images, videos). JSON output; source files remain unchanged."""
+"""Local media evidence for AI agents (PDFs, Office files, images, videos). JSON output; source files remain unchanged."""
 import argparse
 import json
 import sys
@@ -13,6 +13,7 @@ from pathlib import Path
 from media_video import VIDEO_SUFFIXES, frames, index_video, search_video
 from media_watch import watch
 from media_look import look
+from media_office import index_office, is_office, search_office
 
 
 def is_video(name):
@@ -48,6 +49,8 @@ def main():
         if x.command == 'doctor': out = doctor()
         elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset, x.cell)
         elif x.command == 'vision': out = image_analyze(x.file, x.question, x.backend, x.model, x.url, x.chars)
+        elif x.command == 'index' and is_office(x.file): out = index_office(x.file, x.force)[0]
+        elif x.command == 'search' and x.file and is_office(x.file): out = search_office(x.query, x.file, x.limit, x.chars)
         elif x.command == 'index': out = index_video(x.file, x.force)[0] if is_video(x.file) else index_pdf(x.file, x.force)
         elif x.command == 'search' and x.file and is_video(x.file): out = search_video(x.query, x.file, x.limit, min(x.chars, 1000))
         elif x.command == 'search': out = search_pdf(x.query, x.file, x.limit, x.chars)

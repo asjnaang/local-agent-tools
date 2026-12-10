@@ -114,6 +114,9 @@ def build(tmp):
     pages[36] = 'Final approved plan: rollout code ORCHID-41.'
     write_pdf(tmp / 'plan.pdf', pages)
     write_pdf(tmp / 'hyphen.pdf', ['Intro', 'The canary roll-\nout starts on day 3.'])
+    if MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, openpyxl; print("ok")']):
+        media_script('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_workbook; '
+                     'write_workbook(sys.argv[2])', ROOT / 'benchmarks', tmp / 'prices.xlsx')
     docx(tmp / 'report.docx', 'Report owner: Dana Whitfield', 'Report owner: Mallory Quint')
     (tmp / 'data.min.json').write_text(json.dumps([{'id': i, 'status': 'active'} for i in range(60_000)],
                                                    separators=(',', ':')))
@@ -174,6 +177,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
+    'office: hidden sheet': ('medium', 'trap'),
 }
 
 
@@ -206,6 +210,10 @@ def tool_cases(tmp):
         out = None
     yield ('video: one-second screen', 'the code is on screen for 1 of 20 seconds; sparse sampling misses it',
            out, ['K7-PLUM', '0:13'], [])
+    book = tmp / 'prices.xlsx'
+    yield ('office: hidden sheet', 'a hidden sheet holds a superseded SKU-7 price; Excel never shows it',
+           media('search', 'SKU-7', '--file', book, '--limit', '2', env=menv) if book.exists() else None,
+           ['10.5', 'Old prices'], ['99.25'])
     yield ('run: success banner after failure', 'the last lines say BUILD SUCCESSFUL; the exit status is 1',
            run([sys.executable, str(BIN / 'agentic_run.py'), '--', 'sh', str(tmp / 'flaky.sh')],
                env={'AGENTIC_RUN_DIR': str(tmp / 'runs')}), ['exit=1', 'test_payment_refund'], [])
