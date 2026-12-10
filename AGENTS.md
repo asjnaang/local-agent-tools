@@ -32,6 +32,15 @@ Never silently use a remote model, download weights, accept terms or evict model
   Rows compare only within one config (prompt, suite, weights revision, runtime, server build).
   A model or prompt verdict needs at least two runs of each side; a difference smaller than the
   run-to-run spread of the same config is noise, not a result.
+- **A new model, engine or backend (Apple Foundation Models, a new OCR or vision engine, a new
+  runtime) is added only when it wins.** Find the best earlier config for the suite with `record.py show`,
+  then rerun the candidate, the current default and that config side by side: same suites, machine and
+  session, at least two runs each. An old row from another runtime or build only says what to rerun; it
+  is never the baseline. Spread is each side's best-to-worst over its own runs. The candidate must beat
+  both by more than the larger spread (more cases passed, fewer tokens or less time) and lose no case.
+  An earlier config that no longer runs is named as not rerun. A tie, a win within the noise, or a
+  model that is not ready (`fm models` showing `modelNotReady`) means it is not added. Record the
+  losing result in the machine-local notes so it is not retried blindly.
 - **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
