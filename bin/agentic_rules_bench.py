@@ -172,7 +172,13 @@ def main(argv=None, chat=None):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from llm_client import chat  # loopback only unless LOCAL_LLM_ALLOW_REMOTE=1
     now = score(spec, read_files(root, spec['files']), args.model, args.repeat, chat)
-    base = score(spec, read_files(root, spec['files'], sha), args.model, args.repeat, chat)
+    # Score the base with its own case file: a case deleted along with its rule must show as removed.
+    shown = git(root, 'show', f'{sha}:{args.cases}')
+    try:
+        base_spec = json.loads(shown.stdout) if shown.returncode == 0 else spec  # no case file yet at the base
+    except ValueError:
+        base_spec = spec
+    base = score(base_spec, read_files(root, base_spec['files'], sha), args.model, args.repeat, chat)
     bad, known, gained = compare(now, base)
     dirty = bool(git(root, 'status', '--porcelain', '--', *spec['files'].values()).stdout.strip())
     row = {'date': datetime.date.today().isoformat(), 'base': sha[:7], 'tree': 'dirty' if dirty else 'clean',
