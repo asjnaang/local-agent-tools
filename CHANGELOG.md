@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary drops from 619 to 160 tokens with every failure line kept.
+- `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.
 - `agentic-rules-bench` scores the base with the base's own `rules-bench.json`, so deleting a case together with the rule it checked shows as `case removed` instead of passing.

@@ -54,7 +54,7 @@ def frame(raw_lines, raw_tokens, tool_lines, tool_tokens, headline=''):
 def main():
     with tempfile.TemporaryDirectory() as temp:
         task, before, tool, _ = next(savings.cases(Path(temp)))
-        after = savings.text_tokens(tool)  # counted before the path is shortened, as in the README table
+        after = savings.text_tokens(savings.normalize(tool, temp))  # the README table's rule
         tool = tool.replace(temp, '~/.local/state')
         tool = re.sub(r'log=\S+', 'log=~/.local/state/agentic-run/pytest.log', tool)
         tool = re.sub(r'\b\d+\.\ds\b', '0.4s', tool)
