@@ -2,7 +2,8 @@
 """Read code by definition instead of by file: outlines and single symbols.
 
 `outline FILE` lists definitions with line ranges. `symbol NAME [PATH ...]`
-prints only the matching definitions with line numbers. Python uses the
+prints only the matching definitions with line numbers. `diagrams FILE ...` renders the Mermaid
+blocks of Markdown files with mermaid-cli and reports each broken one with its line. Python uses the
 standard-library parser; other languages use installed ast-grep syntax trees;
 anything else falls back to a labelled heuristic. Output is bounded.
 Exit status: 0 found, 1 no match, 2 error (like rg).
@@ -16,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 # Tree-sitter node kinds per ast-grep language. Verified by tests/test_agentic_code.py.
 LANGUAGES = {
@@ -250,6 +252,124 @@ def command_symbol(args):
     return 0
 
 
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CHROME_CANDIDATES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome",
+                     "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser")
+BROWSER_FAILURES = ("Browser was not found", "Failed to launch the browser", "Could not find Chrome")
+MMDC_INSTALLED = Path.home() / ".local/share/agentic-tools/diagrams/node_modules/.bin/mmdc"
+INSTALL_HINT = "install the opt-in profile (needs Node and Chrome): agentic-tools install --profile diagrams --apply"
+
+
+def mermaid_blocks(lines):
+    """(fence line, body lines, closed) per Mermaid fence; any other fenced block is skipped whole."""
+    blocks, current = [], None
+    for number, line in enumerate(lines, 1):
+        fence = FENCE.match(line)
+        if current is None:
+            if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+                info = fence.group(2).split()
+                current = (fence.group(1), bool(info) and info[0] == "mermaid", number, [])
+            continue
+        marker, is_mermaid, start, body = current
+        if (fence and fence.group(1)[0] == marker[0] and len(fence.group(1)) >= len(marker)
+                and not fence.group(2).strip()):
+            if is_mermaid:
+                blocks.append((start, body, True))
+            current = None
+        else:
+            body.append(line)
+    if current and current[1]:
+        blocks.append((current[2], current[3], False))
+    return blocks
+
+
+def find_mermaid_cli():
+    found = shutil.which("mmdc") or (str(MMDC_INSTALLED) if MMDC_INSTALLED.is_file() else None)
+    if not found:
+        raise RuntimeError(f"mmdc not found; {INSTALL_HINT}")
+    return found
+
+
+def find_browser():
+    chosen = os.environ.get("PUPPETEER_EXECUTABLE_PATH") or next((c for c in CHROME_CANDIDATES if Path(c).is_file()), None)
+    if not chosen:
+        raise RuntimeError("no Chrome or Chromium found; install one or set PUPPETEER_EXECUTABLE_PATH")
+    return chosen
+
+
+def error_lines(output):
+    """The renderer's message without its JavaScript stack: it ends at the first stack frame."""
+    kept = []
+    for line in output.splitlines():
+        if re.match(r"\s+at |\S+\.\S+ \(https?://", line):
+            break
+        if line.strip():
+            kept.append(line.rstrip()[:160])
+    if kept and kept[0].startswith("Error: "):
+        kept[0] = kept[0][len("Error: "):]
+    return kept[:8]
+
+
+def render_mermaid(mmdc, config, source, workdir, timeout):
+    """None when the diagram renders, else the error lines; RuntimeError when the renderer cannot run."""
+    source_file, image = workdir / "block.mmd", workdir / "block.svg"
+    source_file.write_text(source)
+    try:
+        done = subprocess.run([mmdc, "-q", "-i", str(source_file), "-o", str(image), "-p", str(config)],
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"mermaid-cli timed out after {timeout}s")
+    if done.returncode == 0:
+        return None
+    lines = error_lines(done.stderr + done.stdout) or [f"mmdc exited {done.returncode} without a message"]
+    if any(marker in lines[0] for marker in BROWSER_FAILURES):
+        raise RuntimeError(f"{lines[0]}; set PUPPETEER_EXECUTABLE_PATH to a working Chrome or Chromium")
+    return lines
+
+
+def command_diagrams(args):
+    paths = [Path(p) for p in args.files]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        print(f"agentic-code: no such file: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    failed_any = False
+    with tempfile.TemporaryDirectory() as temp:
+        workdir, config, mmdc = Path(temp), Path(temp) / "puppeteer.json", None
+        for path in paths:
+            blocks = mermaid_blocks(path.read_text(errors="replace").splitlines())
+            if not blocks:
+                print(f"{path}: no mermaid blocks")
+                continue
+            failed = 0
+            for index, (start, body, closed) in enumerate(blocks, 1):
+                label = f"{path}:{start} block {index}"
+                if not closed:
+                    print(f"{label} FAILED: fence never closed")
+                    failed += 1
+                    continue
+                if mmdc is None:
+                    mmdc = find_mermaid_cli()
+                    config.write_text(json.dumps({"executablePath": find_browser()}))
+                lines = render_mermaid(mmdc, config, "\n".join(body) + "\n", workdir, args.timeout)
+                if lines is None:
+                    print(f"{label} ok")
+                    continue
+                failed += 1
+                first = re.sub(r":$", "", lines[0])
+                at = re.search(r"on line (\d+)", first)
+                if at:
+                    first += f" ({path}:{start + int(at.group(1))})"
+                print(f"{label} FAILED: {first}")
+                for line in lines[1:]:
+                    print(f"    {line}")
+            noun = "block" if len(blocks) == 1 else "blocks"
+            print(f"{path}: {len(blocks)} mermaid {noun}, " + (f"{failed} of {len(blocks)} failed" if failed
+                                                              else "all render"))
+            failed_any = failed_any or bool(failed)
+    return 1 if failed_any else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agentic-code", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -264,9 +384,13 @@ def main(argv=None):
     sym.add_argument("--max-lines", type=int, default=150, help="per match (default 150)")
     sym.add_argument("--limit", type=int, default=5, help="matches shown (default 5)")
     sym.add_argument("--json", action="store_true")
+    dia = commands.add_parser("diagrams", help="render the Mermaid blocks of Markdown files; report broken ones")
+    dia.add_argument("files", nargs="+")
+    dia.add_argument("--timeout", type=int, default=60, help="seconds per diagram (default 60)")
     args = parser.parse_args(argv)
+    handler = {"outline": command_outline, "symbol": command_symbol, "diagrams": command_diagrams}[args.command]
     try:
-        return command_outline(args) if args.command == "outline" else command_symbol(args)
+        return handler(args)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"agentic-code: {error}", file=sys.stderr)
         return 2

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-code diagrams FILE.md ...` renders the Mermaid blocks of a plan or design doc with mermaid-cli and fails on a syntax error, naming the block, its fence line and the error's line, before the reader sees an error box in place of the diagram. Exit 0 when every block renders or there is none, 1 for a broken block or an unclosed fence, 2 when the check cannot run (no `mmdc`, no Chrome or Chromium, launch failure, timeout), each with a hint. It uses the Chrome already installed, so no browser is downloaded. Opt-in: `agentic-tools install --profile diagrams` (Node and Chrome required; pinned `@mermaid-js/mermaid-cli` 12.2.0 with hashes). New trap case: a rollout plan whose second diagram does not parse.
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.

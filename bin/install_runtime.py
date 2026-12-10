@@ -234,7 +234,7 @@ def main():
     references = ROOT / 'skills/local-agent-tools/references'
     # Only distributable references/locks, never node_modules or generated data.
     files = [*references.glob('*.md'), references / 'catalog.json', references / 'llm-roster.json']
-    files += [references / profile / name for profile in ('browser', 'mcp')
+    files += [references / profile / name for profile in ('browser', 'mcp', 'diagrams')
               for name in ('package.json', 'package-lock.json')]
     for item in files:
         content = item.read_text()

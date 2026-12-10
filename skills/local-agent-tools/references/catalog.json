@@ -6,6 +6,7 @@
     "data",
     "browser",
     "mcp",
+    "diagrams",
     "benchmark",
     "media",
     "intelligence",
@@ -430,6 +431,27 @@
       "recipe": "mcp.md",
       "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
       "node_profile": "mcp"
+    },
+    {
+      "id": "mermaid-cli",
+      "purpose": "Render and syntax-check Mermaid diagrams in plans and design docs",
+      "profiles": [
+        "diagrams"
+      ],
+      "executables": [
+        "mmdc"
+      ],
+      "requires": [
+        "mmdc"
+      ],
+      "aliases": [
+        "mermaid",
+        "diagram",
+        "show-me"
+      ],
+      "recipe": "diagrams.md",
+      "source": "https://github.com/mermaid-js/mermaid-cli",
+      "node_profile": "diagrams"
     },
     {
       "id": "agentic-media",
