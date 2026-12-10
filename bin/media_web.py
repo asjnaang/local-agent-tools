@@ -17,9 +17,8 @@ MAX_BYTES = 20 * 1024 * 1024  # larger downloads are cut and flagged, never sile
 SECTION_CHARS = 3000  # search unit; a match's offset still points into the whole text
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 HTML_TYPES = ('text/html', 'application/xhtml+xml')
-INSTALL_HINT = ('Web extraction needs the optional trafilatura package in the agentic-media runtime: run '
-                'uv pip install --require-hashes --python <agentic-media runtime>/.venv/bin/python '
-                '-r requirements-web.lock (from the local-agent-tools checkout)')
+INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
+                'agentic-tools install --profile web --apply')
 
 
 def is_web(target):

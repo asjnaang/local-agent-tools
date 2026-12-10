@@ -12,6 +12,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,33 @@ def cases(tmp):
            image_tokens(*map(int, size)) if len(size) == 2 else 0, [])
 
 
+def scoped(*stages):
+    """Output of a pipeline of argv lists: the narrowest manual route an agent already knows."""
+    data = None
+    for argv in stages:
+        data = subprocess.run(argv, input=data, capture_output=True, timeout=120).stdout
+    return (data or b'').decode('utf-8', 'replace')
+
+
+def baselines(tmp):
+    """(task, manual route's output, tool output, what the manual route lacks): the honest comparison.
+
+    The manual route already knows the term and the file, so its output is a lower bound on what an
+    agent reads without the tools; the tool may cost more there and earns its place on facts instead."""
+    env = {'AGENTIC_MEDIA_HOME': str(tmp / 'media-home')}
+    media = [str(MEDIA_PY), str(BIN / 'media.py')] if MEDIA_PY else None
+    if not media:
+        return
+    page = FIXTURES / 'docs-page.html'
+    if not (shutil.which('rg') and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])):
+        return
+    for term, lack in (('httpx', 'code split across tags: rg finds no "uv add httpx", only fragments'),
+                       ('importlib-metadata', 'no ranking, no URL citation; markup in every hit')):
+        manual = scoped(['rg', '-n', '-C2', '--', term, str(page)])
+        tool = run(media + ['search', term, '--file', str(page), '--limit', '1'], env=env)
+        yield (f'One term ("{term}") on the docs page, against rg -n -C2 on the HTML', manual, tool, lack)
+
+
 def saved(before, after):
     return f'{int((1 - after / before) * 1000) / 10:.1f}%'  # rounded down: never overclaim
 
@@ -117,6 +145,8 @@ def main():
             if missing or not after:
                 after = before
             rows.append((task, before, after, missing))
+        manual = [(task, text_tokens(normalize(raw, temp)), text_tokens(normalize(tool, temp)), lack)
+                  for task, raw, tool, lack in baselines(Path(temp))]
     print('| Task | Without the tools | With the tools | Saved |')
     print('| --- | ---: | ---: | ---: |')
     for task, before, after, missing in rows:
@@ -124,6 +154,12 @@ def main():
         print(f'| {task} | {before:,} | {after:,} | {saved(before, after)}{note} |')
     total_before, total_after = sum(r[1] for r in rows), sum(r[2] for r in rows)
     print(f'| **All tasks** | **{total_before:,}** | **{total_after:,}** | **{saved(total_before, total_after)}** |')
+    if manual:
+        print('\nAgainst the narrowest manual route (it already knows the term and the file; a lower bound):\n')
+        print('| Task | Manual route | With the tools | Tools read | What the manual route lacks |')
+        print('| --- | ---: | ---: | ---: | --- |')
+        for task, before, after, lack in manual:
+            print(f'| {task} | {before:,} | {after:,} | {after / before:.2f}x | {lack} |')
     return 1 if any(r[3] for r in rows) else 0
 
 

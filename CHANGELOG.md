@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-tools install --profile web --apply` installs the optional trafilatura lock into the agentic-media runtime (hash-checked, never part of the default install); `./install.sh` reinstalls keep it. `benchmarks/savings.py` also prints each optional task against the narrowest manual route (`rg` on the HTML), where the tool reads more for a rare term and less for a common one.
 - `agentic-media web URL` (or a saved `.html`) returns a page's main text without navigation, scripts or markup, using trafilatura from the optional `requirements-web.lock`. A 171 KB docs page reads as 7,067 tokens instead of 42,733 (83% fewer), with every code block kept. Text is cached by content hash and indexed with the PDFs: `search "terms" --file URL` cites the URL and the offset to read on from, a changed page replaces its old text, and a failed fetch returns the last copy marked `stale`. `check-licenses.py --web` checks the optional lock.
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.

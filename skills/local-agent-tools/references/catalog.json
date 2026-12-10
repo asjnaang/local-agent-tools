@@ -10,7 +10,8 @@
     "media",
     "intelligence",
     "alternatives",
-    "desktop"
+    "desktop",
+    "web"
   ],
   "tools": [
     {
@@ -849,6 +850,27 @@
       ],
       "recipe": "computer-use.md",
       "source": "https://cua.ai/docs/cua-driver"
+    },
+    {
+      "id": "trafilatura",
+      "purpose": "Web page main text for agentic-media web (optional Python package, hashed lock)",
+      "profiles": [
+        "web"
+      ],
+      "executables": [],
+      "requires": [
+        "trafilatura"
+      ],
+      "aliases": [
+        "web",
+        "html",
+        "webpage",
+        "docs"
+      ],
+      "recipe": "media.md",
+      "source": "https://trafilatura.readthedocs.io/",
+      "python_module": "trafilatura",
+      "python_lock": "requirements-web.lock"
     }
   ]
 }

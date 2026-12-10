@@ -71,7 +71,7 @@ class MissingDependencyTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'trafilatura': None}):
             with self.assertRaises(RuntimeError) as caught:
                 media_web.load_trafilatura()
-        self.assertIn('requirements-web.lock', str(caught.exception))
+        self.assertIn('agentic-tools install --profile web', str(caught.exception))
 
 
 @unittest.skipUnless(HAVE_TRAFILATURA, 'trafilatura not installed: sync requirements-web.lock to run web tests')
@@ -163,6 +163,23 @@ class WebPageTest(unittest.TestCase):
             out = media_web.web_page(server.url)
         self.assertTrue(out['download_truncated'])
         self.assertIn('warning', out)
+
+
+class TrapValidityTest(unittest.TestCase):
+    def test_the_old_route_is_misled_by_the_navigation_trap(self):
+        """The trap page must fool curl plus rg: every early hit is the old value, the answer comes late."""
+        import importlib.util
+        import re
+        spec = importlib.util.spec_from_file_location('traps', ROOT / 'benchmarks/traps/run.py')
+        traps = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(traps)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / 'limits.html'
+            traps.docs_page(page)
+            hits = re.findall(r'.{0,40}rate limit.{0,80}', page.read_text(), re.I)  # rg -o -i 'rate limit'
+        self.assertTrue(all('100 requests' in h for h in hits[:10]), hits[:3])
+        self.assertTrue(any('600 requests' in h for h in hits))
+        self.assertFalse(any('600 requests' in h for h in hits[:10]))
 
 
 if __name__ == '__main__':

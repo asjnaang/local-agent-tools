@@ -53,6 +53,17 @@ would read otherwise: the whole log, file, PDF text or screenshot. Text tokens a
 the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
+Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`):
+
+| Task | Without the tools | With the tools | Saved |
+| --- | ---: | ---: | ---: |
+| Read a whole docs page (171 KB of HTML) | 42,733 | 7,067 | 83.4% |
+
+Against the narrowest manual route, which already knows the term and the file (`rg -n -C2` on the
+page's HTML), the tool reads 262 tokens against 5,599 for a common term and 256 against 147 for a rare
+one: it loses when the manual search is that exact. What it adds is the URL citation, and code that
+the HTML splits across tags (`rg` finds no `uv add httpx` in the raw page).
+
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before.
 
