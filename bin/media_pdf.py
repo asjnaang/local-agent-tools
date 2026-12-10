@@ -214,7 +214,7 @@ def recognize_page(p, sha, page):
     return recognized_body(native_text(str(p), 'document', page, 12000)), 'apple-vision'
 
 
-def recognize_pdf(filename, pages=None):
+def recognize_pdf(filename, pages=None, force=False):
     """OCR low-text pages into this file's search index, keeping the original page numbers.
 
     Plain index stays a text-layer extract. Recognition runs only here, and a later index
@@ -229,7 +229,7 @@ def recognize_pdf(filename, pages=None):
     fresh, cached_pages, engines = [], [], set()
     with connect() as db:
         for page in candidates:
-            if db.execute('SELECT 1 FROM page_ocr WHERE sha=? AND page=?', (sha, page)).fetchone():
+            if not force and db.execute('SELECT 1 FROM page_ocr WHERE sha=? AND page=?', (sha, page)).fetchone():
                 cached_pages.append(page)
                 continue
             body, engine = recognize_page(p, sha, page)
@@ -243,7 +243,7 @@ def recognize_pdf(filename, pages=None):
             'cached_pages': cached_pages, 'text_pages_kept': len(texts) - len(low_text_pages(texts)),
             'engines': sorted(engines),
             'note': 'Search cites these page numbers on the original file. pages still returns the '
-                    'embedded text layer. index does not run recognition.'}
+                    'embedded text layer. index does not run recognition. --force replaces cached page text.'}
 
 
 def ocr_pdf(filename, output=None):
