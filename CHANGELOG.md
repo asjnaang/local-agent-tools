@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New `agentic-code diff [FILE]`: lists every changed file with its +/- counts (renames shown as `old -> new`, binary and deleted files named, full paths), then shows one file's diff or one hunk on request (`--hunk N`, `--staged`, `--rev REV`). Output beyond `--max-lines` or `--limit` ends with a notice of what is left out. On a 40-file staged diff where the question concerns one file, the agent reads about 360 tokens instead of about 11,350 (`benchmarks/savings.py`); a new trap case checks the rename, the binary file, the deletion and the deep path stay visible. No new dependency.
 - `agentic-run` folds runs of six or more tail lines that differ only in numbers (`PASSED`, `UP-TO-DATE`, `ok N`) into first, a marker with the line range, and last. Error-like lines never fold. A failing 1,500-test run's summary shrinks by about three quarters with every failure line kept.
 - `benchmarks/savings.py` measures how many tokens an agent reads with the tools against without them on five realistic tasks (a failing test run, a large source file, a 120-page PDF, a Retina screenshot), and checks every required fact survives. The README shows its table.
 - `agentic-media recognize --force` recognizes pages again and replaces their cached text, for example after Apple Vision becomes available where Tesseract read the page first.

@@ -7,7 +7,7 @@ open only the recipe the task needs. Follow the harness's tool and permission ru
 
 | Task | Use first |
 | --- | --- |
-| Find code | scoped `rg`, `git diff`, `agentic-code outline FILE`, `agentic-code symbol NAME FILE` |
+| Find code | scoped `rg`, `agentic-code diff [FILE]` (not whole `git diff`), `agentic-code outline FILE`, `agentic-code symbol NAME FILE` |
 | Run tests, builds, logs | `agentic-run -- CMD`, then `rg`/`sed -n` on its saved log; never rerun to reread |
 | PDFs | `agentic-media index FILE`, then `search` and `pages`; never read a whole PDF |
 | Images, screenshots | `agentic-media info`, `crop`, `text` (on-device OCR); read only small crops |

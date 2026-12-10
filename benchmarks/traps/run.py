@@ -171,7 +171,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'), 'image: low-contrast text': ('hard', 'trap'),
     'video: one-second screen': ('hard', 'trap'), 'run: success banner after failure': ('medium', 'trap'),
-    'code: duplicate definition': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
+    'code: duplicate definition': ('medium', 'trap'), 'diff: rename, binary and deletion in a big diff': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'), 'image: clear text': ('simple', 'direct'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
 }
@@ -218,6 +218,13 @@ def tool_cases(tmp):
     yield ('code: duplicate definition', 'the second clip() silently replaces the first',
            run([sys.executable, str(BIN / 'agentic_code.py'), 'symbol', 'clip', str(tmp / 'dup.py')]),
            [':1', ':46'], [])
+    sys.path.insert(0, str(ROOT / 'benchmarks'))
+    from git_fixture import BINARY, DEEP, DELETED, RENAMED, make_diff_repo
+    repo = make_diff_repo(tmp / 'diff-repo') if shutil.which('git') else None
+    yield ('diff: rename, binary and deletion in a big diff', 'a budgeted listing of 40 changed files must still name '
+           'the renamed, binary and deleted files and the full deep path (git --stat abbreviates it as ".../")',
+           run([sys.executable, str(BIN / 'agentic_code.py'), 'diff', '--staged'], cwd=repo) if repo else None,
+           [f'{RENAMED[0]} -> {RENAMED[1]}', f'binary  {BINARY}', f'D  +0 -54  {DELETED}', DEEP], [])
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
     yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
            'hit quoting "command not found" and an installer status line must not be charged to the local tools',

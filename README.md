@@ -125,7 +125,7 @@ you use to start your agent. You can also call a tool by its full path.
 
 | | Task | Start here | Requirements |
 | --- | --- | --- | --- |
-| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map or `symbol` for a definition with line numbers. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🔎 | Find code and trace a bug | Use scoped `rg`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, or `diff` to list changed files and read one. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
 | 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
@@ -161,6 +161,7 @@ and the task.
 
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
+agentic-code diff                            # changed files with counts; then: diff src/app.py --hunk 2
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index

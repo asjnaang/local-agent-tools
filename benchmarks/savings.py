@@ -64,6 +64,12 @@ def cases(tmp):
     yield ('Map a large file before editing', text_tokens(source.read_text()),
            run(code + ['outline', str(source)]), ['def records', 'def claude_sessions'])
 
+    from git_fixture import RENAMED, TARGET, TARGET_FACT, make_diff_repo
+    repo = make_diff_repo(tmp / 'repo')
+    raw = run(['git', 'diff', '--staged'], cwd=repo)
+    budget = run(code + ['diff', '--staged'], cwd=repo) + run(code + ['diff', TARGET, '--staged'], cwd=repo)
+    yield ('Review one file of a 40-file diff', text_tokens(raw), budget, [TARGET_FACT, f'{RENAMED[0]} -> {RENAMED[1]}'])
+
     if not MEDIA_PY:
         print('agentic-media runtime not found: PDF and screenshot rows skipped', file=sys.stderr)
         return

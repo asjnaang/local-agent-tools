@@ -10,8 +10,8 @@ bounded extraction when it meets the quality bar, and check it against the sourc
 artifact paths. Reuse unchanged evidence. Quality and verified completion take
 priority over smaller output; preserve errors, coverage and truncation warnings.
 
-1. Find the smallest input: `rg --files`, scoped `rg -n`, `git diff`, then
-   `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
+1. Find the smallest input: `rg --files`, scoped `rg -n`, `agentic-code diff`
+   (changed files first, then `diff FILE`), then `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
    whole-file reads. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
    status, error lines and tail. Do not hide failures behind output filters.

@@ -5,13 +5,18 @@
 prints only the matching definitions with line numbers. Python uses the
 standard-library parser; other languages use installed ast-grep syntax trees;
 anything else falls back to a labelled heuristic. Output is bounded.
+`diff [FILE]` lists every changed file with its counts, then shows one file
+(or one hunk of it) on request; truncation is always announced.
 Exit status: 0 found, 1 no match, 2 error (like rg).
 """
+from __future__ import annotations
+
 import argparse
 import ast
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import subprocess
@@ -250,6 +255,132 @@ def command_symbol(args):
     return 0
 
 
+def plural(count, noun):
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def clip(line, width=240):
+    return line if len(line) <= width else line[:width] + f" …[+{len(line) - width} chars]"
+
+
+def git_output(args):
+    result = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", timeout=60)
+    if result.returncode:
+        raise RuntimeError((result.stderr.strip() or f"git {args[0]} failed").removeprefix("fatal: "))
+    return result.stdout
+
+
+def changed_files(base):
+    """Every file in the diff, in git's order: status, old path (renames), path, added, deleted (None: binary)."""
+    names = git_output(base + ["--name-status", "-z"]).split("\0")
+    entries, index = {}, 0
+    while index + 1 < len(names):
+        status = names[index]
+        old = names[index + 1] if status[0] in "RC" else None
+        path = names[index + 2] if old else names[index + 1]
+        entries[path] = {"status": status, "old": old, "path": path, "added": 0, "deleted": 0}
+        index += 3 if old else 2
+    counts = git_output(base + ["--numstat", "-z"]).split("\0")
+    index = 0
+    while index < len(counts) and counts[index]:
+        added, deleted, path = counts[index].split("\t", 2)
+        index += 1
+        if not path:  # a rename: the old and new paths follow as separate fields
+            path = counts[index + 1]
+            index += 2
+        entries[path]["added"], entries[path]["deleted"] = (None, None) if added == "-" else (int(added), int(deleted))
+    return list(entries.values())
+
+
+def entry_row(entry):
+    counts = "binary" if entry["added"] is None else f"+{entry['added']} -{entry['deleted']}"
+    name = f"{entry['old']} -> {entry['path']}" if entry["old"] else entry["path"]
+    return f"{entry['status']}  {counts}  {name}"
+
+
+def diff_base(args):
+    return ["diff", "--no-color", "--no-ext-diff", "-M"] + (["--cached"] if args.staged else []) \
+        + ([args.rev] if args.rev else [])
+
+
+def find_entry(entries, file):
+    prefix = git_output(["rev-parse", "--show-prefix"]).strip()
+    wanted = {posixpath.normpath(file), posixpath.normpath(posixpath.join(prefix, file))}
+    return next((e for e in entries if wanted & {e["path"], e["old"]}), None)
+
+
+def split_hunks(text):
+    """(header lines, [hunk line lists]) of one file's diff."""
+    header, hunks = [], []
+    for line in text.splitlines():
+        if line.startswith("@@ "):
+            hunks.append([line])
+        elif hunks:
+            hunks[-1].append(line)
+        else:
+            header.append(line)
+    return header, hunks
+
+
+def command_diff(args):
+    if git_output(["rev-parse", "--is-inside-work-tree"]).strip() != "true":
+        raise RuntimeError("not a git work tree")
+    base = diff_base(args)
+    entries = changed_files(base)
+    if not entries:
+        print("No changes" + (f" against {args.rev}" if args.rev else " staged" if args.staged else " (unstaged)") + ".")
+        if not args.staged and not args.rev and subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
+            print("Staged changes exist: use `agentic-code diff --staged`.")
+        return 1
+    if args.file is None:
+        return print_file_list(entries, args)
+    entry = find_entry(entries, args.file)
+    if entry is None:
+        print(f"{args.file} is not in this diff ({plural(len(entries), 'changed file')}); "
+              "run `agentic-code diff` to list them.")
+        return 1
+    paths = [f":(top,literal){p}" for p in (entry["old"], entry["path"]) if p]
+    header, hunks = split_hunks(git_output(base + ["--"] + paths))
+    return print_file_diff(entry, header, hunks, args)
+
+
+def print_file_list(entries, args):
+    added = sum(e["added"] or 0 for e in entries)
+    deleted = sum(e["deleted"] or 0 for e in entries)
+    binary = sum(e["added"] is None for e in entries)
+    print(f"{plural(len(entries), 'file')} changed, +{added} -{deleted}" + (f", {binary} binary" if binary else ""))
+    for entry in entries[:args.limit]:
+        print(clip(entry_row(entry)))
+    if len(entries) > args.limit:
+        print(f"... {len(entries) - args.limit} more files; raise --limit")
+    print("One file: agentic-code diff FILE [--hunk N]" + (" --staged" if args.staged else "")
+          + (f" --rev {args.rev}" if args.rev else ""))
+    return 0
+
+
+def print_file_diff(entry, header, hunks, args):
+    print(f"== {entry_row(entry)} ({plural(len(hunks), 'hunk')})")
+    for line in header:
+        print(clip(line))
+    if args.hunk is not None:
+        if not 1 <= args.hunk <= len(hunks):
+            print(f"{entry['path']} has {plural(len(hunks), 'hunk')}; no hunk {args.hunk}.")
+            return 1
+        numbered = [(args.hunk, line) for line in hunks[args.hunk - 1]]
+    else:
+        numbered = [(number, line) for number, hunk in enumerate(hunks, 1) for line in hunk]
+    for _, line in numbered[:args.max_lines]:
+        print(clip(line))
+    rest = numbered[args.max_lines:]
+    if rest:
+        print(f"... {plural(len(rest), 'more line')} not shown; raise --max-lines"
+              + ("" if args.hunk is not None else ", or pick one with --hunk N"))
+        if args.hunk is None:
+            for number in sorted({n for n, _ in rest})[:10]:
+                print(f"    hunk {number}: {clip(hunks[number - 1][0], 100)}")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agentic-code", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -264,9 +395,17 @@ def main(argv=None):
     sym.add_argument("--max-lines", type=int, default=150, help="per match (default 150)")
     sym.add_argument("--limit", type=int, default=5, help="matches shown (default 5)")
     sym.add_argument("--json", action="store_true")
+    dif = commands.add_parser("diff", help="list changed files with counts; show one file or hunk on request")
+    dif.add_argument("file", nargs="?", help="show this file's diff (a renamed file by either name)")
+    dif.add_argument("--staged", action="store_true", help="the staged diff instead of the unstaged one")
+    dif.add_argument("--rev", help="compare the work tree (or the index with --staged) against REV")
+    dif.add_argument("--hunk", type=int, help="with FILE: only this hunk, numbered from 1")
+    dif.add_argument("--max-lines", type=int, default=200, help="diff lines shown for FILE (default 200)")
+    dif.add_argument("--limit", type=int, default=100, help="files listed (default 100)")
     args = parser.parse_args(argv)
+    handlers = {"outline": command_outline, "symbol": command_symbol, "diff": command_diff}
     try:
-        return command_outline(args) if args.command == "outline" else command_symbol(args)
+        return handlers[args.command](args)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"agentic-code: {error}", file=sys.stderr)
         return 2
