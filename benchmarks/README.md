@@ -6,6 +6,7 @@ never committed) and fails on any regression against a reference run.
 | Suite | What it checks | Needs | Typical run |
 | --- | --- | --- | --- |
 | `efficiency` | Tokens our tools return on fixtures; every fact kept | nothing | seconds |
+| `savings.py` | Tokens read without the tools against with them, realistic tasks; facts kept | nothing | ~1 s |
 | `traps` | Tools on files built to fool them (Word, PDF, images, video, logs, code) | ffmpeg for video | ~1 min |
 | `ask` | The local model answering real repo questions through `ask-local` | a model server | ~3 min/run |
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
