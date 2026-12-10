@@ -8,7 +8,7 @@
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
 local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters:<br>
-<b>98.6% fewer tokens</b> on <a href="#measured-not-promised">five measured everyday tasks</a>.
+<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">five measured everyday tasks</a>.
 </p>
 
 <p align="center">
@@ -35,16 +35,16 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**98.6% fewer tokens across five everyday tasks, with every required fact kept.**
+**99.0% fewer tokens across five everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
-| Failing test run, 1,500 tests | 18,413 | 619 | 96.6% |
+| Failing test run, 1,500 tests | 18,413 | 160 | 99.1% |
 | Find one function in a 1,373-line file | 18,151 | 165 | 99.0% |
 | Map a large file before editing | 18,151 | 423 | 97.6% |
 | Answer one question from a 120-page PDF | 68,989 | 143 | 99.7% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **125,749** | **1,670** | **98.6%** |
+| **All tasks** | **125,749** | **1,211** | **99.0%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot. Text tokens are characters/4;
