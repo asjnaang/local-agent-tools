@@ -32,7 +32,23 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchmarks/efficiency/run.py')
 eff = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eff)
-BIN, MEDIA_PY, run, normalize = eff.BIN, eff.MEDIA_PY, eff.run, eff.normalize
+BIN, MEDIA_PY, normalize = eff.BIN, eff.MEDIA_PY, eff.normalize
+
+
+class Output(str):
+    """A command's text that remembers its exit status, so a case cannot pass on printed facts alone."""
+    returncode = 0
+
+
+def run(argv, cwd=None, stdin=None, env=None):
+    r = subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=120,
+                       env={**os.environ, **(env or {})})
+    out = Output(r.stdout + r.stderr)
+    out.returncode = r.returncode
+    return out
+# Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol)
+# and agentic-run passes on the build's failure. Every other case must exit 0.
+EXPECTED_EXIT = {'guard: minified json': 2, 'run: success banner after failure': 1}
 ASK = ROOT / 'scripts/ask-local.sh'
 
 
@@ -509,6 +525,17 @@ TOOL_ERRORS = (  # (label, pattern): the old tools could not run the case at all
 )
 
 
+def judge(name, out, facts, decoys):
+    """A case passes with every fact, no decoy and the exit status it must have (0 unless EXPECTED_EXIT
+    names another): printed facts from a command that then failed are not a pass."""
+    missing, leaked = score(out, facts, decoys)
+    code = getattr(out, 'returncode', 0)
+    failed = code != EXPECTED_EXIT.get(name, 0)
+    ok = not missing and not leaked and not failed
+    error = tool_error(out) or (f'exit {code}' if failed else '')
+    return {'ok': ok, 'missing': missing, 'leaked': leaked, **({} if ok or not error else {'error': error})}
+
+
 def tool_error(out):
     """The label of an error line from a missing command, subcommand, option or file format, else ''.
     Only whole error lines count, never text a tool returned that quotes them."""
@@ -557,11 +584,8 @@ def main():
                 if out is None:
                     rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': False, 'skipped': True})
                     continue
-                missing, leaked = score(out, facts, decoys)
-                ok = not missing and not leaked
-                rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': ok,
-                             'missing': missing, 'leaked': leaked, 'tokens': len(normalize(out, temp)) // 4,
-                             **({} if ok or not tool_error(out) else {'error': tool_error(out)})})
+                rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap,
+                             **judge(name, out, facts, decoys), 'tokens': len(normalize(out, temp)) // 4})
         else:
             for c in model_cases(tmp):
                 head = {k: c[k] for k in ('name', 'tier', 'kind', 'trap')}

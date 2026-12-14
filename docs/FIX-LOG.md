@@ -344,3 +344,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
   200,000) and passes after. No real local session has a sidechain-only model today, so findings on real
   data are unchanged. Found by an adversarial review.
 - **Commit:** this commit
+
+## 2026-12-14 — a trap could pass on a command that failed
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (benchmark gate)
+- **Problem:** a trap command that printed the expected facts and then exited nonzero counted as a pass.
+- **Cause:** the shared `run` helper returned stdout and stderr only; `tool_error` caught only missing
+  commands, options and formats.
+- **Fix:** traps keep each command's exit status; `judge()` requires 0, or the status `EXPECTED_EXIT`
+  names (guard 2, agentic-run 1).
+- **Verified:** `test_a_case_fails_when_its_command_exits_with_the_wrong_status` fails on the old runner and
+  passes now; the tool traps still pass 21 of 25 with the check on. Found by an adversarial review.
+- **Commit:** this commit

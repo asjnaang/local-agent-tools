@@ -39,6 +39,18 @@ class Traps(unittest.TestCase):
         self.assertEqual(traps.score('a Word file', [('docx', 'word')], []), ([], []))
         self.assertEqual(traps.score('It does **not** listen on `8443`', ['does not', '8443'], []), ([], []))
 
+    def test_a_case_fails_when_its_command_exits_with_the_wrong_status(self):
+        printed_then_failed = traps.run(['sh', '-c', 'echo 8443; exit 1'])
+        self.assertEqual(traps.judge('code: duplicate definition', printed_then_failed, ['8443'], []),
+                         {'ok': False, 'missing': [], 'leaked': [], 'error': 'exit 1'})
+        # the run case is right only when agentic-run passes the build's failure on
+        self.assertFalse(traps.judge('run: success banner after failure', traps.run(['echo', 'x']), ['x'], [])['ok'])
+        self.assertTrue(traps.judge('run: success banner after failure',
+                                    traps.run(['sh', '-c', 'echo x; exit 1']), ['x'], [])['ok'])
+        self.assertTrue(traps.judge('guard: minified json', traps.run(['sh', '-c', 'echo x; exit 2']), ['x'], [])['ok'])
+        # text read from a file has no exit status and is judged on its facts alone
+        self.assertTrue(traps.judge('image: clear text', '4182', ['4182'], [])['ok'])
+
     def test_docx_hides_the_decoy_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'r.docx'
