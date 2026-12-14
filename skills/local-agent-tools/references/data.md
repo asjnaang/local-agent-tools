@@ -6,6 +6,10 @@ Scope inputs and select columns/aggregates before returning evidence.
 
 ```sh
 jq '{name, scripts}' package.json
+yq '.jobs.test.strategy' .github/workflows/ci.yml  # one YAML path
+yq --yaml-fix-merge-anchor-to-spec 'explode(.) | .services.api' c.yml  # anchors and << merges resolved;
+#   without the flag yq 4 lets a merge override keys the mapping sets itself (not the YAML spec)
+yq -p toml -oy '.tool.ruff' pyproject.toml        # TOML in, YAML out; -e exits 1 when the path is missing
 duckdb -no-agent -csv -c "SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SELECT status, count(*) AS n FROM read_json('artifacts/selected-run/*.json') GROUP BY status;"
 sqlite3 -readonly snapshot.sqlite 'SELECT count(*) FROM events;'
 ```
