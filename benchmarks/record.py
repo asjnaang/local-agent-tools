@@ -120,8 +120,8 @@ def tool_result(data):
     if isinstance(raw, dict):  # efficiency: {name: {tokens, missing}}
         cases = {n: {'ok': not c['missing'], 'tokens': c['tokens']} for n, c in raw.items()}
     else:  # traps: [{name, ok, tokens | skipped}]
-        cases = {c['name']: {'ok': c['ok'], 'tokens': c.get('tokens'), 'skipped': c.get('skipped', False)}
-                 for c in raw}
+        cases = {c['name']: {'ok': c['ok'], 'tokens': c.get('tokens'), 'skipped': c.get('skipped', False),
+                             **({'error': c['error']} if c.get('error') else {})} for c in raw}
     ran = [c for c in cases.values() if not c.get('skipped')]
     return {'passed': sum(c['ok'] for c in ran), 'total': len(ran),
             'score_tokens': sum(c['tokens'] or 0 for c in ran), 'cases': cases}
@@ -170,6 +170,11 @@ def tool_regressions(result, prev, strict):
                 known.append(name)
             else:
                 bad.append(f'{name}: fails with no reference pass')
+        elif name in old and old[name].get('skipped'):
+            bad.append(f'{name}: passes now, but the reference skipped it: the trap must run on both sides')
+        elif name in old and not old[name]['ok'] and old[name].get('error'):
+            bad.append(f"{name}: passes now, but the reference failed only with a tool error ({old[name]['error']}): "
+                       'the trap must show the old route misleads')
         elif passed_before(name) and c['tokens'] > old[name]['tokens']:
             bad.append(f"{name}: tokens {old[name]['tokens']} -> {c['tokens']}")
     bad += [f'case removed: {name}' for name in old if name not in cases]
