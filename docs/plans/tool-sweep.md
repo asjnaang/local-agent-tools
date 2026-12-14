@@ -152,13 +152,55 @@ From AGENTS.md; nothing here relaxes it.
 - Catalog entry in the `data` profile and a one-line recipe in `data.md`; savings row on a large
   CI workflow file.
 
-### 8. `tool-media-engines` — whisper.cpp, PySceneDetect, Docling (P3)
+### 8. `tool-media-engines` — speech, scene cuts, document OCR (P3)
 - Each one is a new engine: a matched rerun against the current route (two or more runs each, same
   machine and session), added only when it wins by more than the spread and loses no case.
+- Speech: candidates in order are Apple SpeechAnalyzer (on-device, no weights to download),
+  parakeet-mlx with Parakeet TDT 0.6B v3 (published runs: 5-10x faster than whisper-large-v3-turbo
+  with lower English WER, 25 languages), then whisper.cpp for languages Parakeet lacks.
+- Document OCR: Apple Vision stays the default (fast; weak on multi-column order and formulas).
+  Candidates for the hard pages: an OCR-specific small VLM through mlx-vlm (dots.mocr 3B or GLM-OCR
+  0.9B, both MIT) against Docling. Published olmOCR-Bench puts general VLMs (Qwen3-VL 8B) about 20
+  points under OCR-specific models, so the trap is a multi-column or formula page.
+- PySceneDetect against the current frame-difference sampler.
 
 ### 9. `tool-diagrams` — check Mermaid before showing it (P3)
 - mermaid-cli renders the diagram the `show-me` plans include; a syntax error is caught before the
   owner sees it. Opt-in, since it needs Node and a headless browser.
+
+### 10. `tool-model-qwen4` — finish the Qwen4 promotion decision (P2)
+- Already measured on 2026-12-08 (`docs/BACKLOG.md`): the Unsloth UD-Q4_K_XL GGUF on llama.cpp ties
+  the default OptiQ Qwen3.6-35B-A3B on every suite (ask 8/8, model traps 14/14), is faster on
+  reasoning and slower on short answers, and already reads Engram from SSD (25.3 GB resident). Not
+  promoted. Do not rerun that comparison; it stays the baseline for this item.
+- Remaining, from the backlog: more messy-suite compact cases (3 cannot separate the models), a
+  decision on short-answer latency, MTP once the llama.cpp divergence issue closes, and the MLX
+  route once a pinned mlx-lm release has a `qwen4*` module. Also as the vision model against the
+  current vision and video models: one model for both would free about 19 GB.
+
+### 11. `tool-prompt-cache` — reuse the shared prompt prefix (P2)
+- `ask-local` and the MCP server send the same instructions each call. Measure a warm prefix cache
+  (`mlx_lm.server` prompt cache; `llama-server` cache reuse) on repeated asks: time to first token,
+  cold and warm. Lands only with a measured gain and no answer change.
+
+### 12. Semantic code search — candidate only (P3)
+- Local embedding search MCPs (published claims 70-98% fewer tokens, vendor-measured). Considered
+  only with a trap where `rg` and `agentic-code refs` both miss (a concept query whose words are not
+  in the code), and the MCP's own per-turn tool-definition cost counted against its savings.
+
+## Merge order and per-branch loop (2026-12-14)
+
+Branches were pushed in quota-handoff mode and are unreviewed. One at a time, each after the owner's
+yes: rebase on `main`, finish the handoff's remaining work, squash WIP into signed-off commits, drop
+`docs/handoff/*.md`, run the gates (efficiency and traps against `origin/main`, full suite, touched
+tests on Python 3.9), adversarial review, show the numbers, merge, push on a separate yes.
+
+Order: this plan; `tool-session-budget`; `tool-code-nav`; `tool-git-diff-budget` (resolve its
+`agentic_code.py` overlap with code-nav once); `tool-diagrams` (fix F1 first); `tool-yq`;
+`tool-browser-snapshots` (no trap: screenshots are under 3% of re-read tokens; exemption recorded);
+`tool-web-extract`, then `tool-office-docs` rebased on it (12 shared files). The owner keeps
+web-extract and office-docs for correctness and citations; each still needs a trap where the old
+route misleads, or it is recorded as a loser. Then items 8, 10, 11, 12.
 
 ## Hand-off notes for the implementing agent
 
