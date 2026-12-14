@@ -117,6 +117,13 @@ class RefsTests(unittest.TestCase):
         self.assertIn(result.returncode, (0, 1), result.stderr)
         return result
 
+    def test_two_calls_on_one_line_print_once_with_a_count(self):
+        (self.dir / "m.py").write_text("def clip(x):\n    return x\n\n\ndef run():\n    return clip(clip(1))\n")
+        out = self.refs("clip", ".").stdout
+        self.assertEqual(out.count("m.py:6"), 1, out)
+        self.assertIn("(2 calls)", out)
+        self.assertEqual(len(json.loads(self.refs("clip", ".", "--json").stdout)["calls"]), 2)  # JSON keeps each
+
     def test_python_definitions_and_calls_with_enclosing_function_and_no_look_alikes(self):
         from code_fixture import DECOYS, write_repo
         facts = write_repo(self.dir, modules=10, filler=2)

@@ -25,7 +25,10 @@ finds definitions. For "who calls X" or "where is X defined" use `refs X PATH`
 (Python, JS/TS, Kotlin, Swift; needs ast-grep): one line per definition and call
 with its enclosing function, without the strings, comments, imports and attributes
 `rg -n -w` also returns, so hits need no `sed` read to confirm. Matches are by name, not
-resolved: a same-name method or a shadowing local can appear, so check the enclosing class when it matters. It counts the other
+resolved: a same-name method or a shadowing local can appear, so check the enclosing class when it matters.
+For a distinctive name with no look-alikes, `rg -n -w X` is cheaper (on this repo 39 vs 93 tokens for a
+helper with one call); `refs` pays off when the name also appears in strings, comments or attributes,
+or when you need the calling function. It counts the other
 mentions and names files in languages it cannot parse; use `rg -n -w` for those. `agentic-run` returns the command's exit
 status (124 on `--timeout`); read more of the log with `sed -n` or `rg` on the
 printed path rather than rerunning the command. On failure it prints a failure

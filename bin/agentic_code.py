@@ -440,9 +440,13 @@ def command_refs(args):
         print(f"{args.name}: {defs} definitions, {len(hits) - defs} calls and references (ast-grep, matched by "
               f"name, not resolved: same-name methods and shadowing locals are listed too; strings and comments "
               f"skipped)")
+        folded = {}  # one line per source line: two calls on it print once, with a count
         for row in rows:
+            folded.setdefault((row["kind"], row["file"], row["line"]), [row, 0])[1] += 1
+        for row, count in folded.values():
             where = f" {row['in']}" if row["kind"] == "def" else f" in {row['in']}" if row["in"] else ""
-            print(f"{row['kind']:<4} {row['file']}:{row['line']}{where}: {row['text']}")
+            many = f" ({count} {row['kind']}s)" if count > 1 else ""
+            print(f"{row['kind']:<4} {row['file']}:{row['line']}{where}{many}: {row['text']}")
         if len(hits) > len(shown):
             print(f"... {len(hits) - len(shown)} more; narrow PATH or raise --limit")
         if other:
