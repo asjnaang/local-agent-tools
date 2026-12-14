@@ -152,6 +152,15 @@ class ModelWindowTests(unittest.TestCase):
         r = self.restart("real")
         self.assertEqual((r["move"], r["from"], r["to"]), ("fresh", "billing", "search"))
 
+    def test_a_cd_to_a_home_relative_path_resolves_under_home(self):
+        repo = self.base / "home/app"
+        (repo / ".git").mkdir(parents=True)
+        hops = [("Bash", {"command": f"cd ~/app/web && make part{i}"}) for i in range(6)]
+        hops += [("Bash", {"command": f"cd ~/app/search && make part{i}"}) for i in range(6)]
+        self.calls("tilde", [(c, *step) for c, step in zip(self.ramp(12), hops)])
+        r = self.restart("tilde", HOME=str(self.base / "home"))
+        self.assertEqual((r["move"], r["from"], r["to"]), ("fresh", "web", "search"))
+
 
 if __name__ == "__main__":
     unittest.main()
