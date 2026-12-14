@@ -384,11 +384,11 @@ def claude_tool_sessions(directory):
                 usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
                 size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
                                                        "cache_creation_input_tokens"))
-                if not item.get("isSidechain"):
+                if not item.get("isSidechain"):  # a sub-agent's size and model are not the main window's
                     session["peak"] = max(session["peak"], size)
                     session["contexts"].append(size)
-                if message.get("model"):
-                    session.setdefault("models", set()).add(message["model"])
+                    if message.get("model"):
+                        session.setdefault("models", set()).add(message["model"])
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_use":
                         calls[block.get("id")] = (block.get("name"), block.get("input"))
