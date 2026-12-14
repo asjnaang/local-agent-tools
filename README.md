@@ -37,17 +37,17 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**98.3% fewer tokens across six everyday tasks, with every required fact kept.**
+**98.4% fewer tokens across six everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
 | Failing test run, 1,500 tests | 18,413 | 142 | 99.2% |
 | Find one function in a 1,694-line file | 22,344 | 154 | 99.3% |
 | Map a large file before editing | 22,344 | 551 | 97.5% |
-| Find every caller of a function across a 42-file repo | 2,011 | 969 | 51.8% |
+| Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **136,146** | **2,263** | **98.3%** |
+| **All tasks** | **136,146** | **2,107** | **98.4%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
