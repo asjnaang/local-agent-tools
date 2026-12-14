@@ -86,6 +86,7 @@ class DiagramTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "PUPPETEER_EXECUTABLE_PATH"}
         env["PATH"] = f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin" if path is None else path
         env["FAKE_CONFIG_LOG"] = str(self.config_log)
+        env["HOME"] = str(self.dir / "home")  # never the mmdc a real profile install put in the user's home
         if chrome:
             env["PUPPETEER_EXECUTABLE_PATH"] = str(self.chrome)
         return subprocess.run([sys.executable, str(SCRIPT), "diagrams", *args], cwd=self.dir,
@@ -208,10 +209,14 @@ class DiagramTests(unittest.TestCase):
         self.assertIn("no mermaid blocks", self.run_check("empty.md").stdout)
 
 
-@unittest.skipUnless(shutil.which("mmdc") and (os.environ.get("PUPPETEER_EXECUTABLE_PATH") or any(
+MMDC = shutil.which("mmdc") or (Path.home() / ".local/share/agentic-tools/diagrams/node_modules/.bin/mmdc").is_file()
+
+
+# Opt-in: it starts a real headless Chrome, which the default suite never does (macOS asks for data access).
+@unittest.skipUnless(os.environ.get("AGENTIC_REAL_RENDER") == "1" and MMDC and (os.environ.get("PUPPETEER_EXECUTABLE_PATH") or any(
     Path(p).exists() for p in ("/usr/bin/google-chrome", "/usr/bin/chromium",
                                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))),
-                     "needs mermaid-cli and a Chrome or Chromium")
+                     "set AGENTIC_REAL_RENDER=1; needs mermaid-cli and a Chrome or Chromium")
 class RealRendererTests(unittest.TestCase):
     def test_real_mermaid_catches_the_syntax_error_a_reader_would_find(self):
         with tempfile.TemporaryDirectory() as temp:
