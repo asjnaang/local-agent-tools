@@ -370,3 +370,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** `test_an_older_mikefarah_yq_without_the_merge_option_is_not_taken` fails on the old check and
   passes now; `toolbox.py doctor` still finds the installed yq 4.55.1. Found by an adversarial review.
 - **Commit:** this commit
+
+## 2026-12-14 — the notify test no longer checked the real AppleScript
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (macOS)
+- **Problem:** since the tests use a stand-in `osascript` (so they post nothing), a malformed notification
+  script would have passed.
+- **Cause:** the stand-in logged its arguments; nothing checked them as AppleScript.
+- **Fix:** the stand-in records the script, and `test_the_notification_script_compiles` compiles it with
+  `osacompile`, which checks the script without running it (skipped off macOS).
+- **Verified:** with a closing quote removed from the script in `bin/agentic_ready.py` the test fails;
+  restored, it passes. Found by an adversarial review.
+- **Commit:** this commit
