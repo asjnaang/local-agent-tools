@@ -1,6 +1,7 @@
 """agentic-ready reports problems, stays silent when told to, and reuses a fresh status."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -20,7 +21,7 @@ class ReadyTests(unittest.TestCase):
         """A stand-in osascript first on PATH: a test must never post a real macOS notification."""
         fake = self.home / 'fake-bin'
         fake.mkdir(parents=True, exist_ok=True)
-        (fake / 'osascript').write_text(f'#!/bin/sh\necho "$@" >> "{fake}/notified"\n')
+        (fake / 'osascript').write_text(f"#!/bin/sh\nprintf '%s\\n' \"$2\" >> \"{fake}/notified\"\n")
         (fake / 'osascript').chmod(0o755)
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
                               env={**os.environ, 'HOME': str(self.home),
@@ -78,6 +79,15 @@ class ReadyTests(unittest.TestCase):
         self.assertEqual(status['repairs'], [])
         self.assertNotEqual(self.run_ready('install-agent').returncode, 0)
         self.assertFalse((self.home / 'Library/LaunchAgents').exists())
+
+    @unittest.skipUnless(shutil.which('osacompile'), 'macOS only')
+    def test_the_notification_script_compiles(self):
+        """The stand-in keeps the suite from posting; osacompile checks the AppleScript without running it."""
+        self.run_ready('--notify')
+        script = (self.home / 'fake-bin/notified').read_text().strip()
+        compiled = subprocess.run(['osacompile', '-e', script, '-o', str(self.home / 'notify.scpt')],
+                                  capture_output=True, text=True, timeout=30)
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
 
 
 if __name__ == '__main__':
