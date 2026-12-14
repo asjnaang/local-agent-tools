@@ -170,6 +170,23 @@ class ToolboxCLITests(unittest.TestCase):
             self.assertIn('--ignore-scripts', str(d['steps']))
             self.assertFalse(target.exists())
 
+    def test_mermaid_cli_is_an_opt_in_pinned_profile_that_never_downloads_a_browser(self):
+        shown = json.loads(self.run_cli('show', 'mermaid-cli').stdout)
+        self.assertEqual(shown['tool']['node_profile'], 'diagrams')
+        self.assertEqual(shown['tool']['profiles'], ['diagrams'])
+        self.assertIn('agentic-code diagrams', shown['recipe'])
+        package = json.loads((ROOT / 'skills/local-agent-tools/references/diagrams/package.json').read_text())
+        self.assertEqual(package['dependencies'], {'@mermaid-js/mermaid-cli': '12.2.0'})
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = {'PATH': '/usr/bin:/bin', 'HOME': tmp}  # no mmdc on PATH: the install step must be offered
+            preview = json.loads(subprocess.run(
+                [sys.executable, str(CLI), 'install', '--profile', 'diagrams', '--state-dir', str(Path(tmp) / 's')],
+                capture_output=True, text=True, env=bare).stdout)
+        self.assertFalse(preview['applied'])
+        self.assertIn('--ignore-scripts', str(preview['steps']))
+        core = json.loads(self.run_cli('install', '--profile', 'core').stdout)
+        self.assertNotIn('mermaid', str(core))
+
     def test_catalog_links_and_exact_node_versions(self):
         data = ROOT / 'skills/local-agent-tools/references'
         catalog = json.loads((data / 'catalog.json').read_text())
@@ -184,7 +201,7 @@ class ToolboxCLITests(unittest.TestCase):
             aliases = t.get('aliases', [])
             self.assertIsInstance(aliases, list, t['id'])
             self.assertTrue(all(isinstance(name, str) and name for name in aliases), t['id'])
-        for name in ('browser', 'mcp'):
+        for name in ('browser', 'mcp', 'diagrams'):
             package = json.loads((data / name / 'package.json').read_text())
             lock = json.loads((data / name / 'package-lock.json').read_text())
             for dep, version in package['dependencies'].items():
