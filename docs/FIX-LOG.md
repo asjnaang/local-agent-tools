@@ -397,3 +397,18 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
   there; the new one passes and the folder stays empty. The file the earlier run created held only the
   managed block and was moved aside.
 - **Commit:** this commit
+
+## 2026-12-14 — diagram tests saw the real installed mmdc
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents
+- **Problem:** once the diagrams profile was installed, `test_missing_renderer_gives_the_install_hint`
+  failed (1 != 2), and the real-render test still skipped.
+- **Cause:** the tool also looks for `mmdc` in the profile folder under the real home, which the test's
+  narrowed PATH does not hide; the real-render test looked on PATH only.
+- **Fix:** the tests run the check with a temporary HOME; the real-render test also finds the profile's
+  `mmdc` and is opt-in (`AGENTIC_REAL_RENDER=1`), since it starts a headless Chrome. The broken-block trap
+  expects exit 1.
+- **Verified:** with the profile installed, the diagram tests pass (real render skipped by default, passing
+  with `AGENTIC_REAL_RENDER=1`); the trap finds every fact and exits 1 as expected.
+- **Commit:** this commit

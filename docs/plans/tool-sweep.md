@@ -233,7 +233,7 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | 2 | `tool-session-budget` | in `updated_tools` | traps 15/19 vs 12/19 on main; scratch and temp false findings removed (41 -> 33) |
 | 1 | `tool-code-nav` | in `updated_tools` | caller row 2,011 -> 813 tokens vs the cheaper text route (59.5%); trap passes, base misled via `rg -n -w`; distinctive names routed to `rg -w` (real repo: 39 vs 93) |
 | 4 | `tool-git-diff-budget` | in `updated_tools` | 40-file diff 10,262 -> 3,547 (65.4%); real 21-file diff, one file 6,445 -> 3,296; conflict and CRLF traps pass, base misled (14,008 tokens) |
-| 9 | `tool-diagrams` | in `updated_tools`, not verified with real mmdc | F1 fixed with a fake mmdc; trap skipped here (no mmdc) |
+| 9 | `tool-diagrams` | in `updated_tools` | F1 fixed; real mermaid-cli (profile install): trap passes with exit 1, real-render test passes (opt-in) |
 | 6 | `tool-browser-snapshots` | in `updated_tools` | dashboard card 1,228 -> 64 (estimate); recipe guard test for visual defects |
 | 7 | `tool-yq` | in `updated_tools` | yq 4.55.1 (mikefarah, identity checked); CI job 124 -> 23 vs scoped `rg -A16`; merge-key trap passes, base misled; found yq 4 lets a `<<` merge override a key unless `--yaml-fix-merge-anchor-to-spec` |
 | 3 | `tool-web-extract` | in `updated_tools` | web profile installed (licences checked); docs page 42,733 -> 7,067; trap passes, base `rg` on HTML misled; 404 and `--force` tested |
