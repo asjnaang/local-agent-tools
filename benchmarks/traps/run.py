@@ -175,7 +175,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'guard: minified json': ('simple', 'trap'), 'pdf: late needle beside decoy': ('medium', 'trap'),
     'pdf: hyphenated needle': ('hard', 'trap'), 'pdf: scanned page': ('medium', 'trap'),
     'image: low-contrast text': ('hard', 'trap'), 'video: one-second screen': ('hard', 'trap'),
-    'run: success banner after failure': ('medium', 'trap'), 'code: duplicate definition': ('medium', 'trap'),
+    'run: success banner after failure': ('medium', 'trap'), 'code: duplicate definition': ('medium', 'trap'), 'yaml: merged defaults': ('medium', 'trap'),
     'code: look-alike callers': ('medium', 'trap'), 'retro: errors the tool did not cause': ('medium', 'trap'),
     'retro: local steps that hurt': ('medium', 'trap'), 'retro: errors only quoted': ('medium', 'trap'),
     'retro: unrelated work in a short session': ('medium', 'trap'), 'retro: long session on one task': ('medium', 'trap'),
@@ -268,6 +268,16 @@ def tool_cases(tmp):
            'parse and the reader would see an error box',
            None if 'mmdc not found' in rendered or 'no Chrome' in rendered else rendered,
            ['block 1 ok', 'block 2 FAILED', 'Parse error on line 2', 'block 3 FAILED'], [])
+    config = tmp / 'services.yml'
+    config.write_text('defaults: &defaults\n  timeout: 30\n  retries: 3\n\nservices:\n'
+                      '  api:\n    timeout: 90\n    <<: *defaults\n    port: 8443\n'
+                      '  worker:\n    <<: *defaults\n    queue: jobs\n')
+    yield ('yaml: merged defaults', "the api sets its own timeout before a << merge of shared defaults: reading its "
+           "lines misses the merged retries, and yq without --yaml-fix-merge-anchor-to-spec lets the merge win",
+           recipe_route('data.md', "yq --yaml-fix-merge-anchor-to-spec",
+                        ['yq', '--yaml-fix-merge-anchor-to-spec', 'explode(.) | .services.api', str(config)],
+                        ['rg', '-n', '-A4', '^  api:', str(config)]) if shutil.which('yq') else None,
+           ['timeout: 90', 'retries: 3', 'port: 8443'], ['timeout: 30'])
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
     yield ('retro: errors the tool did not cause', 'a denied permission, a test failing under agentic-run, an rg '
            'hit quoting "command not found" and an installer status line must not be charged to the local tools',
@@ -485,6 +495,13 @@ def routed(new, old):
     the command's absence (record.py fails a pass over a base tool error)."""
     out = run(new)
     return run(old) if tool_error(out) else out
+
+
+def recipe_route(recipe, needle, new, old):
+    """The route this revision's recipe gives: `new` once the recipe names it (needle), else `old`. For a
+    tool the repo does not ship (yq), what changes between revisions is the recipe, so the trap follows it."""
+    text = (ROOT / 'skills/local-agent-tools/references' / recipe).read_text()
+    return run(new if needle in text else old)
 
 
 def score(text, facts, decoys):

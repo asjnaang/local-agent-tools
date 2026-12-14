@@ -83,6 +83,8 @@ class ToolboxCLITests(unittest.TestCase):
     def test_query_matches_capability_aliases(self):
         cases = {
             'json': {'jq', 'python', 'duckdb'},
+            'yaml': {'yq'},
+            'toml': {'yq'},
             'pdf': {'mutool', 'pdftotext', 'qpdf', 'ocrmypdf', 'agentic-media'},
             'ocr': {'tesseract', 'ocrmypdf', 'agentic-media'},
             'video': {'ffmpeg', 'ffprobe'},
@@ -307,6 +309,16 @@ class ToolboxSafetyTests(unittest.TestCase):
             steps, _ = self.module.install_steps(catalog, 'media', Path(tmp), copyleft=True)
             self.assertIn('homebrew/core/ffmpeg', [s['argv'][-1] for s in steps])
 
+    def test_yq_installs_with_the_data_profile_and_is_routed_by_the_data_recipe(self):
+        catalog = self.module.load_catalog()
+        tool = next(t for t in catalog['tools'] if t['id'] == 'yq')
+        self.assertEqual((tool['profiles'], tool['recipe'], tool['formula']), (['data'], 'data.md', 'yq'))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.module.shutil, 'which', return_value=None):
+            steps, _ = self.module.install_steps(catalog, 'data', Path(tmp))
+        self.assertIn('homebrew/core/yq', [s['argv'][-1] for s in steps])
+        recipe = (ROOT / 'skills/local-agent-tools/references/data.md').read_text()
+        self.assertRegex(recipe, r'(?m)^yq .*(yaml|toml)')
+
     def test_installed_profile_with_an_older_lock_is_updated(self):
         # Executables present is not enough: a committed lock change must reach the installed profile.
         with tempfile.TemporaryDirectory() as tmp:
@@ -341,3 +353,30 @@ class BrowserRecipeTests(unittest.TestCase):
         for phrase in ("A screenshot only for a visual question", "overlay covers it", "clipped",
                        "State and pixels disagree", "screenshot CSS FILE"):
             self.assertGreater(text.find(phrase), state, phrase)
+
+
+class IdentityTests(unittest.TestCase):
+    """A name another project also installs (python-yq's `yq`) is not the catalog's tool."""
+
+    def executable_with(self, version_line):
+        spec = importlib.util.spec_from_file_location('toolbox_identity', CLI)
+        toolbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(toolbox)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'yq'
+            fake.write_text(f'#!/bin/sh\necho "{version_line}"\n')
+            fake.chmod(0o755)
+            tool = {'id': 'yq', 'executables': ['yq'], 'identity': {'argv': ['--version'], 'contains': 'mikefarah'}}
+            with patch.dict('os.environ', {'PATH': tmp}):
+                return toolbox.executable(tool, Path(tmp))
+
+    def test_python_yq_on_path_is_not_taken_for_mikefarah_yq(self):
+        self.assertIsNone(self.executable_with('yq 3.4.3'))
+
+    def test_mikefarah_yq_is_found(self):
+        self.assertTrue(self.executable_with('yq (https://github.com/mikefarah/yq/) version v4.55.1'))
+
+    def test_the_catalog_yq_entry_requires_mikefarah(self):
+        catalog = json.loads((ROOT / 'skills/local-agent-tools/references/catalog.json').read_text())
+        entry = next(t for t in catalog['tools'] if t['id'] == 'yq')
+        self.assertEqual(entry['identity'], {'argv': ['--version'], 'contains': 'mikefarah'})

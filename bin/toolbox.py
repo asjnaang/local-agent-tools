@@ -32,10 +32,21 @@ def selected(catalog, profile=None, query=''):
     return [t for t in catalog['tools'] if (not profile or profile in t['profiles']) and matches(t)]
 
 
+def identified(path, identity):
+    """True when the executable says it is the catalog's tool (a shared name like `yq` is not enough)."""
+    if not identity:
+        return True
+    try:
+        out = subprocess.run([path, *identity['argv']], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return identity['contains'] in out.stdout + out.stderr
+
+
 def executable(tool, state):
     for name in tool['executables']:
         found = shutil.which(name)
-        if found:
+        if found and identified(found, tool.get('identity')):
             return found
     if tool.get('node_profile'):
         path = state / tool['node_profile'] / 'node_modules/.bin' / tool['executables'][0]
