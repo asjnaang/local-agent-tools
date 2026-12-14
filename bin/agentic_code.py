@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Read code by definition instead of by file: outlines and single symbols.
+"""Read code by definition instead of by file: outlines, single symbols and references.
 
 `outline FILE` lists definitions with line ranges. `symbol NAME [PATH ...]`
-prints only the matching definitions with line numbers. Python uses the
+prints only the matching definitions with line numbers. `refs NAME [PATH ...]`
+lists where NAME is defined and called (Python, JS/TS, Kotlin, Swift; needs
+ast-grep), one line each with its enclosing definition, skipping strings,
+comments, imports and attribute look-alikes. Python uses the
 standard-library parser; other languages use installed ast-grep syntax trees;
 anything else falls back to a labelled heuristic. Output is bounded.
 Exit status: 0 found, 1 no match, 2 error (like rg).
 """
+from __future__ import annotations
+
 import argparse
 import ast
 import json
@@ -81,8 +86,39 @@ def python_outline(source):
     return found
 
 
+_AST_GREP = []
+
+
+def ast_grep_executable():
+    """ast-grep on PATH, or `sg` only when it is ast-grep: on Linux `sg` is usually newgrp."""
+    if not _AST_GREP:
+        found = shutil.which("ast-grep")
+        sg = None if found else shutil.which("sg")
+        if sg:
+            try:
+                probe = subprocess.run([sg, "--version"], capture_output=True, text=True, timeout=10,
+                                       stdin=subprocess.DEVNULL)
+                found = sg if "ast-grep" in probe.stdout else None
+            except (OSError, subprocess.TimeoutExpired):
+                found = None
+        _AST_GREP.append(found)
+    return _AST_GREP[0]
+
+
+def ast_grep_matches(result, what):
+    """The JSON match list of an ast-grep run; anything else (no JSON, a failing exit) is an error."""
+    try:
+        matches = json.loads(result.stdout)
+    except ValueError:
+        matches = None
+    if result.returncode not in (0, 1) or not isinstance(matches, list):
+        detail = result.stderr.strip()[:300] or "no JSON output"
+        raise RuntimeError(f"ast-grep failed for {what} (exit {result.returncode}): {detail}")
+    return matches
+
+
 def ast_grep_outline(path, language):
-    executable = shutil.which("ast-grep") or shutil.which("sg")
+    executable = ast_grep_executable()
     if not executable:
         return None
     rules = []
@@ -95,9 +131,7 @@ def ast_grep_outline(path, language):
     rule = "id: defs\nlanguage: %s\nrule:\n  any: [%s]\n" % (language, ", ".join(rules))
     result = subprocess.run([executable, "scan", "--inline-rules", rule, "--json=compact", str(path)],
                             capture_output=True, text=True, timeout=60)
-    if result.returncode not in (0, 1):
-        raise RuntimeError(f"ast-grep failed for {path}: {result.stderr.strip()[:300]}")
-    matches = sorted(json.loads(result.stdout or "[]"),
+    matches = sorted(ast_grep_matches(result, path),
                      key=lambda m: (m["range"]["start"]["line"], -m["range"]["end"]["line"]))
     found, stack = [], []
     for match in matches:
@@ -161,13 +195,20 @@ def outline(path):
 
 
 def candidate_files(name, paths):
+    supported = set(SUFFIX) | {".py", ".pyi"}
+    return [f for f in mentioning_files(name, paths) if f.suffix.lower() in supported]
+
+
+def mentioning_files(name, paths):
+    """Files under `paths` containing `name` as a whole word, any language."""
     files, directories = [], []
     for item in paths:
         (directories if item.is_dir() else files).append(item)
     if directories:
         rg = shutil.which("rg")
         if rg:
-            result = subprocess.run([rg, "-l", "-w", "-F", "--", name, *map(str, directories)],
+            skips = [arg for d in sorted(SKIP_DIRS) for arg in ("-g", f"!{d}/")]
+            result = subprocess.run([rg, "-l", "-w", "-F", *skips, "--", name, *map(str, directories)],
                                     capture_output=True, text=True, timeout=120)
             files += [Path(line) for line in result.stdout.splitlines() if line]
         else:
@@ -182,8 +223,7 @@ def candidate_files(name, paths):
                                 files.append(candidate)
                         except OSError:
                             continue
-    supported = set(SUFFIX) | {".py", ".pyi"}
-    return [f for f in dict.fromkeys(files) if f.suffix.lower() in supported]
+    return list(dict.fromkeys(files))
 
 
 def matches_name(entry, name):
@@ -250,6 +290,174 @@ def command_symbol(args):
     return 0
 
 
+# Reference rules per ast-grep language: where a name node is a definition, a call (JSX elements
+# included) or a reference that calls in effect (decorators, callable references). Matching is by
+# name, not resolved: same-name methods on other types and shadowing locals match too. NAME is the
+# anchored regex. Every other node with the name (imports, values, attributes, parameters) is only
+# counted; strings and comments are not name nodes, so they never match.
+_JS_DEFS = """
+    - {kind: identifier, inside: {any: [{kind: function_declaration}, {kind: generator_function_declaration}], field: name}}
+    - {kind: property_identifier, inside: {kind: method_definition, field: name}}
+    - {any: [{kind: identifier}, {kind: type_identifier}], inside: {any: [{kind: class_declaration}, {kind: abstract_class_declaration}], field: name}}
+    - {kind: identifier, inside: {kind: variable_declarator, field: name, has: {field: value, any: [{kind: arrow_function}, {kind: function_expression}]}}}
+    - {kind: property_identifier, inside: {kind: pair, field: key, has: {field: value, any: [{kind: arrow_function}, {kind: function_expression}]}}}
+    - {kind: property_identifier, inside: {kind: FIELD, has: {field: value, any: [{kind: arrow_function}, {kind: function_expression}]}}}"""
+_JS_CALLS = """
+    - {kind: identifier, inside: {kind: call_expression, field: function}}
+    - {kind: property_identifier, inside: {kind: member_expression, field: property, inside: {kind: call_expression, field: function}}}
+    - {kind: identifier, inside: {kind: new_expression, field: constructor}}"""
+_JSX_CALLS = """
+    - {kind: identifier, inside: {any: [{kind: jsx_opening_element}, {kind: jsx_self_closing_element}], field: name}}
+    - {kind: property_identifier, inside: {kind: member_expression, field: property, inside: {any: [{kind: jsx_opening_element}, {kind: jsx_self_closing_element}], field: name}}}"""
+_DECORATOR_REFS = """
+    - {kind: identifier, inside: {kind: decorator}}"""
+_JS_NAMES = "[{kind: identifier}, {kind: property_identifier}, {kind: type_identifier}, {kind: shorthand_property_identifier}]"
+_KOTLIN_SWIFT_CALLS = """
+    - {kind: simple_identifier, inside: {kind: call_expression}}
+    - {kind: simple_identifier, inside: {kind: navigation_suffix, inside: {kind: navigation_expression, inside: {kind: call_expression}}}}"""
+_JS_DEFS_PLAIN = (_JS_DEFS.replace(", {kind: type_identifier}", "").replace(", {kind: abstract_class_declaration}", "")
+                  .replace("FIELD", "field_definition"))
+REF_RULES = {  # language: (definition rules, call rules, call-like reference rules, every name node)
+    "python": ("""
+    - {kind: identifier, inside: {any: [{kind: function_definition}, {kind: class_definition}], field: name}}""", """
+    - {kind: identifier, inside: {kind: call, field: function}}
+    - {kind: identifier, inside: {kind: attribute, field: attribute, inside: {kind: call, field: function}}}""",
+               _DECORATOR_REFS + """
+    - {kind: identifier, inside: {kind: attribute, field: attribute, inside: {kind: decorator}}}""",
+               "[{kind: identifier}]"),
+    "javascript": (_JS_DEFS_PLAIN, _JS_CALLS + _JSX_CALLS, _DECORATOR_REFS, _JS_NAMES.replace(", {kind: type_identifier}", "")),
+    "typescript": (_JS_DEFS.replace("FIELD", "public_field_definition"), _JS_CALLS, _DECORATOR_REFS, _JS_NAMES),
+    "tsx": (_JS_DEFS.replace("FIELD", "public_field_definition"), _JS_CALLS + _JSX_CALLS, _DECORATOR_REFS, _JS_NAMES),
+    "kotlin": ("""
+    - {kind: simple_identifier, inside: {kind: function_declaration}}
+    - {kind: type_identifier, inside: {any: [{kind: class_declaration}, {kind: object_declaration}]}}""",
+               _KOTLIN_SWIFT_CALLS, """
+    - {kind: simple_identifier, inside: {kind: callable_reference}}
+    - {kind: simple_identifier, inside: {kind: navigation_suffix, regex: '^::'}}""",
+               "[{kind: simple_identifier}, {kind: type_identifier}]"),
+    "swift": ("""
+    - {kind: simple_identifier, inside: {kind: function_declaration, field: name}}
+    - {kind: type_identifier, inside: {any: [{kind: class_declaration}, {kind: protocol_declaration}], field: name}}""",
+              _KOTLIN_SWIFT_CALLS + """
+    # tree-sitter-swift parses `a + f(x)` as `(a + f)(x)`: the callee is the right operand.
+    - {kind: simple_identifier, inside: {field: rhs, inside: {kind: call_expression}}}
+    - {kind: simple_identifier, inside: {kind: navigation_suffix, inside: {kind: navigation_expression, inside: {field: rhs, inside: {kind: call_expression}}}}}""",
+              "", "[{kind: simple_identifier}, {kind: type_identifier}]"),
+}
+REF_SUFFIX = {".py": "python", ".pyi": "python",
+              **{ext: lang for ext, lang in SUFFIX.items() if lang in REF_RULES}}
+PLAIN_NAME = re.compile(r"^[A-Za-z_$][\w$]*$")
+REF_KINDS = ("def", "call", "ref")
+TEXT_WIDTH = 160
+
+
+def ref_rules(name, language):
+    defs, calls, refs, names = REF_RULES[language]
+    regex = "'^%s$'" % re.escape(name)
+    rules = []
+    for rule_id, body in (("def", "  any:" + defs), ("call", "  any:" + calls), ("ref", "  any:" + refs),
+                          ("name", "  any: " + names)):
+        if body.endswith("any:"):
+            continue
+        rules.append("id: %s\nlanguage: %s\nrule:\n  regex: %s\n%s\n" % (rule_id, language, regex, body))
+    return "---\n".join(rules)
+
+
+def scan_refs(name, language, files):
+    """{(file, line, column): rule id}; a definition or call wins over the plain name rule."""
+    executable = ast_grep_executable()
+    found = {}
+    for start in range(0, len(files), 200):  # keep argv bounded on large repos
+        batch = files[start:start + 200]
+        result = subprocess.run([executable, "scan", "--inline-rules", ref_rules(name, language),
+                                 "--json=compact", *map(str, batch)], capture_output=True, text=True, timeout=300)
+        for match in ast_grep_matches(result, f"{language} files"):
+            key = (match["file"], match["range"]["start"]["line"] + 1, match["range"]["start"]["column"])
+            if match["ruleId"] == "name" and key in found:
+                continue
+            found[key] = {"kind": match["ruleId"], "text": around(match["lines"].splitlines()[0], key[2])}
+    return found
+
+
+def around(line, column):
+    """The line, or on a long (minified) line the TEXT_WIDTH characters around the match."""
+    if len(line) <= TEXT_WIDTH:
+        return line.strip()
+    start = max(0, column - TEXT_WIDTH // 3)
+    stop = start + TEXT_WIDTH
+    return ("..." if start else "") + line[start:stop].strip() + ("..." if stop < len(line) else "")
+
+
+def enclosing(path, line, cache):
+    """Qualified name of the innermost definition around `line`, or '' at module level."""
+    if path not in cache:
+        try:
+            cache[path] = outline(Path(path))[0]
+        except (OSError, RuntimeError, ValueError, SyntaxError):
+            cache[path] = []
+    inside = [e for e in cache[path] if e["start"] <= line <= e["end"]]
+    return max(inside, key=lambda e: e["start"])["qualified"] if inside else ""
+
+
+def command_refs(args):
+    if not PLAIN_NAME.match(args.name):
+        raise ValueError(f"refs takes a plain name, not {args.name!r}; for Class.method use `refs method`")
+    if not ast_grep_executable():
+        raise RuntimeError(f"refs needs ast-grep (the `code` tools profile; see `agentic-tools show ast-grep`). "
+                           f"Until then `rg -n -w {args.name}` lists mentions, strings and comments included.")
+    paths = [Path(p) for p in (args.paths or ["."])]
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        raise OSError(f"no such path: {', '.join(missing)}")
+    by_language, unsupported = {}, []
+    for path in mentioning_files(args.name, paths):
+        language = REF_SUFFIX.get(path.suffix.lower())
+        if language:
+            by_language.setdefault(language, []).append(path)
+        elif path.suffix.lower() in SUFFIX:  # code we can outline but not yet search by reference
+            unsupported.append(str(path))
+    found = {}
+    for language, files in by_language.items():
+        found.update(scan_refs(args.name, language, files))
+    hits = sorted((key + (hit["kind"], hit["text"]) for key, hit in found.items() if hit["kind"] in REF_KINDS),
+                  key=lambda h: (REF_KINDS.index(h[3]), h[0], h[1], h[2]))
+    other = len(found) - len(hits)
+    shown, cache = hits[:args.limit], {}
+    rows = [{"kind": kind, "file": file, "line": line, "in": enclosing(file, line, cache), "text": text}
+            for file, line, _, kind, text in shown]
+    if args.json:
+        print(json.dumps({"name": args.name, "engine": "ast-grep",
+                          "definitions": [r for r in rows if r["kind"] == "def"],
+                          "calls": [r for r in rows if r["kind"] != "def"], "total": len(hits),
+                          "truncated": len(hits) > len(shown), "other_mentions": other,
+                          "unsupported": unsupported}))
+        return 0 if hits else 1
+    if not hits:
+        print(f"No definition or call of {args.name!r} ({other} other mentions in code). "
+              f"Try `rg -n -w {args.name}` for every mention.")
+    else:
+        defs = sum(h[3] == "def" for h in hits)
+        print(f"{args.name}: {defs} definitions, {len(hits) - defs} calls and references (ast-grep, matched by "
+              f"name, not resolved: same-name methods and shadowing locals are listed too; strings and comments "
+              f"skipped)")
+        folded = {}  # one line per source line: two calls on it print once, with a count
+        for row in rows:
+            folded.setdefault((row["kind"], row["file"], row["line"]), [row, 0])[1] += 1
+        for row, count in folded.values():
+            where = f" {row['in']}" if row["kind"] == "def" else f" in {row['in']}" if row["in"] else ""
+            many = f" ({count} {row['kind']}s)" if count > 1 else ""
+            print(f"{row['kind']:<4} {row['file']}:{row['line']}{where}{many}: {row['text']}")
+        if len(hits) > len(shown):
+            print(f"... {len(hits) - len(shown)} more; narrow PATH or raise --limit")
+        if other:
+            print(f"{other} other mentions (imports, values, attributes, parameters) not listed")
+    if unsupported:
+        names = ", ".join(unsupported[:10]) + (" ..." if len(unsupported) > 10 else "")
+        noun = "file" if len(unsupported) == 1 else "files"
+        print(f"{len(unsupported)} {noun} in unsupported languages not searched: {names}")
+    return 0 if hits else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agentic-code", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -264,9 +472,15 @@ def main(argv=None):
     sym.add_argument("--max-lines", type=int, default=150, help="per match (default 150)")
     sym.add_argument("--limit", type=int, default=5, help="matches shown (default 5)")
     sym.add_argument("--json", action="store_true")
+    ref = commands.add_parser("refs", help="where NAME is defined and called, with the enclosing definition")
+    ref.add_argument("name")
+    ref.add_argument("paths", nargs="*", help="files or directories (default: .)")
+    ref.add_argument("--limit", type=int, default=60, help="lines shown (default 60)")
+    ref.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    handlers = {"outline": command_outline, "symbol": command_symbol, "refs": command_refs}
     try:
-        return command_outline(args) if args.command == "outline" else command_symbol(args)
+        return handlers[args.command](args)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"agentic-code: {error}", file=sys.stderr)
         return 2
