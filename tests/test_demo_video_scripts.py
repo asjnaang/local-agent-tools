@@ -48,3 +48,29 @@ class QaFramesTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class KeepWindowsTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.kw = load('keep_windows')
+        self.log = Path(tempfile.mkdtemp()) / 'run.log'
+        self.log.write_text("\n".join([
+            "[00:07.000] SCREEN local=x title='Sign in'",
+            "[00:09.000] SCREEN local=x title='Sign in'",
+            "[00:20.000] SCREEN local=x title='Home'",
+            "[00:30.000] SCREEN local=x title='Sign in'",
+            "[00:40.000] GESTURE SWIPE instead of a tap",
+            "[00:50.000] SCREEN local=x title='Done'",
+        ]))
+
+    def test_once_keeps_first_appearance_of_each_screen_with_offset(self):
+        wins = self.kw.log_windows(self.log, 10.0, 2.0, True, None, 0.0, None)
+        self.assertEqual([round(a, 1) for a, _ in wins], [16.9, 29.9, 49.9, 59.9])
+
+    def test_until_and_match_narrow_the_windows(self):
+        wins = self.kw.log_windows(self.log, 0.0, 2.0, False, 'Sign in|Home', 0.0, 25.0)
+        self.assertEqual([round(a, 1) for a, _ in wins], [6.9, 19.9])
+
+    def test_merge_joins_overlaps(self):
+        self.assertEqual(self.kw.merge([(5, 8), (0, 3), (2, 4)]), [(0, 4), (5, 8)])
