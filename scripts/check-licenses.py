@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Fail unless every locked default dependency is permissively licensed under an explicit policy.
 
-For each package in requirements.lock (and requirements-llm.lock with --llm, requirements-web.lock with --web),
+For each package in requirements.lock (and requirements-llm.lock with --llm, requirements-web.lock with --web, requirements-office.lock with --office),
 read the installed
 distribution's SPDX License-Expression and evaluate it: every AND term must be allowed, and at least
 one OR alternative must be. Packages without an SPDX expression need a version-pinned entry in
 EXCEPTIONS (reviewed by hand, explained in THIRD-PARTY.md). Run with the environment that has the
-lock installed:  .venv/bin/python scripts/check-licenses.py [--llm] [--web]
+lock installed:  .venv/bin/python scripts/check-licenses.py [--llm] [--web] [--office]
 """
 import importlib.metadata as metadata
 import re
@@ -29,6 +29,25 @@ EXCEPTIONS = {
     'certifi==2026.11.20': 'MPL-2.0 (License field): unmodified Mozilla CA bundle, used as data',
     'regex==2026.12.10': 'Apache-2.0 AND CNRI-Python: CNRI-Python is a permissive Python-era licence for '
                          'code derived from the old re module',
+    # Optional Office profile (requirements-office.lock): licences stated in the metadata's License field or
+    # classifiers instead of an SPDX expression.
+    'beautifulsoup4==4.15.0': 'MIT (License field and classifier)',
+    'certifi==2026.11.20': 'MPL-2.0 (License field): unmodified Mozilla CA bundle, used as data',
+    'charset-normalizer==3.5.3': 'MIT (License field)',
+    'cobble==0.1.4': 'BSD-2-Clause (classifier; project licence file)',
+    'defusedxml==0.7.1': 'PSF-2.0 (License field PSFL)',
+    'et-xmlfile==2.0.0': 'MIT (License field)',
+    'flatbuffers==25.12.19': 'Apache-2.0 (License field)',
+    'lxml==6.2.1': 'BSD-3-Clause (License field; bundled libxml2/libxslt are MIT)',
+    'magika==1.0.3': 'Apache-2.0 (License field)',
+    'mammoth==1.13.1': 'BSD-2-Clause (License field)',
+    'markdownify==1.2.4': 'MIT (classifier)',
+    'onnxruntime==1.32.0': 'MIT (License field and classifier)',
+    'openpyxl==3.1.5': 'MIT (License field)',
+    'protobuf==7.37.0': 'BSD-3-Clause (License field)',
+    'python-pptx==1.0.2': 'MIT (License field)',
+    'requests==2.34.2': 'Apache-2.0 (License field)',
+    'tzdata==2026.6': 'Apache-2.0 (License field)',
 }
 
 
@@ -53,7 +72,8 @@ def evaluate(expression):
 
 def main():
     locks = (['requirements.lock'] + (['requirements-llm.lock'] if '--llm' in sys.argv else [])
-             + (['requirements-web.lock'] if '--web' in sys.argv else []))
+             + (['requirements-web.lock'] if '--web' in sys.argv else [])
+             + (['requirements-office.lock'] if '--office' in sys.argv else []))
     failures = []
     for lock in locks:
         for name, version in re.findall(r'^([A-Za-z0-9_.-]+)==([^\s\\]+)', (ROOT / lock).read_text(), re.M):

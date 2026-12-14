@@ -12,7 +12,8 @@
     "intelligence",
     "alternatives",
     "desktop",
-    "web"
+    "web",
+    "office"
   ],
   "tools": [
     {
@@ -483,7 +484,7 @@
     },
     {
       "id": "agentic-media",
-      "purpose": "Cached PDF/image OCR, web page main text and screen-recording frames; skills pdf-efficient and image-efficient",
+      "purpose": "Cached PDF/image OCR, web page main text, Office file search and screen-recording frames; skills pdf-efficient and image-efficient",
       "profiles": [
         "media"
       ],
@@ -920,6 +921,31 @@
       "source": "https://trafilatura.readthedocs.io/",
       "python_module": "trafilatura",
       "python_lock": "requirements-web.lock"
+    },
+    {
+      "id": "markitdown",
+      "purpose": "Word, PowerPoint, Excel and EPUB text for agentic-media index/search (optional Python packages, hashed lock)",
+      "profiles": [
+        "office"
+      ],
+      "executables": [],
+      "requires": [
+        "markitdown"
+      ],
+      "aliases": [
+        "docx",
+        "pptx",
+        "xlsx",
+        "epub",
+        "office",
+        "word",
+        "powerpoint",
+        "excel"
+      ],
+      "recipe": "media.md",
+      "source": "https://github.com/microsoft/markitdown",
+      "python_module": "markitdown",
+      "python_lock": "requirements-office.lock"
     }
   ]
 }

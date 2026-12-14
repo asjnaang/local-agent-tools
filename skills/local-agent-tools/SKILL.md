@@ -36,6 +36,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | --- | --- |
 | Existing PDFs, scans, explorer `timeline.pdf` | Read [pdf-efficient](../pdf-efficient/SKILL.md): `M index` first, then search/pages. Cover-only (~1 page, ~2KB) files skip render. |
 | Web pages, docs sites (a URL or a saved `.html`) | Read [media](references/media.md): `M web URL` (main text, cached, cited with the URL), `M search "terms" --file URL` for one fact; not a raw `curl` or web fetch. |
+| Word, PowerPoint, Excel, EPUB (`.docx/.pptx/.xlsx/.epub`) | Read [media](references/media.md): `M search "terms" --file FILE` cites the slide, sheet or section; never unzip and read the XML. |
 | Pixels on a PDF page (phone screenshot beside logs, scans) | pdf-efficient `M render`, then [image-efficient](../image-efficient/SKILL.md): `M info`, crop the screenshot pane, OCR the crop. |
 | Images, screenshots, diagrams, visual differences | Read [image-efficient](../image-efficient/SKILL.md): metadata/crop, cached native OCR, optional explicit local vision. |
 | Mermaid diagrams in a plan, design doc or `show-me` page | Read [diagrams](references/diagrams.md): `agentic-code diagrams FILE.md` renders every block and fails on a syntax error before the owner sees it; opt-in (`diagrams` profile). |

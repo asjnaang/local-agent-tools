@@ -317,6 +317,9 @@ class OptionalPythonProfileTests(unittest.TestCase):
         with patch.object(installer.toolbox, 'module_present', side_effect=lambda py, mod: mod == 'trafilatura'):
             locks = installer.installed_extra_locks(Path('/runtime/python'))
         self.assertEqual([p.name for p in locks], ['requirements-web.lock'])
+        with patch.object(installer.toolbox, 'module_present', side_effect=lambda py, mod: mod in ('trafilatura', 'markitdown')):
+            locks = installer.installed_extra_locks(Path('/runtime/python'))
+        self.assertEqual(sorted(p.name for p in locks), ['requirements-office.lock', 'requirements-web.lock'])
         with patch.object(installer.toolbox, 'module_present', return_value=False):
             self.assertEqual(installer.installed_extra_locks(Path('/runtime/python')), [])
 
