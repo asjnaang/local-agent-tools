@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `AGENTIC_SAVINGS_NO_BROWSER=1` skips the savings dashboard row, which starts a real headless Chrome; the unit tests set it, so a test run never launches a browser from the agent (macOS then shows "access data from other apps" entries named after the agent's binary). `tests.test_savings` 31.6 s -> 20.1 s.
+
 - `record.py traps` fails a case that passes now but failed on the base only with a tool error (a
   missing command, subcommand, option or file format) or was skipped there: a trap has to show the old
   route misleads, not that the new command exists. Trap rows carry the error label. A trap for a new command runs the
