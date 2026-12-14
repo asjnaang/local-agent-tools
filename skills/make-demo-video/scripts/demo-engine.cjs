@@ -209,7 +209,7 @@ async function run(tour, opts = options()) {
     },
     // Sweep the cursor over the visible items of a list, pausing on each
     async sweep(sel, { max = 6, dwell = 1.6 } = {}) {
-      const items = page.locator(sel), n = Math.min(max, await items.count().catch(() => 0));
+      const items = typeof sel === 'string' ? page.locator(sel) : sel, n = Math.min(max, await items.count().catch(() => 0));
       if (!n) problem(`sweep ${sel}`, 'no items');
       for (let i = 0; i < n; i++) if (await items.nth(i).isVisible().catch(() => false)) await t.point(items.nth(i), { dwell });
     },
