@@ -4,7 +4,8 @@
 
 - `record.py traps` fails a case that passes now but failed on the base only with a tool error (a
   missing command, subcommand, option or file format) or was skipped there: a trap has to show the old
-  route misleads, not that the new command exists. Trap rows carry the error label.
+  route misleads, not that the new command exists. Trap rows carry the error label. A trap for a new command runs the
+  earlier recommended route on the base (`routed()`), so the comparison is against what an agent got.
 - `agentic-usage retro` restart advice reads Codex and Grok sessions properly: relative paths and
   `apply_patch` files resolve against the session folder, `cd ~/...` expands home, a recorded context
   window wins over `AGENTIC_CONTEXT_WINDOW`, and a change of work in a log with no context sizes is

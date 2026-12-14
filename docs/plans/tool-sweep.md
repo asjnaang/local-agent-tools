@@ -47,7 +47,9 @@ From AGENTS.md; nothing here relaxes it.
      malformed) through the new path.
 3. **No regressions**: `record.py efficiency --base origin/main` and `record.py traps --base origin/main`
    pass. The traps gate enforces case 2's rule: a case that passes now but failed on the base only with
-   a tool error (missing command, subcommand, option or format) or was skipped there fails the gate; model or engine changes also run the matched rerun (candidate, current default and best
+   a tool error (missing command, subcommand, option or format) or was skipped there fails the gate.
+   A trap for a new command uses `routed(new, old)` in `traps/run.py`, so the base side runs the route
+   the recipe recommended before (code-nav: `rg -n -w NAME`) and must fail as a misled answer; model or engine changes also run the matched rerun (candidate, current default and best
    earlier config, two or more runs each, win larger than the spread).
 4. **Licence and pinning**: permissive licence (`scripts/check-licenses.py`), pinned with hashes.
    Exception: a Homebrew formula (for example `yq`) can't be hash-pinned by the catalog; it is
