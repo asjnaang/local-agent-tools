@@ -25,6 +25,7 @@ _spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchma
 _eff = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_eff)
 normalize = _eff.normalize  # same rule as the efficiency suite: paths, pids and times don't count
+FIXTURES = ROOT / 'benchmarks/fixtures'
 MEDIA_PY = next((p for p in (Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.home() / '.local/share/agentic-media')
                              / '.venv/bin/python', ROOT / '.venv/bin/python') if p.exists()), None)
 
@@ -164,6 +165,19 @@ def cases(tmp):
            run(media + ['search', 'enterprise pricing', '--file', str(tmp / 'report.pdf')], env=menv),
            ['"page":87', '42 dollars per seat'])
 
+    # A real docs page (uv, MIT OR Apache-2.0): 171 KB of HTML, most of it navigation and markup.
+    page = FIXTURES / 'docs-page.html'
+    if 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")']):
+        read, offset = [], 0
+        while offset is not None and len(read) < 10:  # the whole page, in the tool's largest chunks
+            out = run(media + ['web', str(page), '--chars', '12000', '--offset', str(offset)], env=menv)
+            read.append(out)
+            offset = next((int(m) for m in re.findall(r'"next_offset":(\d+)', out)), None)
+        yield ('Read a whole docs page (171 KB of HTML)', text_tokens(page.read_text()), '\n'.join(read),
+               ['$ uv add httpx', 'uv add --dev', 'importlib-metadata >=7.1.0', 'Managing dependencies'])
+    else:
+        print('trafilatura not in the agentic-media runtime: web page row skipped', file=sys.stderr)
+
     run([str(MEDIA_PY), '-c', "import sys\nfrom PIL import Image\nImage.new('RGB', (2880, 1800), (40, 40, 40)).save(sys.argv[1])",
          str(tmp / 'screen.png')])
     run(media + ['crop', str(tmp / 'screen.png'), str(tmp / 'crop.png'), '--box', '0,0,800,300'], env=menv)
@@ -207,6 +221,32 @@ def ci_workflow():
             "        with:\n          python-version: ${{ matrix.python }}\n      - run: python -m unittest discover -s tests\n")
     return "name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n" + test + '\n'.join(jobs)
 
+def scoped(*stages):
+    """Output of a pipeline of argv lists: the narrowest manual route an agent already knows."""
+    data = None
+    for argv in stages:
+        data = subprocess.run(argv, input=data, capture_output=True, timeout=120).stdout
+    return (data or b'').decode('utf-8', 'replace')
+
+
+def baselines(tmp):
+    """(task, manual route's output, tool output, what the manual route lacks): the honest comparison.
+
+    The manual route already knows the term and the file, so its output is a lower bound on what an
+    agent reads without the tools; the tool may cost more there and earns its place on facts instead."""
+    env = {'AGENTIC_MEDIA_HOME': str(tmp / 'media-home')}
+    media = [str(MEDIA_PY), str(BIN / 'media.py')] if MEDIA_PY else None
+    if not media:
+        return
+    page = FIXTURES / 'docs-page.html'
+    if not (shutil.which('rg') and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])):
+        return
+    for term, lack in (('httpx', 'code split across tags: rg finds no "uv add httpx", only fragments'),
+                       ('importlib-metadata', 'no ranking, no URL citation; markup in every hit')):
+        manual = scoped(['rg', '-n', '-C2', '--', term, str(page)])
+        tool = run(media + ['search', term, '--file', str(page), '--limit', '1'], env=env)
+        yield (f'One term ("{term}") on the docs page, against rg -n -C2 on the HTML', manual, tool, lack)
+
 
 def saved(before, after):
     return f'{int((1 - after / before) * 1000) / 10:.1f}%'  # rounded down: never overclaim
@@ -221,6 +261,8 @@ def main():
             if missing or not after:
                 after = before
             rows.append((task, before, after, missing))
+        manual = [(task, text_tokens(normalize(raw, temp)), text_tokens(normalize(tool, temp)), lack)
+                  for task, raw, tool, lack in baselines(Path(temp))]
     print('| Task | Without the tools | With the tools | Saved |')
     print('| --- | ---: | ---: | ---: |')
     for task, before, after, missing in rows:
@@ -228,6 +270,12 @@ def main():
         print(f'| {task} | {before:,} | {after:,} | {saved(before, after)}{note} |')
     total_before, total_after = sum(r[1] for r in rows), sum(r[2] for r in rows)
     print(f'| **All tasks** | **{total_before:,}** | **{total_after:,}** | **{saved(total_before, total_after)}** |')
+    if manual:
+        print('\nAgainst the narrowest manual route (it already knows the term and the file; a lower bound):\n')
+        print('| Task | Manual route | With the tools | Tools read | What the manual route lacks |')
+        print('| --- | ---: | ---: | ---: | --- |')
+        for task, before, after, lack in manual:
+            print(f'| {task} | {before:,} | {after:,} | {after / before:.2f}x | {lack} |')
     return 1 if any(r[3] for r in rows) else 0
 
 
