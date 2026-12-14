@@ -200,7 +200,10 @@ All finished work collects on one branch, `updated_tools`, cut from `origin/main
 once, at the end, as one change that shows every item's gain against today's `main`.
 
 Per tool branch, one at a time:
-1. Start from the remote branch (`origin/tool-*`) and check for commits pushed since the last fetch.
+1. `git fetch --all --prune` first, every time. Start from the remote branch (`origin/tool-*`) and take any
+   commit pushed since the last fetch; if `origin/main` moved, merge it into `updated_tools` before
+   rebasing the item on it. "N behind" on a branch whose commits were squashed counts only those
+   originals; check with `git log HEAD..origin/BRANCH` that nothing else is there.
 2. Rebase it onto `updated_tools`, so it carries the items already integrated.
 3. Finish the handoff's remaining work; fold fixes into the item's own commits (no WIP), sign off,
    drop `docs/handoff/*.md`, add CHANGELOG and fix-log entries.
@@ -232,9 +235,9 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | 4 | `tool-git-diff-budget` | in `updated_tools` | 40-file diff 10,262 -> 3,547 (65.4%); real 21-file diff, one file 6,445 -> 3,296; conflict and CRLF traps pass, base misled (14,008 tokens) |
 | 9 | `tool-diagrams` | in `updated_tools`, not verified with real mmdc | F1 fixed with a fake mmdc; trap skipped here (no mmdc) |
 | 6 | `tool-browser-snapshots` | in `updated_tools` | dashboard card 1,228 -> 64 (estimate); recipe guard test for visual defects |
-| 7 | `tool-yq` | parked: needs `brew install yq` (owner) | trap would be skipped without yq |
-| 3 | `tool-web-extract` | parked: needs the web profile (trafilatura) | trap must beat `rg` on the HTML |
-| 5 | `tool-office-docs` | parked: needs the office profile (markitdown) and pandoc | trap must beat unzip plus `rg` |
+| 7 | `tool-yq` | in `updated_tools` | yq 4.55.1 (mikefarah, identity checked); CI job 124 -> 23 vs scoped `rg -A16`; merge-key trap passes, base misled; found yq 4 lets a `<<` merge override a key unless `--yaml-fix-merge-anchor-to-spec` |
+| 3 | `tool-web-extract` | in `updated_tools` | web profile installed (licences checked); docs page 42,733 -> 7,067; trap passes, base `rg` on HTML misled; 404 and `--force` tested |
+| 5 | `tool-office-docs` | in `updated_tools` | office profile installed; deck 31,248 -> 72, workbook 43,443 -> 239; hidden-sheet trap passes, base unzip+rg misled; pandoc fallback tested with a mock |
 | 8, 10, 11, 12 | new | not started | 10 and 11 need no install; 8 needs downloads |
 
 ### Adversarial review, 2026-12-14 (Codex), and what changed
