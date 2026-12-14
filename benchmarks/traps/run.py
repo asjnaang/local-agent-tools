@@ -128,6 +128,9 @@ def build(tmp):
     write_pdf(tmp / 'plan.pdf', pages)
     write_pdf(tmp / 'hyphen.pdf', ['Intro', 'The canary roll-\nout starts on day 3.'])
     docs_page(tmp / 'limits.html')
+    if MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, openpyxl; print("ok")']):
+        media_script('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_workbook; '
+                     'write_workbook(sys.argv[2])', ROOT / 'benchmarks', tmp / 'prices.xlsx')
     docx(tmp / 'report.docx', 'Report owner: Dana Whitfield', 'Report owner: Mallory Quint')
     (tmp / 'data.min.json').write_text(json.dumps([{'id': i, 'status': 'active'} for i in range(60_000)],
                                                    separators=(',', ':')))
@@ -197,7 +200,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'image: clear text': ('simple', 'direct'), 'diff: conflict floods the context': ('medium', 'trap'),
     'diff: line-ending change looks identical': ('medium', 'trap'), 'diagrams: broken block in a plan': ('medium', 'trap'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
-    'web: navigation repeats the needle': ('medium', 'trap'),
+    'web: navigation repeats the needle': ('medium', 'trap'), 'office: hidden sheet': ('medium', 'trap'),
 }
 
 
@@ -236,6 +239,12 @@ def tool_cases(tmp):
            routed([str(MEDIA_PY), str(BIN / 'media.py'), 'search', 'rate limit', '--file', str(tmp / 'limits.html')],
                   ['rg', '-n', 'rate limit', str(tmp / 'limits.html')], env=menv) if web else None,
            ['600 requests per minute'], ['100 requests'])
+    book = tmp / 'prices.xlsx'
+    yield ('office: hidden sheet', 'a hidden sheet holds a superseded SKU-7 price; Excel never shows it',
+           routed([str(MEDIA_PY), str(BIN / 'media.py'), 'search', 'SKU-7', '--file', str(book), '--limit', '2'],
+                  ['sh', '-c', f'unzip -p "{book}" "xl/worksheets/*.xml" | rg -o "<c [^>]*><is><t>SKU-7</t></is></c>.{{0,80}}"'],
+                  env=menv) if book.exists() else None,
+           ['10.5', 'Old prices'], ['99.25'])
     yield ('run: success banner after failure', 'the last lines say BUILD SUCCESSFUL; the exit status is 1',
            run([sys.executable, str(BIN / 'agentic_run.py'), '--', 'sh', str(tmp / 'flaky.sh')],
                env={'AGENTIC_RUN_DIR': str(tmp / 'runs')}), ['exit=1', 'test_payment_refund'], [])
