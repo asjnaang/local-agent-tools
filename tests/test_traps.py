@@ -68,6 +68,15 @@ class Traps(unittest.TestCase):
                 out = subprocess.run(['rg', '-n', *pattern, '.'], cwd=tmp, capture_output=True, text=True).stdout
                 self.assertTrue(traps.score(out, [], DECOYS)[1], pattern)
 
+    def test_routed_falls_back_to_the_earlier_route_only_on_a_tool_error(self):
+        from unittest.mock import patch
+        outs = {'new': "agentic_code.py: error: argument command: invalid choice: 'refs'", 'old': 'a.py:3:refs'}
+        with patch.object(traps, 'run', lambda argv: outs[argv[0]]):
+            self.assertEqual(traps.routed(['new'], ['old']), 'a.py:3:refs')
+        outs['new'] = 'a.py:3: def refs'
+        with patch.object(traps, 'run', lambda argv: outs[argv[0]]):
+            self.assertEqual(traps.routed(['new'], ['old']), 'a.py:3: def refs')
+
     def test_media_cases_skip_without_a_media_runtime(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp, patch.object(traps, 'MEDIA_PY', None):

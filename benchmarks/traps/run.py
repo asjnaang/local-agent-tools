@@ -239,7 +239,8 @@ def tool_cases(tmp):
     refs = write_repo(tmp / 'refs-repo', modules=10, filler=2)
     yield ('code: look-alike callers', 'text search for a function also returns the name in strings, comments, '
            'attributes, keyword arguments and imports; only definitions and calls answer "who calls it"',
-           run([sys.executable, str(BIN / 'agentic_code.py'), 'refs', refs['name'], str(tmp / 'refs-repo')]),
+           routed([sys.executable, str(BIN / 'agentic_code.py'), 'refs', refs['name'], str(tmp / 'refs-repo')],
+                  ['rg', '-n', '-w', refs['name'], str(tmp / 'refs-repo')]),
            [f'{path}:{line}' for path, line, _ in refs['definitions'] + refs['calls']]
            + [caller for _, _, caller in refs['calls']], DECOYS)
     outline = ('Bash', {'command': 'agentic-code outline big.py'}, 'o' * 400)
@@ -442,6 +443,14 @@ def tool_error(out):
             if pattern.search(line.strip()):
                 return label
     return ''
+
+
+def routed(new, old):
+    """What an agent following each revision's recipe gets: the new command where the tools have it,
+    else the route the recipe recommended before. A trap for a new command must beat that route, not
+    the command's absence (record.py fails a pass over a base tool error)."""
+    out = run(new)
+    return run(old) if tool_error(out) else out
 
 
 def score(text, facts, decoys):
