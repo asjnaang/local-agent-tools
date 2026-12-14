@@ -15,7 +15,8 @@ Needs Node, the agentic-tools browser runtime (`playwright-core`, or set `PLAYWR
 5. **Full take in the background:** `APP_URL=… SPEED=1 RECORD=take node …/demo-engine.cjs tour.cjs`. Too short or long? Change `SPEED`: it scales every dwell and glide (the example runs 8.5 min at 1, 11 at 1.3).
 6. **Assemble:** `python3 $SKILL/scripts/assemble.py take take/demo.mp4`. It prints expected vs actual length and exits 1 past two frames.
 7. **QA:** `python3 $SKILL/scripts/qa_frames.py take/demo.mp4 take/cues.srt`. It OCRs the caption strip at each chapter's midpoint and exits 1 on a missing caption. Read only `demo-qa/sheet.jpg` (one tile per chapter), never single frames.
-8. **Patch or re-record:** fix the tour and re-run 4–7. For a short broken stretch, an ffmpeg hold frame is cheaper than a new take.
+8. **Cut:** `python3 $SKILL/scripts/keep_windows.py take/demo.mp4 cut.mp4 --keep 0-27 --log run.log --offset O --once --until T --keep T-END [--join takeB/demo.mp4 --join-trim 3]`. It keeps each screen change once for `--hold` s (log time + offset), merges the windows and crossfades a second take; `--print` lists the windows first. Get `O` from one anchor: a scene change on the device crop (`ffmpeg … crop=…,select='gt(scene,0.15)',showinfo`) minus that screen's log time.
+9. **Patch or re-record:** fix the tour and re-run 4–8. For a short broken stretch, an ffmpeg hold frame is cheaper than a new take.
 
 Outputs in `OUT`/`RECORD`: `problems.txt`, `cues.txt` (narration cue sheet, `mm:ss  Chapter — subtitle`), `cues.srt`, and with `RECORD` `frames/` + `frames.json`.
 
@@ -31,10 +32,24 @@ A tour exports `async (t) => { … }`. Selectors are strings or Playwright locat
 | `t.point(sel, {click, dwell, label, sub})` | Glide the cursor to the element, ring on click; `label` goes on caption line 2 |
 | `t.type(sel, text)` / `t.select(sel, value)` | Visible typing / pick an option |
 | `t.expect(sel, what)` | Wait for the state that really changes (results, a chart); problem if it never shows |
-| `t.sweep(sel, {max, dwell})` | Point at each visible match in turn |
+| `t.sweep(sel, {max, dwell})` | Point at each visible match in turn; `sel` may be a locator, frame locators included |
 | `t.note(text)`, `t.scroll(px)`, `t.wait(s)` | Caption line 2, wheel scroll, scaled pause |
 
 Options (environment): `APP_URL` (required), `SPEED` (1), `DRY=1` (no recording), `RECORD=dir`, `OUT=dir`, `VIEWPORT` (`1920x1080`).
+
+## Walkthroughs of a live tool
+
+Lessons from recording a tool that drives a device or long job (a mobile explorer) for a README:
+- **Agree first:** length and purpose (15–40 s hero loop or a 2–3 min walkthrough), light or dark, and the owner's reference recording if any (one local frame sheet). Set the theme before load: `page.emulateMedia({colorScheme})` plus the app's own storage key in `addInitScript`.
+- **Pace:** slow, simple glides at `SPEED=1`; replace long waits by keeping each new screen once (`keep_windows.py --once`), not a speed-up. Hold the end state 2–4 s.
+- **Act like a user:** pick values from the tool's lists, never type IDs, paths or search text. Native `<datalist>` popups are not in the screencast: `point` the field, then set the matching option's value and fire `input` and `change`.
+- **Layout and other jobs:** check the page layout before recording (an owner's live run can stack panes that are normally side by side). Never stop the owner's jobs; record on a free device.
+- **Make the key journey happen:** start from fresh tool state (a new knowledge or cache folder) so the run's order repeats; drive captions from the run log with `fs` in the tour; give the deadline headroom. Watch only the new run's output folder: an older log may already hold the same marker.
+- **Report or result pages:** a report can be blank right after Stop. Record it as a second take on the finished run (pick it in the run list), wait for the page to load, and join with `keep_windows.py --join`. Duplicate links fail strict mode: use `getByRole(…, {exact: true})`. Reach targets outside the viewport (wide maps) through the page's own search, not off-screen clicks. Check overview captions against the real labels by OCR.
+- **No repeats, leftovers or filler:** cut screens left from an earlier run (before sign-in, after Stop) and placeholder input such as "test" with empty results. Fix filler at its source (the app profile's input values) in its own commit.
+- **QA the whole cut,** not only chapter midpoints: device crop at 1 fps into `agentic-media sheet` (2–24 images, width ≤ 600, columns ≤ 8), and OCR for filler text. Keep each sheet under about 300 KB so an image reader accepts it.
+- **Hidden controls:** a styled checkbox is often invisible; point at its `label`. Open a collapsed section's toggle before pointing inside it.
+- **README asset:** if ffmpeg has no `libwebp_anim`, write PNG frames and join them with `img2webp -lossy`. A 2.5 min walkthrough at 960 px, 6 fps, q 55 came to about 2 MB, plus a 1280 px MP4 (CRF 28) linked from it.
 
 ## Gotchas
 
