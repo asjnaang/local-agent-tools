@@ -37,7 +37,7 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**98.4% fewer tokens across six everyday tasks, with every required fact kept.**
+**96.1% fewer tokens across seven everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
@@ -45,9 +45,10 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | Find one function in a 1,694-line file | 22,344 | 154 | 99.3% |
 | Map a large file before editing | 22,344 | 551 | 97.5% |
 | Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
+| Find one function's change in a 40-file diff | 10,262 | 3,547 | 65.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **136,146** | **2,107** | **98.4%** |
+| **All tasks** | **146,408** | **5,654** | **96.1%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
@@ -128,7 +129,7 @@ you use to start your agent. You can also call a tool by its full path.
 
 | | Task | Start here | Requirements |
 | --- | --- | --- | --- |
-| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, or `refs` for every definition and call. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
 | 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
@@ -165,6 +166,7 @@ and the task.
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
 agentic-code refs parse_config src           # who calls it and where it is defined, matched by name
+agentic-code diff                            # changed files with counts; then: diff src/app.py --hunk 2
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index

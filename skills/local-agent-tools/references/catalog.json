@@ -50,7 +50,7 @@
     },
     {
       "id": "agentic-code",
-      "purpose": "Read one definition or a file outline instead of whole files",
+      "purpose": "Read one definition, a file outline, a name's callers or one file of a large diff instead of whole files",
       "profiles": [
         "core",
         "code"
@@ -65,7 +65,11 @@
         "outline",
         "symbol",
         "definition",
-        "read code"
+        "read code",
+        "refs",
+        "callers",
+        "diff",
+        "changed files"
       ],
       "recipe": "code.md",
       "source": "https://docs.python.org/3/library/ast.html"

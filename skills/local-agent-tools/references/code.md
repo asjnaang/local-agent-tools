@@ -1,6 +1,7 @@
 # Code and diagnostic evidence
 
-Start with project tests/configuration and scoped `git diff`. Use `rg --files`,
+Start with project tests/configuration and scoped `git diff` (`--name-status`, then `git diff -- FILE`;
+large, conflicted or CRLF diffs: `agentic-code diff`, below). Use `rg --files`,
 `rg -n -F`, `rg -l` or `rg -q` for discovery. Exit 1 means no match; 2 means error.
 Read selected ranges. Keep complete failure logs and their command exit codes.
 
@@ -13,10 +14,17 @@ agentic-code outline src/app.py              # definitions with line ranges
 agentic-code symbol parse_config src         # one definition, numbered, capped
 agentic-code symbol Parser.parse src --max-lines 80
 agentic-code refs parse_config src           # who calls it / where defined: defs + calls, capped
+agentic-code diff                            # every changed file with +/- counts; renames, binaries, deletions named
+agentic-code diff src/app.py --hunk 2        # one file's diff, or one hunk; --staged, --rev REV
 agentic-run -- npm test                      # full log on disk, bounded summary
 agentic-run --shell './gradlew test 2>&1 | grep -v DEBUG'
 git status --short --untracked-files=no      # count untracked separately if needed
 ```
+
+For a small diff, `git diff --name-status` then `git diff -- FILE` is cheaper (248 vs 332 tokens on one
+changed file). `agentic-code diff` pays off on a large diff, a conflict or CRLF/control characters: list
+first, then ask for the file or hunk you need. Output over `--max-lines` (200) or `--limit` (100 files) says how much was left out and
+how to get it; a renamed file is found by either name.
 
 `agentic-code` uses Python's parser for `.py`, installed ast-grep syntax trees
 for JS/TS, Kotlin, Swift, Go, Rust, Java, shell, Ruby and C/C++, and a labelled
