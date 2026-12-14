@@ -55,6 +55,28 @@ class Traps(unittest.TestCase):
         self.assertTrue(all(c['decoys'] for c in cases if c['kind'] == 'trap' and c['name'] != 'green summary hides a failure'))
 
 
+    def test_look_alike_callers_mislead_the_text_routes(self):
+        """The trap must fool what agents used before refs, a word search and a call regex with context."""
+        import shutil, subprocess, sys
+        if not shutil.which('rg'):
+            self.skipTest('rg not installed')
+        sys.path.insert(0, str(ROOT / 'benchmarks'))
+        from code_fixture import DECOYS, write_repo
+        with tempfile.TemporaryDirectory() as tmp:
+            facts = write_repo(tmp, modules=10, filler=2)
+            for pattern in (['-w', facts['name']], ['-B3', r'\b%s\s*\(' % facts['name']]):
+                out = subprocess.run(['rg', '-n', *pattern, '.'], cwd=tmp, capture_output=True, text=True).stdout
+                self.assertTrue(traps.score(out, [], DECOYS)[1], pattern)
+
+    def test_routed_falls_back_to_the_earlier_route_only_on_a_tool_error(self):
+        from unittest.mock import patch
+        outs = {'new': "agentic_code.py: error: argument command: invalid choice: 'refs'", 'old': 'a.py:3:refs'}
+        with patch.object(traps, 'run', lambda argv: outs[argv[0]]):
+            self.assertEqual(traps.routed(['new'], ['old']), 'a.py:3:refs')
+        outs['new'] = 'a.py:3: def refs'
+        with patch.object(traps, 'run', lambda argv: outs[argv[0]]):
+            self.assertEqual(traps.routed(['new'], ['old']), 'a.py:3: def refs')
+
     def test_media_cases_skip_without_a_media_runtime(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp, patch.object(traps, 'MEDIA_PY', None):

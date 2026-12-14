@@ -47,7 +47,9 @@ From AGENTS.md; nothing here relaxes it.
      malformed) through the new path.
 3. **No regressions**: `record.py efficiency --base origin/main` and `record.py traps --base origin/main`
    pass. The traps gate enforces case 2's rule: a case that passes now but failed on the base only with
-   a tool error (missing command, subcommand, option or format) or was skipped there fails the gate; model or engine changes also run the matched rerun (candidate, current default and best
+   a tool error (missing command, subcommand, option or format) or was skipped there fails the gate.
+   A trap for a new command uses `routed(new, old)` in `traps/run.py`, so the base side runs the route
+   the recipe recommended before (code-nav: `rg -n -w NAME`) and must fail as a misled answer; model or engine changes also run the matched rerun (candidate, current default and best
    earlier config, two or more runs each, win larger than the spread).
 4. **Licence and pinning**: permissive licence (`scripts/check-licenses.py`), pinned with hashes.
    Exception: a Homebrew formula (for example `yq`) can't be hash-pinned by the catalog; it is
@@ -101,8 +103,9 @@ From AGENTS.md; nothing here relaxes it.
   that overhead on a small repo too, or it goes in an opt-in profile.
 - Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
 - Outcome: `agentic-code refs` won. First row: 399 tokens against 8,067 for `rg` hits plus confirming
-  reads on a 41-file repo (superseded: the branch's later row, against a call regex, is 892 vs 5,483;
-  rerun against `rg -n -B3` before merging and restate here). Matches are by name, not resolved
+  reads on a 41-file repo (superseded). Final row, scored against the cheaper text route: 2,011 tokens for
+  `rg -n -B3` on a call regex (5,483 for the regex plus confirming reads) -> 813, 59.5% saved. On real
+  code a distinctive name is cheaper with `rg -n -w` (39 vs 93 tokens); the recipe says so. Matches are by name, not resolved
   references: same-name methods and shadowing locals can appear, and the docs must say so.
   Serena cost more tokens per query and about 2.5 to 3 s against 0.06 s, and its lock fails the
   licence check (about 50 dependencies without a licence identifier) with no installer for an
