@@ -259,6 +259,36 @@ Decisions on the way: `agentic-usage` does not count `agentic-code diff` or `ref
 past diff's raw size cannot be re-measured from a log). A guidance-only change (browser recipe) is
 guarded by a recipe test, not a trap, since a trap runs the same tools on both sides.
 
+### Second adversarial review, 2026-12-14 (Codex, `updated_tools` vs `origin/main`)
+
+The 26 vs 25 trap count is the Mermaid case: skipped on the branch (no mmdc), failed on the base, so the
+skip hides no earlier pass and adds no new pass over a base error.
+
+| Finding | Verdict (checked in code) | Proposed action |
+| --- | --- | --- |
+| A. Sidechain model ids widen the main session's window (`bin/agentic_usage.py:387-391`, `model_window` takes the max) | valid: sidechain sizes are excluded but their models are not | count main-session models only; mixed 1M/200K test; `retro-diff.py --events` on real sessions |
+| B. Traps ignore exit codes (`benchmarks/efficiency/run.py:25-28` returns stdout+stderr only) | valid; `tool_error` catches only missing command/option/format lines | carry the return code; fail on an unexpected nonzero exit, with named exceptions; rerun traps vs `origin/main` |
+| C. Gates can pass without the new routes | partly: the efficiency suite has none of them, but the traps do whenever the optional tools are installed; CI has no web/office/mmdc, so those traps skip there | left for the owner: an optional-profile CI job costs installs and minutes |
+| D. Office/web headline uses a whole-package baseline | partly: `README.md:72-80` already gives the scoped route (14 vs 72, 65 vs 239), but the table's % reads as the gain | name the baseline in the table; lead with citations and the hidden sheet as the gain |
+| E. yq identity accepts a mikefarah yq without `--yaml-fix-merge-anchor-to-spec` (`bin/toolbox.py:54-76`) | valid in code; the first version with the flag (Codex: 4.47.1) not verified locally | probe the flag rather than pin a version |
+| F. The notify test no longer runs real AppleScript | valid, low | compile the script with `osacompile` (no notification posted) |
+
+Outcome (owner chose A, B, D, E, F; C left for later: an optional-profile CI job costs installs and CI
+minutes and needs the owner's yes):
+
+| Item | Commit | Evidence |
+| --- | --- | --- |
+| A | `2948e90` | mixed 1M/200K test red before, green after; no real local session has a sidechain-only model (`retro-diff` does not cover restart findings, so checked by a direct scan) |
+| B | `1087e4e` | `judge()` test red on the old runner; `guard: minified json` (2) and `run: success banner` (1) must exit as named; tool traps still 21/25 |
+| D | `c16e503` | README office rows show the narrowest manual route (14, 65) beside the tool (72, 239); savings percentages removed |
+| E | `56009e0` | older-yq test red before; `toolbox.py doctor` still finds yq 4.55.1. Not verified: whether `brew install yq` upgrades an outdated yq |
+| F | `5cd37d0` | `osacompile` test fails with a broken quote, passes restored |
+| found in sanity | `a5f285e` | with `CODEX_HOME` set, `RulesTests` wrote the real Codex rules file (created, nothing overwritten; moved aside). Old test writes into a decoy, new one does not |
+
+Final gates on `5cd37d0`+`a5f285e`: unit suite 524 OK (18 skipped) with `CODEX_HOME` set; efficiency 9/9,
+626 tokens on both sides; traps 21/25, 3,636 tokens vs base `c94a123` 12/26, 16,477, no regressions. The
+26 vs 25 is the Mermaid trap (skipped here, failed on the base).
+
 ## Hand-off notes for the implementing agent
 
 - Work in order; stop and report after each item with its numbers (before/after tokens, cases,
