@@ -2,6 +2,21 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-14 — the unit suite posted real macOS notifications
+
+- Where: local-agent-tools · branch fix-ready-notify-test · claude
+- Scope: all-agents (anyone running the suite on a Mac)
+- **Problem:** every full test run posted "local-agent-tools: 2 problem(s); run agentic-ready" in
+  Notification Center; fifteen runs in one afternoon left fifteen notifications that looked like a
+  broken install.
+- **Cause:** `test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent` runs
+  `agentic-ready --repair --notify` against an empty fixture home (two problems), and `--notify`
+  calls the real `osascript`.
+- **Fix:** the ready tests put a stand-in `osascript` first on PATH; the test now also asserts the
+  notification text it would have sent.
+- **Verified:** `tests.test_agentic_ready` 5/5 with no notification posted; the assertion cannot pass
+  against the real `osascript`.
+
 ## 2026-12-14 — the traps gate counted a missing command as a gain; restart advice missed Codex and Grok
 
 - Where: local-agent-tools · branch review-fixes · claude

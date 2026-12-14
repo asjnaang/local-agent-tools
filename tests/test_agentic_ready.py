@@ -17,8 +17,14 @@ class ReadyTests(unittest.TestCase):
         self.home = Path(temp.name)
 
     def run_ready(self, *args):
+        """A stand-in osascript first on PATH: a test must never post a real macOS notification."""
+        fake = self.home / 'fake-bin'
+        fake.mkdir(parents=True, exist_ok=True)
+        (fake / 'osascript').write_text(f'#!/bin/sh\necho "$@" >> "{fake}/notified"\n')
+        (fake / 'osascript').chmod(0o755)
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
-                              env={**os.environ, 'HOME': str(self.home)}, timeout=60)
+                              env={**os.environ, 'HOME': str(self.home),
+                                   'PATH': f"{fake}{os.pathsep}{os.environ['PATH']}"}, timeout=60)
 
     def test_empty_machine_fails_with_actionable_lines_and_saves_status(self):
         result = self.run_ready()
@@ -67,6 +73,7 @@ class ReadyTests(unittest.TestCase):
     def test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent(self):
         result = self.run_ready('--repair', '--notify')
         self.assertEqual(result.returncode, 1)
+        self.assertIn('problem(s); run agentic-ready', (self.home / 'fake-bin/notified').read_text())
         status = json.loads((self.home / '.local/state/agentic-tools/ready.json').read_text())
         self.assertEqual(status['repairs'], [])
         self.assertNotEqual(self.run_ready('install-agent').returncode, 0)
