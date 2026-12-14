@@ -11,6 +11,21 @@ spec.loader.exec_module(traps)
 
 
 class Traps(unittest.TestCase):
+    def test_tool_error_names_a_missing_command_or_format_only(self):
+        self.assertEqual(traps.tool_error('{"error": "Cannot open PDF: Failed to load document (PDFium: Data format error)."}'),
+                         'Cannot open PDF')
+        self.assertEqual(traps.tool_error("media.py: error: argument command: invalid choice: 'web' (choose from index)"),
+                         'invalid choice')
+        self.assertEqual(traps.tool_error("agentic_code.py: error: unrecognized arguments: --budget 5"),
+                         'unrecognized arguments')
+        self.assertEqual(traps.tool_error("python3: can't open file '/x/bin/media_web.py': [Errno 2] No such file"),
+                         'missing script')
+        self.assertEqual(traps.tool_error("zsh: command not found: yq"), 'command not found')
+        # look-alikes: a tool that ran and returned text quoting those words
+        self.assertEqual(traps.tool_error('{"page":2,"text":"error: argument command: invalid choice in the docs"}'), '')
+        self.assertEqual(traps.tool_error('notes.md:3: Cannot open PDF files without a viewer'), '')
+        self.assertEqual(traps.tool_error('missing: ORCHID-41'), '')
+
     def test_score_needs_every_fact_and_no_decoy(self):
         self.assertEqual(traps.score('Port 8443 (config.json)', ['8443'], ['9999']), ([], []))
         self.assertEqual(traps.score('port 9999', ['8443'], ['9999']), (['8443'], ['9999']))
