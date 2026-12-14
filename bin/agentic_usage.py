@@ -313,6 +313,8 @@ def event(index, tool, arguments, output):
     if kind == "view_image" and not args.get("path"):  # Codex: tools.view_image({path: "..."}) in JavaScript
         found = re.search(r"\bpath[\"']?\s*[:=]\s*[\"'`]([^\"'`]+)", arguments if isinstance(arguments, str) else "")
         args = {**args, "path": found.group(1)} if found else args
+    if isinstance(arguments, str) and "*** " in arguments:  # Codex apply_patch: files named in the patch headers
+        args = {**args, "patch_files": PATCH_FILE.findall(arguments)}
     log = re.search(r'(?:\blog=|"log":\s*")([^\s"]+)', text[:4000]) if kind == "agentic-run" else None
     said = reported(tool, command, without_content(text, command) if LOCAL_KIND.match(kind) else text)
     return {"i": index, "kind": kind, "tool": tool or "", "command": command, "args": args,
@@ -893,8 +895,11 @@ def parse_size(text):
 
 
 def context_window(session):
-    """(window, source): declared (AGENTIC_CONTEXT_WINDOW), recorded (Codex model_context_window),
-    model (the model id), else peak (inferred: the smallest known window the peak fits)."""
+    """(window, source): recorded (Codex model_context_window), declared (AGENTIC_CONTEXT_WINDOW, for logs
+    that record none), model (the model id), else peak (inferred: the smallest known window the peak fits).
+    The recorded window wins: a retro of an older session must not use today's setting."""
+    if session.get("window"):
+        return session["window"], "recorded"
     declared = os.environ.get("AGENTIC_CONTEXT_WINDOW") or user_setting("AGENTIC_CONTEXT_WINDOW")
     if declared:
         size = parse_size(declared)
@@ -902,8 +907,6 @@ def context_window(session):
             return size, "declared"
         print(f"agentic-usage: ignoring AGENTIC_CONTEXT_WINDOW={declared!r}: use a size like 200000, 200k or 1m",
               file=sys.stderr)
-    if session.get("window"):
-        return session["window"], "recorded"
     known = model_window(session.get("models", ()))
     if known:
         return known, "model"
@@ -926,9 +929,17 @@ def shell_words(command):
         return command.split()
 
 
-def named_paths(item):
-    """Absolute paths a call names: path arguments, quoted paths, then bare absolute paths."""
-    found = [v for k, v in item["args"].items() if k in PATH_ARGS and isinstance(v, str) and v.startswith("/")]
+PATCH_FILE = re.compile(r"^\*\*\* (?:Update|Add|Delete) File: (\S+)", re.M)
+
+
+def named_paths(item, base=None):
+    """Paths a call names: path arguments and patch headers (relative ones joined to base, the working
+    folder), quoted paths, then bare absolute paths."""
+    def full(path):
+        path = os.path.expanduser(path)
+        return path if path.startswith("/") else os.path.normpath(os.path.join(base, path)) if base else None
+    named = [v for k, v in item["args"].items() if k in PATH_ARGS and isinstance(v, str) and v]
+    found = [p for p in map(full, named + list(item["args"].get("patch_files") or ())) if p]
     command = HEREDOC.sub("", item["command"] or "")
     found += [a or b for a, b in QUOTED_PATH.findall(command)]
     found += ABSOLUTE_PATH.findall(QUOTED_PATH.sub(" ", command))[:8]
@@ -967,20 +978,20 @@ def usable_place(path):
     return not UNRESOLVED_PATH.search(path) and not (scratch_place(path) and not ancestor_with(path, (".git",)))
 
 
-def event_places(events):
+def event_places(events, session_cwd=None):
     """Per tool call that works somewhere: request, git root, package folder, topic folder, cwd, branch."""
     places = []
     cwd = None
-    session_cwd = next((e.get("cwd") for e in events if e.get("cwd")), None)
+    session_cwd = session_cwd or next((e.get("cwd") for e in events if e.get("cwd")), None)
     for item in events:
         command = HEREDOC.sub("", item["command"] or "")
         moved = CD_COMMAND.search(command)
         if moved:
-            target = next(g for g in moved.groups() if g)
-            cwd = os.path.normpath(target if target.startswith("/") else os.path.join(cwd or "/", target))
+            target = os.path.expanduser(next(g for g in moved.groups() if g))
+            cwd = os.path.normpath(target if target.startswith("/") else os.path.join(cwd or session_cwd or "/", target))
         if item.get("cwd") and item["cwd"] != session_cwd:
             cwd = item["cwd"]
-        paths = [p for p in named_paths(item) if usable_place(p)]
+        paths = [p for p in named_paths(item, cwd or session_cwd) if usable_place(p)]
         if is_read_only(item):
             paths = []
         known_cwd = cwd if cwd and usable_place(cwd) else None
@@ -1066,7 +1077,7 @@ def restart_advice(session, events):
     ceiling = int(window * QUALITY_SHARE)
     fresh = baseline + FRESH_SEED_TOKENS if baseline else None
     saving = now - fresh if now is not None else None
-    places = event_places(events)
+    places = event_places(events, session.get("cwd") or None)
     phase = None
     for kind in ("repo", "package", "branch", "cwd", "topic"):
         key = "root" if kind == "repo" else kind
@@ -1086,8 +1097,12 @@ def restart_advice(session, events):
         advice.update(move="compact", reason=f"context {now:,} is past {QUALITY_SHARE:.0%} of a {window:,} window")
     if phase and advice["move"] == "stay":
         advice.update({k: phase[k] for k in ("from", "to", "request")})
-        advice["reason"] = (f"unrelated work: {phase['kind']} {phase['from']} to {phase['to']} at request "
-                            f"{phase['request']}; the saving is unknown, no context sizes recorded")
+        where = f"unrelated work: {phase['kind']} {phase['from']} to {phase['to']} at request {phase['request']}"
+        if saving is None:
+            advice["phase_unpriced"] = True
+            advice["reason"] = where + "; the saving is unknown, no context sizes recorded"
+        else:
+            advice["reason"] = where + f"; a fresh start saves only {max(saving, 0):,} tokens per request"
     return advice
 
 
@@ -1114,6 +1129,9 @@ def restart_text(restart):
     if restart["context_now"] is not None:
         cost = (f" Each request re-sends {restart['context_now']:,} tokens now against about "
                 f"{restart['restart_estimate']:,} after a fresh start.")
+    if restart.get("phase_unpriced"):
+        return ("The work changed, and this log records no context sizes, so the cost of the old context is "
+                "unknown: if it is large, write the handoff (local-compact) and start a fresh session.")
     if restart["move"] == "fresh":
         return ("The work changed but the old context rides along: write the handoff (local-compact) and "
                 "start a fresh session." + cost)
@@ -1173,7 +1191,7 @@ def retro(session, top=3):
     restart = restart_advice(session, events)
     rows = [{"finding": name, **data, "share": round(data["reread"] / total, 4), "advice": ADVICE[name]}
             for name, data in sorted(findings.items(), key=lambda kv: -kv[1]["reread"])]
-    if restart["move"] != "stay":
+    if restart["move"] != "stay" or restart.get("phase_unpriced"):
         rows.insert(0, {"finding": "context_restart", "count": 1, "tokens": restart["context_now"] or 0,
                         "reread": 0, "share": None, "examples": [restart["reason"]],
                         "advice": restart_text(restart)})
