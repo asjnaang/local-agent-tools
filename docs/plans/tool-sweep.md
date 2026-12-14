@@ -188,19 +188,46 @@ From AGENTS.md; nothing here relaxes it.
   only with a trap where `rg` and `agentic-code refs` both miss (a concept query whose words are not
   in the code), and the MCP's own per-turn tool-definition cost counted against its savings.
 
-## Merge order and per-branch loop (2026-12-14)
+## Integration branch `updated_tools` (2026-12-14)
 
-Branches were pushed in quota-handoff mode and are unreviewed. One at a time, each after the owner's
-yes: rebase on `main`, finish the handoff's remaining work, squash WIP into signed-off commits, drop
-`docs/handoff/*.md`, run the gates (efficiency and traps against `origin/main`, full suite, touched
-tests on Python 3.9), adversarial review, show the numbers, merge, push on a separate yes.
+All finished work collects on one branch, `updated_tools`, cut from `origin/main`. It reaches `main`
+once, at the end, as one change that shows every item's gain against today's `main`.
 
-Order: this plan; `tool-session-budget`; `tool-code-nav`; `tool-git-diff-budget` (resolve its
-`agentic_code.py` overlap with code-nav once); `tool-diagrams` (fix F1 first); `tool-yq`;
-`tool-browser-snapshots` (no trap: screenshots are under 3% of re-read tokens; exemption recorded);
-`tool-web-extract`, then `tool-office-docs` rebased on it (12 shared files). The owner keeps
-web-extract and office-docs for correctness and citations; each still needs a trap where the old
-route misleads, or it is recorded as a loser. Then items 8, 10, 11, 12.
+Per tool branch, one at a time:
+1. Start from the remote branch (`origin/tool-*`) and check for commits pushed since the last fetch.
+2. Rebase it onto `updated_tools`, so it carries the items already integrated.
+3. Finish the handoff's remaining work; fold fixes into the item's own commits (no WIP), sign off,
+   drop `docs/handoff/*.md`, add CHANGELOG and fix-log entries.
+4. Test on real local data where the item reads it (sessions, repos, documents), not only fixtures.
+5. Gates against `updated_tools`: `record.py efficiency --base updated_tools` and `record.py traps
+   --base updated_tools` (no regression against the integrated work; the item's trap fails on the
+   base for a real reason), full unit suite, touched tests on Python 3.9, `agentic-leaks`.
+6. Record the item's numbers in the status table below, then merge it into `updated_tools` with
+   `git merge --no-ff --signoff`.
+
+At the end: the gates once more with `--base origin/main` on `updated_tools`, a summary of every
+item's before/after numbers, then the owner decides on review, push and merge to `main`. Nothing is
+pushed before that yes; the remote `tool-*` branches stay as they are.
+
+Order: `tool-code-nav`; `tool-git-diff-budget` (resolve its `agentic_code.py` overlap with code-nav
+once); `tool-diagrams` (fix F1 first); `tool-yq`; `tool-browser-snapshots` (no trap: screenshots
+are under 3% of re-read tokens; exemption recorded); `tool-web-extract`, then `tool-office-docs`
+(12 shared files). The owner keeps web-extract and office-docs for correctness and citations; each
+still needs a trap where the old route misleads, or it is recorded as a loser. Then items 8, 10,
+11 and 12 as new branches.
+
+| Item | Branch | State | Evidence |
+| --- | --- | --- | --- |
+| Plan | `tool-sweep-plan` | in `updated_tools` | documents only |
+| 2 | `tool-session-budget` | in `updated_tools` | efficiency 9/9, 626 tokens, equal to main; traps 15/19 vs 12/19, no regressions; 410 unit tests; 3.9 touched tests; real sessions: scratch and temp false findings removed (41 -> 33) |
+| 1 | `tool-code-nav` | next | |
+| 4 | `tool-git-diff-budget` | waiting | |
+| 9 | `tool-diagrams` | waiting (F1) | |
+| 7 | `tool-yq` | waiting (no trap) | |
+| 6 | `tool-browser-snapshots` | waiting | |
+| 3 | `tool-web-extract` | waiting (trap, owner kept) | |
+| 5 | `tool-office-docs` | waiting (trap, owner kept) | |
+| 8, 10, 11, 12 | new | not started | |
 
 ## Hand-off notes for the implementing agent
 
