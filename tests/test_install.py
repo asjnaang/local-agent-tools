@@ -307,6 +307,20 @@ class ConfigurationTests(unittest.TestCase):
         self.assertTrue(self.base().endswith('/.local/share/agentic-media'))
 
 
+class OptionalPythonProfileTests(unittest.TestCase):
+    def test_reinstall_keeps_installed_optional_packages(self):
+        """uv pip sync removes anything not in the lock it is given, so installed profile locks go in too."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('installer_extras', ROOT / 'bin/install_runtime.py')
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        with patch.object(installer.toolbox, 'module_present', side_effect=lambda py, mod: mod == 'trafilatura'):
+            locks = installer.installed_extra_locks(Path('/runtime/python'))
+        self.assertEqual([p.name for p in locks], ['requirements-web.lock'])
+        with patch.object(installer.toolbox, 'module_present', return_value=False):
+            self.assertEqual(installer.installed_extra_locks(Path('/runtime/python')), [])
+
+
 if __name__ == '__main__':
     unittest.main()
 
