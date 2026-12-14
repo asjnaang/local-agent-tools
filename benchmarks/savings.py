@@ -60,6 +60,9 @@ def png_size(path):
 def web_case(tmp):
     """A visual check of one dashboard card: the viewport screenshot the browser recipe used to lead to, against the
     card alone. Skipped without agent-browser and Chrome."""
+    if os.environ.get('AGENTIC_SAVINGS_NO_BROWSER'):  # unit tests: no real Chrome under the agent
+        print('AGENTIC_SAVINGS_NO_BROWSER set: dashboard row skipped', file=sys.stderr)
+        return
     browser = os.environ.get('AGENT_BROWSER') or str(Path.home() / '.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
     browser = browser if Path(browser).exists() else shutil.which('agent-browser')
     if not browser:

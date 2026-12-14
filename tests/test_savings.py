@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import unittest
@@ -9,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class SavingsTest(unittest.TestCase):
     def test_every_task_keeps_its_facts_and_reads_less(self):
         r = subprocess.run([sys.executable, str(ROOT / 'benchmarks/savings.py')], capture_output=True, text=True,
-                           timeout=300)
+                           timeout=300, env={**os.environ, 'AGENTIC_SAVINGS_NO_BROWSER': '1'})
+        self.assertIn('dashboard row skipped', r.stderr)  # the suite never starts a real Chrome
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rows = [line for line in r.stdout.splitlines() if line.startswith('| ') and '%' in line]
         self.assertGreaterEqual(len(rows), 4, r.stdout)
@@ -25,7 +27,7 @@ class SavingsTest(unittest.TestCase):
             for name in ('t', 't' * 60):
                 os.mkdir(os.path.join(base, name))
                 outputs.append(subprocess.run([sys.executable, str(ROOT / 'benchmarks/savings.py')], capture_output=True,
-                                              text=True, timeout=300, env={**os.environ, 'TMPDIR': os.path.join(base, name)}).stdout)
+                                              text=True, timeout=300, env={**os.environ, 'AGENTIC_SAVINGS_NO_BROWSER': '1', 'TMPDIR': os.path.join(base, name)}).stdout)
         self.assertEqual(outputs[0], outputs[1])
 
 
