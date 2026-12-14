@@ -534,8 +534,9 @@ def judge(name, out, facts, decoys):
     code = getattr(out, 'returncode', 0)
     failed = code != EXPECTED_EXIT.get(name, 0)
     ok = not missing and not leaked and not failed
-    error = tool_error(out) or (f'exit {code}' if failed else '')
-    return {'ok': ok, 'missing': missing, 'leaked': leaked, **({} if ok or not error else {'error': error})}
+    error = tool_error(out)  # only a missing command, option or format: record.py treats it as no evidence
+    return {'ok': ok, 'missing': missing, 'leaked': leaked, **({'exit': code} if failed else {}),
+            **({} if ok or not error else {'error': error})}
 
 
 def tool_error(out):

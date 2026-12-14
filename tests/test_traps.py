@@ -42,7 +42,9 @@ class Traps(unittest.TestCase):
     def test_a_case_fails_when_its_command_exits_with_the_wrong_status(self):
         printed_then_failed = traps.run(['sh', '-c', 'echo 8443; exit 1'])
         self.assertEqual(traps.judge('code: duplicate definition', printed_then_failed, ['8443'], []),
-                         {'ok': False, 'missing': [], 'leaked': [], 'error': 'exit 1'})
+                         {'ok': False, 'missing': [], 'leaked': [], 'exit': 1})
+        # a wrong exit status is a real failure, not a tool error: record.py must not read a base miss as one
+        self.assertNotIn('error', traps.judge('diagrams: broken block in a plan', traps.run(['echo', 'ok']), ['x'], []))
         # the run case is right only when agentic-run passes the build's failure on
         self.assertFalse(traps.judge('run: success banner after failure', traps.run(['echo', 'x']), ['x'], [])['ok'])
         self.assertTrue(traps.judge('run: success banner after failure',
