@@ -419,25 +419,26 @@ class BrowserRecipeTests(unittest.TestCase):
 class IdentityTests(unittest.TestCase):
     """A name another project also installs (python-yq's `yq`) is not the catalog's tool."""
 
-    def executable_with(self, version_line):
+    def executable_with(self, help_text):
         spec = importlib.util.spec_from_file_location('toolbox_identity', CLI)
         toolbox = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(toolbox)
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / 'yq'
-            fake.write_text(f'#!/bin/sh\necho "{version_line}"\n')
+            fake.write_text(f'#!/bin/sh\necho "{help_text}"\n')
             fake.chmod(0o755)
-            tool = {'id': 'yq', 'executables': ['yq'], 'identity': {'argv': ['--version'], 'contains': 'mikefarah'}}
+            catalog = json.loads((ROOT / 'skills/local-agent-tools/references/catalog.json').read_text())
+            tool = next(t for t in catalog['tools'] if t['id'] == 'yq')
             with patch.dict('os.environ', {'PATH': tmp}):
                 return toolbox.executable(tool, Path(tmp))
 
     def test_python_yq_on_path_is_not_taken_for_mikefarah_yq(self):
         self.assertIsNone(self.executable_with('yq 3.4.3'))
 
-    def test_mikefarah_yq_is_found(self):
-        self.assertTrue(self.executable_with('yq (https://github.com/mikefarah/yq/) version v4.55.1'))
+    def test_mikefarah_yq_with_the_merge_option_is_found(self):
+        self.assertTrue(self.executable_with('See https://mikefarah.gitbook.io/yq/ ... '
+                                             '--yaml-fix-merge-anchor-to-spec[=true|false]  Fix merge anchor'))
 
-    def test_the_catalog_yq_entry_requires_mikefarah(self):
-        catalog = json.loads((ROOT / 'skills/local-agent-tools/references/catalog.json').read_text())
-        entry = next(t for t in catalog['tools'] if t['id'] == 'yq')
-        self.assertEqual(entry['identity'], {'argv': ['--version'], 'contains': 'mikefarah'})
+    def test_an_older_mikefarah_yq_without_the_merge_option_is_not_taken(self):
+        # the yaml recipe passes --yaml-fix-merge-anchor-to-spec; an older yq 4 would reject the query
+        self.assertIsNone(self.executable_with('See https://mikefarah.gitbook.io/yq/ ... --output-format string'))

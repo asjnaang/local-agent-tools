@@ -52,14 +52,16 @@ def selected(catalog, profile=None, query=''):
 
 
 def identified(path, identity):
-    """True when the executable says it is the catalog's tool (a shared name like `yq` is not enough)."""
+    """True when the executable says it is the catalog's tool (a shared name like `yq` is not enough) and,
+    when `contains` lists several terms, that it has every option the recipes use."""
     if not identity:
         return True
     try:
         out = subprocess.run([path, *identity['argv']], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return identity['contains'] in out.stdout + out.stderr
+    text, wanted = out.stdout + out.stderr, identity['contains']
+    return all(term in text for term in ([wanted] if isinstance(wanted, str) else wanted))
 
 
 def executable(tool, state):

@@ -357,3 +357,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** `test_a_case_fails_when_its_command_exits_with_the_wrong_status` fails on the old runner and
   passes now; the tool traps still pass 21 of 25 with the check on. Found by an adversarial review.
 - **Commit:** this commit
+
+## 2026-12-14 — an older yq 4 passed the identity check
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents
+- **Problem:** any mikefarah yq counted as installed, but the YAML recipe passes
+  `--yaml-fix-merge-anchor-to-spec`, which older yq 4 releases do not have.
+- **Cause:** the catalog identity checked only `mikefarah` in `--version`.
+- **Fix:** identity `contains` can list several terms; yq's reads `--help` and needs both `mikefarah` and the
+  option. Probing the option avoids pinning a version number not verified here.
+- **Verified:** `test_an_older_mikefarah_yq_without_the_merge_option_is_not_taken` fails on the old check and
+  passes now; `toolbox.py doctor` still finds the installed yq 4.55.1. Found by an adversarial review.
+- **Commit:** this commit

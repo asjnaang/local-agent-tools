@@ -207,7 +207,7 @@
       ],
       "recipe": "data.md",
       "source": "https://github.com/mikefarah/yq",
-      "identity": {"argv": ["--version"], "contains": "mikefarah"},
+      "identity": {"argv": ["--help"], "contains": ["mikefarah", "--yaml-fix-merge-anchor-to-spec"]},
       "formula": "yq"
     },
     {
