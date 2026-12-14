@@ -2,6 +2,20 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-14 — restart advice called scratch-folder writes "unrelated work"
+
+- Where: local-agent-tools · branch tool-session-budget · claude
+- Scope: all-agents (every harness writes notes to scratch, temp or its own state folder)
+- **Problem:** on 200 real sessions, 16 of 41 restart findings were "topic" or "cwd" switches into a
+  harness scratchpad, `/tmp`, the system temp folder, an agent's memory folder, or a `cd "$VAR"`.
+- **Cause:** every written path and `cd` target counted as a place, resolved or not.
+- **Fix:** a path is a place only when it has no unexpanded shell syntax and is not temp or agent
+  state (`~/.claude`, `~/.codex`, ...) outside a git repo; a call with no path no longer resolves a
+  repo from the tool's own working folder.
+- **Verified:** four failing tests first (scratch and temp, agent state, unexpanded variable) with
+  two look-alikes that must still fire (a real new folder, a cd between real subfolders); real
+  sessions 41 -> 33 findings, the scratch and temp ones gone.
+
 ## 2026-12-10 — benchmarks/savings.py counts changed with the checkout's folder name
 
 - Where: local-agent-tools · branch main · claude
