@@ -91,6 +91,9 @@ class ToolboxCLITests(unittest.TestCase):
             'archive': {'7z'},
             'desktop': {'cua-driver'},
             'computer use': {'cua-driver'},
+            'screenshot': {'agent-browser'},
+            'accessibility': {'agent-browser'},
+            'page text': {'agent-browser'},
         }
         for query, expected in cases.items():
             with self.subTest(query=query):
@@ -327,3 +330,14 @@ class ToolboxSafetyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BrowserRecipeTests(unittest.TestCase):
+    """State first must not hide a visual defect: the recipe keeps a screenshot route for it."""
+
+    def test_visual_questions_still_go_to_an_element_screenshot(self):
+        text = (ROOT / "skills/local-agent-tools/references/browser.md").read_text()
+        state = text.index("State before pixels")
+        for phrase in ("A screenshot only for a visual question", "overlay covers it", "clipped",
+                       "State and pixels disagree", "screenshot CSS FILE"):
+            self.assertGreater(text.find(phrase), state, phrase)
