@@ -37,7 +37,7 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**96.1% fewer tokens across eight everyday tasks, with every required fact kept.**
+**96.1% fewer tokens across nine everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
@@ -47,9 +47,10 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
 | Find one function's change in a 40-file diff | 10,262 | 3,547 | 65.4% |
 | Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
+| Read one job's matrix from a 635-line CI workflow | 124 | 23 | 81.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **147,636** | **5,718** | **96.1%** |
+| **All tasks** | **147,760** | **5,741** | **96.1%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
