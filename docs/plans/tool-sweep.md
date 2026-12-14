@@ -226,16 +226,16 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | Item | Branch | State | Evidence |
 | --- | --- | --- | --- |
 | Plan | `tool-sweep-plan` | in `updated_tools` | documents only |
-| Review | `review-fixes` | see below | Codex adversarial review 2026-12-14 |
-| 2 | `tool-session-budget` | in `updated_tools` | efficiency 9/9, 626 tokens, equal to main; traps 15/19 vs 12/19, no regressions; 410 unit tests; 3.9 touched tests; real sessions: scratch and temp false findings removed (41 -> 33) |
-| 1 | `tool-code-nav` | next | |
-| 4 | `tool-git-diff-budget` | waiting | |
-| 9 | `tool-diagrams` | waiting (F1) | |
-| 7 | `tool-yq` | waiting (no trap) | |
-| 6 | `tool-browser-snapshots` | waiting | |
-| 3 | `tool-web-extract` | waiting (trap, owner kept) | |
-| 5 | `tool-office-docs` | waiting (trap, owner kept) | |
-| 8, 10, 11, 12 | new | not started | |
+| Review | `review-fixes` | in `updated_tools` | gate rejects passes over a base tool error or skip; restart advice reads Codex and Grok; real sessions Claude 33 -> 31, Codex 3 -> 4 |
+| 2 | `tool-session-budget` | in `updated_tools` | traps 15/19 vs 12/19 on main; scratch and temp false findings removed (41 -> 33) |
+| 1 | `tool-code-nav` | in `updated_tools` | caller row 2,011 -> 813 tokens vs the cheaper text route (59.5%); trap passes, base misled via `rg -n -w`; distinctive names routed to `rg -w` (real repo: 39 vs 93) |
+| 4 | `tool-git-diff-budget` | in `updated_tools` | 40-file diff 10,262 -> 3,547 (65.4%); real 21-file diff, one file 6,445 -> 3,296; conflict and CRLF traps pass, base misled (14,008 tokens) |
+| 9 | `tool-diagrams` | in `updated_tools`, not verified with real mmdc | F1 fixed with a fake mmdc; trap skipped here (no mmdc) |
+| 6 | `tool-browser-snapshots` | in `updated_tools` | dashboard card 1,228 -> 64 (estimate); recipe guard test for visual defects |
+| 7 | `tool-yq` | parked: needs `brew install yq` (owner) | trap would be skipped without yq |
+| 3 | `tool-web-extract` | parked: needs the web profile (trafilatura) | trap must beat `rg` on the HTML |
+| 5 | `tool-office-docs` | parked: needs the office profile (markitdown) and pandoc | trap must beat unzip plus `rg` |
+| 8, 10, 11, 12 | new | not started | 10 and 11 need no install; 8 needs downloads |
 
 ### Adversarial review, 2026-12-14 (Codex), and what changed
 
@@ -251,6 +251,10 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 
 Real sessions after the fixes: Claude 33 -> 31 restart findings (the same-name and home-path false
 ones gone), Codex 3 -> 4 (relative patches now seen).
+
+Decisions on the way: `agentic-usage` does not count `agentic-code diff` or `refs` as savings (a
+past diff's raw size cannot be re-measured from a log). A guidance-only change (browser recipe) is
+guarded by a recipe test, not a trap, since a trap runs the same tools on both sides.
 
 ## Hand-off notes for the implementing agent
 
