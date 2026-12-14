@@ -330,3 +330,17 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** the recognize test swaps the fake engine's output and checks search finds the new text on
   page 2; it fails on the previous commit (`--force` unknown). Media suite OK.
 - **Commit:** this commit
+
+## 2026-12-14 — a sub-agent's model could hide restart advice
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: claude-only (sidechain records exist only in Claude Code session logs)
+- **Problem:** a session on a 200K model with a sub-agent on a 1M model was judged against 1M, so a
+  restart finding past ~120K never showed.
+- **Cause:** sidechain sizes were left out of the context samples, but their model ids still went into the
+  session's model set, and `model_window` takes the largest window in it.
+- **Fix:** only main-session records add their model.
+- **Verified:** `test_a_sidechain_model_does_not_widen_the_main_window` failed before (1,000,000 vs
+  200,000) and passes after. No real local session has a sidechain-only model today, so findings on real
+  data are unchanged. Found by an adversarial review.
+- **Commit:** this commit

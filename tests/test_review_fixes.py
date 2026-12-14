@@ -33,6 +33,8 @@ class ReviewFixTests(unittest.TestCase):
             record = {"type": "assistant", "cwd": str(self.base / "code/app"), "message": {
                 "id": f"{name}-{n}", "usage": {"input_tokens": step["context"]},
                 "content": [{"type": "tool_use", "id": f"{name}{n}", "name": tool, "input": args}]}}
+            if step.get("model"):
+                record["message"]["model"] = step["model"]
             if step.get("sidechain"):
                 record["isSidechain"] = True
             items.append(record)
@@ -75,6 +77,12 @@ class ReviewFixTests(unittest.TestCase):
         self.session("side", self.ramp(25000, 150000, 8) + [{"context": 15000, "sidechain": True}])
         restart, _ = self.retro("side")
         self.assertEqual(restart["context_now"], 150000)
+
+    def test_a_sidechain_model_does_not_widen_the_main_window(self):
+        main = self.ramp(25000, 150000, 8, model="claude-sonnet-4-5")
+        self.session("mixed", main + [{"context": 15000, "sidechain": True, "model": "claude-opus-5-5"}])
+        restart, _ = self.retro("mixed")
+        self.assertEqual((restart["window"], restart["window_source"]), (200000, "model"))
 
     def test_a_quoted_path_with_a_space_is_seen(self):
         spaced = self.base / "code" / "my repo"
