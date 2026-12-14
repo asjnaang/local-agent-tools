@@ -108,7 +108,7 @@ def write_atomic(path, content):
 
 
 def prepare_node(profile, state):
-    if profile not in ('browser', 'mcp'):
+    if profile not in ('browser', 'mcp', 'diagrams'):
         raise ValueError('Unknown Node profile')
     dest = state / profile
     safe_path(dest / 'node_modules', state)

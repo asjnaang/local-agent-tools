@@ -190,7 +190,7 @@ Search is keyword OR, not semantic; zero matches don't prove absence. OCR can mi
 reading order, controls or table cells: verify critical values against the original pixels.
 
 `agentic-tools install --profile NAME` previews optional tool installs (`code`, `data`,
-`browser`, `mcp`, `benchmark`, `media`, `intelligence`); add `--apply` to install. Homebrew
+`browser`, `mcp`, `benchmark`, `media`, `intelligence`, `diagrams`); add `--apply` to install. Homebrew
 versions resolve at install time; Node profiles use committed integrity locks.
 
 </details>

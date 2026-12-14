@@ -12,6 +12,7 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | Playwright and @playwright/test (optional development dependency; locked browser profile) | UI fixture tests; project UI suites | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
 | Playwright CLI / MCP (optional locked profiles) | Browser exploration / MCP | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE) |
 | agent-browser (optional locked browser profile) | Compact browser snapshots and interaction | [Apache-2.0](https://github.com/vercel-labs/agent-browser/blob/main/LICENSE) |
+| @mermaid-js/mermaid-cli (optional locked diagrams profile; its dependency elkjs is EPL-2.0 or GPL-3.0-or-later, used unmodified from npm and never copied into this repo) | Render and syntax-check Mermaid diagrams | [MIT](https://github.com/mermaid-js/mermaid-cli/blob/master/LICENSE) |
 | Chrome DevTools MCP (optional locked profile) | Browser debugging / performance | [Apache-2.0](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/LICENSE) |
 | ast-grep / actionlint / Gitleaks (optional Homebrew core tools) | Structural search / workflow checks / secrets audit | [ast-grep MIT](https://github.com/ast-grep/ast-grep/blob/main/LICENSE), [actionlint MIT](https://github.com/rhysd/actionlint/blob/main/LICENSE.txt), [Gitleaks MIT](https://github.com/gitleaks/gitleaks/blob/master/LICENSE) |
 | Hyperfine (optional Homebrew core tool) | Command timing | [MIT or Apache-2.0](https://github.com/sharkdp/hyperfine#license) |
@@ -23,8 +24,11 @@ hashes are in `requirements.lock`; CI checks them against an allowlist of licens
 | Qwen3.6-35B-A3B MLX weights (optional download, 48 GB+ Macs) | Watching video clips (`agentic-media watch`) | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
 
 Optional Node distributions include transitive dependencies with their own
-licenses. Their exact versions/integrity are recorded in the two profile
-`package-lock.json` files under `skills/local-agent-tools/references/`.
+licenses. Their exact versions/integrity are recorded in the three profile
+`package-lock.json` files under `skills/local-agent-tools/references/`. The diagrams lock (202
+packages) is MIT, ISC, Apache-2.0 or BSD apart from three font packages (OFL-1.1, and Font Awesome
+Free under CC-BY-4.0 AND OFL-1.1 AND MIT, which mermaid loads unmodified), elkjs (above), and
+`khroma` 2.1.0, whose lock entry declares no license field.
 Homebrew formula metadata records its dependency/license information separately;
 formula resolution is not a reproducible dependency lock. These tools are not
 vendored or enabled as services by this repository. The catalog's wider index

@@ -37,6 +37,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Existing PDFs, scans, explorer `timeline.pdf` | Read [pdf-efficient](../pdf-efficient/SKILL.md): `M index` first, then search/pages. Cover-only (~1 page, ~2KB) files skip render. |
 | Pixels on a PDF page (phone screenshot beside logs, scans) | pdf-efficient `M render`, then [image-efficient](../image-efficient/SKILL.md): `M info`, crop the screenshot pane, OCR the crop. |
 | Images, screenshots, diagrams, visual differences | Read [image-efficient](../image-efficient/SKILL.md): metadata/crop, cached native OCR, optional explicit local vision. |
+| Mermaid diagrams in a plan, design doc or `show-me` page | Read [diagrams](references/diagrams.md): `agentic-code diagrams FILE.md` renders every block and fails on a syntax error before the owner sees it; opt-in (`diagrams` profile). |
 | Code search, Python/shell/CI diagnostics, secrets audits | Read [code](references/code.md): scoped search, structural matching and focused diagnostics. |
 | JSON/CSV/Parquet joins, SQLite and aggregation | Read [data](references/data.md): project fields and compute locally before returning rows/counts. |
 | Web UI checks, browser exploration or UI evidence (dashboards, local web apps) | Read [browser](references/browser.md): `agent-browser` snapshots first; `agentic-web-sweep` (every option, no model) and `agentic-web-agent` (local model drives, script verifies) for zero-token UI testing; then existing tests/baselines, Playwright CLI and XCTest. |
