@@ -52,6 +52,22 @@ class ToolRegressions(unittest.TestCase):
         self.assertEqual(record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(False, 9), c=(False, 1)),
                                                  self.prev, False)[0], ['c: fails with no reference pass'])
 
+    def test_a_new_pass_over_a_reference_tool_error_is_not_a_gain(self):
+        prev = tool(a=(True, 60), b=(True, 40), k=(False, 9))
+        prev['cases']['k']['error'] = 'Cannot open PDF'
+        bad, _ = record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(True, 9)), prev, False)
+        self.assertEqual(bad, ['k: passes now, but the reference failed only with a tool error (Cannot open PDF): '
+                               'the trap must show the old route misleads'])
+
+    def test_a_new_pass_over_a_skipped_reference_is_not_a_gain(self):
+        bad, _ = record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(False, 9), s=(True, 5)),
+                                         tool(a=(True, 60), b=(True, 40), k=(False, 9), s='skip'), False)
+        self.assertEqual(bad, ['s: passes now, but the reference skipped it: the trap must run on both sides'])
+
+    def test_a_new_pass_over_a_misled_reference_is_a_gain(self):
+        bad, _ = record.tool_regressions(tool(a=(True, 60), b=(True, 40), k=(True, 9)), self.prev, False)
+        self.assertEqual(bad, [])
+
     def test_strict_suite_fails_every_failure(self):
         self.assertEqual(record.tool_regressions(tool(k=(False, 9)), tool(k=(False, 9)), True)[0], ['k: fails'])
 
