@@ -6,11 +6,14 @@
     "data",
     "browser",
     "mcp",
+    "diagrams",
     "benchmark",
     "media",
     "intelligence",
     "alternatives",
-    "desktop"
+    "desktop",
+    "web",
+    "office"
   ],
   "tools": [
     {
@@ -50,7 +53,7 @@
     },
     {
       "id": "agentic-code",
-      "purpose": "Read one definition or a file outline instead of whole files",
+      "purpose": "Read one definition, a file outline, a name's callers or one file of a large diff instead of whole files",
       "profiles": [
         "core",
         "code"
@@ -65,7 +68,11 @@
         "outline",
         "symbol",
         "definition",
-        "read code"
+        "read code",
+        "refs",
+        "callers",
+        "diff",
+        "changed files"
       ],
       "recipe": "code.md",
       "source": "https://docs.python.org/3/library/ast.html"
@@ -181,6 +188,27 @@
       "recipe": "data.md",
       "source": "https://jqlang.org/manual/",
       "formula": "jq"
+    },
+    {
+      "id": "yq",
+      "purpose": "Query YAML and TOML configs and CI workflows by path",
+      "profiles": [
+        "data"
+      ],
+      "executables": [
+        "yq"
+      ],
+      "requires": [
+        "yq"
+      ],
+      "aliases": [
+        "yaml",
+        "toml"
+      ],
+      "recipe": "data.md",
+      "source": "https://github.com/mikefarah/yq",
+      "identity": {"argv": ["--help"], "contains": ["mikefarah", "--yaml-fix-merge-anchor-to-spec"]},
+      "formula": "yq"
     },
     {
       "id": "python",
@@ -361,7 +389,7 @@
     },
     {
       "id": "agent-browser",
-      "purpose": "Compact accessibility snapshots and browser exploration",
+      "purpose": "Compact accessibility snapshots and browser exploration; screenshots only for visual questions",
       "profiles": [
         "browser"
       ],
@@ -374,6 +402,8 @@
       "aliases": [
         "browser",
         "snapshot",
+        "screenshot",
+        "page text",
         "web UI"
       ],
       "recipe": "browser.md",
@@ -432,8 +462,29 @@
       "node_profile": "mcp"
     },
     {
+      "id": "mermaid-cli",
+      "purpose": "Render and syntax-check Mermaid diagrams in plans and design docs",
+      "profiles": [
+        "diagrams"
+      ],
+      "executables": [
+        "mmdc"
+      ],
+      "requires": [
+        "mmdc"
+      ],
+      "aliases": [
+        "mermaid",
+        "diagram",
+        "show-me"
+      ],
+      "recipe": "diagrams.md",
+      "source": "https://github.com/mermaid-js/mermaid-cli",
+      "node_profile": "diagrams"
+    },
+    {
       "id": "agentic-media",
-      "purpose": "Cached PDF/image OCR and screen-recording frames; skills pdf-efficient and image-efficient",
+      "purpose": "Cached PDF/image OCR, web page main text, Office file search and screen-recording frames; skills pdf-efficient and image-efficient",
       "profiles": [
         "media"
       ],
@@ -849,6 +900,52 @@
       ],
       "recipe": "computer-use.md",
       "source": "https://cua.ai/docs/cua-driver"
+    },
+    {
+      "id": "trafilatura",
+      "purpose": "Web page main text for agentic-media web (optional Python package, hashed lock)",
+      "profiles": [
+        "web"
+      ],
+      "executables": [],
+      "requires": [
+        "trafilatura"
+      ],
+      "aliases": [
+        "web",
+        "html",
+        "webpage",
+        "docs"
+      ],
+      "recipe": "media.md",
+      "source": "https://trafilatura.readthedocs.io/",
+      "python_module": "trafilatura",
+      "python_lock": "requirements-web.lock"
+    },
+    {
+      "id": "markitdown",
+      "purpose": "Word, PowerPoint, Excel and EPUB text for agentic-media index/search (optional Python packages, hashed lock)",
+      "profiles": [
+        "office"
+      ],
+      "executables": [],
+      "requires": [
+        "markitdown"
+      ],
+      "aliases": [
+        "docx",
+        "pptx",
+        "xlsx",
+        "epub",
+        "office",
+        "word",
+        "powerpoint",
+        "excel"
+      ],
+      "recipe": "media.md",
+      "source": "https://github.com/microsoft/markitdown",
+      "python_module": "markitdown",
+      "python_lock": "requirements-office.lock"
     }
   ]
 }

@@ -2,6 +2,52 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-14 — the unit suite posted real macOS notifications
+
+- Where: local-agent-tools · branch fix-ready-notify-test · claude
+- Scope: all-agents (anyone running the suite on a Mac)
+- **Problem:** every full test run posted "local-agent-tools: 2 problem(s); run agentic-ready" in
+  Notification Center; fifteen runs in one afternoon left fifteen notifications that looked like a
+  broken install.
+- **Cause:** `test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent` runs
+  `agentic-ready --repair --notify` against an empty fixture home (two problems), and `--notify`
+  calls the real `osascript`.
+- **Fix:** the ready tests put a stand-in `osascript` first on PATH; the test now also asserts the
+  notification text it would have sent.
+- **Verified:** `tests.test_agentic_ready` 5/5 with no notification posted; the assertion cannot pass
+  against the real `osascript`.
+
+## 2026-12-14 — the traps gate counted a missing command as a gain; restart advice missed Codex and Grok
+
+- Where: local-agent-tools · branch review-fixes · claude
+- Scope: all-agents (the gate guards every item; the advice reads every harness)
+- **Problem:** a trap that failed on the base only because the command did not exist ("Cannot open
+  PDF", argparse "invalid choice") or was skipped counted as a known failure, so its pass looked like
+  a gain. Restart advice never saw Codex edits named by relative paths, kept a phase change in a log
+  without context sizes silent, let the current window setting override a session's recorded window,
+  and joined `cd ~/x` onto the current folder (one session: a path repeating itself ten times).
+- **Cause:** trap rows kept no error text; `named_paths` took absolute paths only; `cd` targets and
+  path arguments were not expanded; the window setting was read first.
+- **Fix:** `tool_error()` labels whole error lines only; `record.py` fails such passes. Relative
+  paths and patch headers join the working folder; `~` expands; recorded window first; unpriced
+  phase changes appear as `context_restart` with an unknown cost.
+- **Verified:** failing tests first, with look-alikes (quoted error text, a misled reference, one
+  folder only); real sessions: Claude 33 -> 31 findings, Codex 3 -> 4, each changed call checked.
+
+## 2026-12-14 — restart advice called scratch-folder writes "unrelated work"
+
+- Where: local-agent-tools · branch tool-session-budget · claude
+- Scope: all-agents (every harness writes notes to scratch, temp or its own state folder)
+- **Problem:** on 200 real sessions, 16 of 41 restart findings were "topic" or "cwd" switches into a
+  harness scratchpad, `/tmp`, the system temp folder, an agent's memory folder, or a `cd "$VAR"`.
+- **Cause:** every written path and `cd` target counted as a place, resolved or not.
+- **Fix:** a path is a place only when it has no unexpanded shell syntax and is not temp or agent
+  state (`~/.claude`, `~/.codex`, ...) outside a git repo; a call with no path no longer resolves a
+  repo from the tool's own working folder.
+- **Verified:** four failing tests first (scratch and temp, agent state, unexpanded variable) with
+  two look-alikes that must still fire (a real new folder, a cd between real subfolders); real
+  sessions 41 -> 33 findings, the scratch and temp ones gone.
+
 ## 2026-12-10 — benchmarks/savings.py counts changed with the checkout's folder name
 
 - Where: local-agent-tools · branch main · claude
@@ -283,4 +329,99 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Fix:** `recognize --force` recognizes the selected low-text pages again and replaces their text.
 - **Verified:** the recognize test swaps the fake engine's output and checks search finds the new text on
   page 2; it fails on the previous commit (`--force` unknown). Media suite OK.
+- **Commit:** this commit
+
+## 2026-12-14 — a sub-agent's model could hide restart advice
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: claude-only (sidechain records exist only in Claude Code session logs)
+- **Problem:** a session on a 200K model with a sub-agent on a 1M model was judged against 1M, so a
+  restart finding past ~120K never showed.
+- **Cause:** sidechain sizes were left out of the context samples, but their model ids still went into the
+  session's model set, and `model_window` takes the largest window in it.
+- **Fix:** only main-session records add their model.
+- **Verified:** `test_a_sidechain_model_does_not_widen_the_main_window` failed before (1,000,000 vs
+  200,000) and passes after. No real local session has a sidechain-only model today, so findings on real
+  data are unchanged. Found by an adversarial review.
+- **Commit:** this commit
+
+## 2026-12-14 — a trap could pass on a command that failed
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (benchmark gate)
+- **Problem:** a trap command that printed the expected facts and then exited nonzero counted as a pass.
+- **Cause:** the shared `run` helper returned stdout and stderr only; `tool_error` caught only missing
+  commands, options and formats.
+- **Fix:** traps keep each command's exit status; `judge()` requires 0, or the status `EXPECTED_EXIT`
+  names (guard 2, agentic-run 1).
+- **Verified:** `test_a_case_fails_when_its_command_exits_with_the_wrong_status` fails on the old runner and
+  passes now; the tool traps still pass 21 of 25 with the check on. Found by an adversarial review.
+- **Commit:** this commit
+
+## 2026-12-14 — an older yq 4 passed the identity check
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents
+- **Problem:** any mikefarah yq counted as installed, but the YAML recipe passes
+  `--yaml-fix-merge-anchor-to-spec`, which older yq 4 releases do not have.
+- **Cause:** the catalog identity checked only `mikefarah` in `--version`.
+- **Fix:** identity `contains` can list several terms; yq's reads `--help` and needs both `mikefarah` and the
+  option. Probing the option avoids pinning a version number not verified here.
+- **Verified:** `test_an_older_mikefarah_yq_without_the_merge_option_is_not_taken` fails on the old check and
+  passes now; `toolbox.py doctor` still finds the installed yq 4.55.1. Found by an adversarial review.
+- **Commit:** this commit
+
+## 2026-12-14 — the notify test no longer checked the real AppleScript
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (macOS)
+- **Problem:** since the tests use a stand-in `osascript` (so they post nothing), a malformed notification
+  script would have passed.
+- **Cause:** the stand-in logged its arguments; nothing checked them as AppleScript.
+- **Fix:** the stand-in records the script, and `test_the_notification_script_compiles` compiles it with
+  `osacompile`, which checks the script without running it (skipped off macOS).
+- **Verified:** with a closing quote removed from the script in `bin/agentic_ready.py` the test fails;
+  restored, it passes. Found by an adversarial review.
+- **Commit:** this commit
+
+## 2026-12-14 — a rules test wrote the real Codex rules file
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (any shell with `CODEX_HOME` or `GROK_HOME` set)
+- **Problem:** with `CODEX_HOME` set in the shell, the full suite created the managed rules block in the
+  real Codex rules file and failed `test_edit_between_preview_and_apply_is_never_overwritten`.
+- **Cause:** `RulesTests` cleared the overrides only for subprocesses; the in-process `plan_rules` and
+  `apply_rules` read `os.environ` through `harnesses.harness_home`.
+- **Fix:** `RulesTests.setUp` clears every override the harness table names from `os.environ` for the test.
+- **Verified:** with both overrides pointed at a decoy folder, the old test fails and writes `AGENTS.md`
+  there; the new one passes and the folder stays empty. The file the earlier run created held only the
+  managed block and was moved aside.
+- **Commit:** this commit
+
+## 2026-12-14 — diagram tests saw the real installed mmdc
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents
+- **Problem:** once the diagrams profile was installed, `test_missing_renderer_gives_the_install_hint`
+  failed (1 != 2), and the real-render test still skipped.
+- **Cause:** the tool also looks for `mmdc` in the profile folder under the real home, which the test's
+  narrowed PATH does not hide; the real-render test looked on PATH only.
+- **Fix:** the tests run the check with a temporary HOME; the real-render test also finds the profile's
+  `mmdc` and is opt-in (`AGENTIC_REAL_RENDER=1`), since it starts a headless Chrome. The broken-block trap
+  expects exit 1.
+- **Verified:** with the profile installed, the diagram tests pass (real render skipped by default, passing
+  with `AGENTIC_REAL_RENDER=1`); the trap finds every fact and exits 1 as expected.
+- **Commit:** this commit
+
+## 2026-12-14 — a wrong exit status was read as a base tool error
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (benchmark gate)
+- **Problem:** `record.py traps --base origin/main` rejected the diagrams pass: on the base, reading the plan
+  exits 0 where the check must exit 1, and the gate called that "failed only with a tool error".
+- **Cause:** `judge()` put the exit mismatch in `error`, which `record.py` reserves for a missing command,
+  option or format (no evidence either way).
+- **Fix:** the mismatch goes in its own `exit` field; `error` holds only `tool_error` labels.
+- **Verified:** the traps test asserts no `error` for a wrong exit; the gate passes, 22/26 vs 12/26 on the
+  base, no regressions.
 - **Commit:** this commit

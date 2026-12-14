@@ -8,7 +8,7 @@
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
 local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters:<br>
-<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">five measured everyday tasks</a>.
+<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">six measured everyday tasks</a>.
 </p>
 
 <p align="center">
@@ -37,21 +37,44 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**99.0% fewer tokens across five everyday tasks, with every required fact kept.**
+**96.1% fewer tokens across nine everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
 | Failing test run, 1,500 tests | 18,413 | 142 | 99.2% |
-| Find one function in a 1,373-line file | 18,151 | 154 | 99.1% |
-| Map a large file before editing | 18,151 | 412 | 97.7% |
+| Find one function in a 1,694-line file | 22,344 | 154 | 99.3% |
+| Map a large file before editing | 22,344 | 551 | 97.5% |
+| Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
+| Find one function's change in a 40-file diff | 10,262 | 3,547 | 65.4% |
+| Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
+| Read one job's matrix from a 635-line CI workflow | 124 | 23 | 81.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **125,749** | **1,155** | **99.0%** |
+| **All tasks** | **147,760** | **5,741** | **96.1%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
-would read otherwise: the whole log, file, PDF text or screenshot. Text tokens are characters/4;
-the screenshot row uses Anthropic's published image-token estimate. A task that drops a required
+would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
+text routes: every hit of a call regex (`rg -n '\bNAME\s*\('`) plus the lines read to tell a call from
+the same text in a string or comment, or the regex with three lines of context (`rg -n -B3`). Text tokens are characters/4;
+the screenshot rows use Anthropic's published image-token estimate (the dashboard row needs agent-browser and Chrome and is
+left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
+
+Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`,
+`--profile office`). For the office files the gain is correctness, not tokens:
+
+| Task | Whole file | Narrowest manual route | With the tools |
+| --- | ---: | ---: | ---: |
+| Read a whole docs page (171 KB of HTML) | 42,733 | 42,733 (the whole page is the task) | 7,067 |
+| Answer one question from a 40-slide deck | 31,248 | 14 | 72 + slide cited |
+| Find one row in a 3-sheet, 800-row workbook | 43,443 | 65 | 239 + sheet cited |
+
+"Whole file" is the page's HTML or the package's XML. The narrowest manual route already knows the term
+and the file: `unzip -p` then `rg -o` for the office files. It reads fewer tokens there, but returns both
+SKU-7 prices (10.5 and a hidden sheet's 99.25) with nothing to tell them apart; the tools cite the slide or
+sheet and mark the hidden one. On the web page, `rg -n -C2` on the HTML reads 5,599 tokens against the
+tool's 262 for a common term and 147 against 256 for a rare one, and finds no `uv add httpx` where the
+HTML splits that code across tags.
 
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before.
@@ -125,7 +148,7 @@ you use to start your agent. You can also call a tool by its full path.
 
 | | Task | Start here | Requirements |
 | --- | --- | --- | --- |
-| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map or `symbol` for a definition with line numbers. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
 | 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
@@ -161,6 +184,8 @@ and the task.
 
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
+agentic-code refs parse_config src           # who calls it and where it is defined, matched by name
+agentic-code diff                            # changed files with counts; then: diff src/app.py --hunk 2
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index
@@ -184,7 +209,7 @@ Search is keyword OR, not semantic; zero matches don't prove absence. OCR can mi
 reading order, controls or table cells: verify critical values against the original pixels.
 
 `agentic-tools install --profile NAME` previews optional tool installs (`code`, `data`,
-`browser`, `mcp`, `benchmark`, `media`, `intelligence`); add `--apply` to install. Homebrew
+`browser`, `mcp`, `benchmark`, `media`, `intelligence`, `diagrams`); add `--apply` to install. Homebrew
 versions resolve at install time; Node profiles use committed integrity locks.
 
 </details>
