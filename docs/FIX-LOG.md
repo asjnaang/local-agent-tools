@@ -2,6 +2,23 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-14 — the traps gate counted a missing command as a gain; restart advice missed Codex and Grok
+
+- Where: local-agent-tools · branch review-fixes · claude
+- Scope: all-agents (the gate guards every item; the advice reads every harness)
+- **Problem:** a trap that failed on the base only because the command did not exist ("Cannot open
+  PDF", argparse "invalid choice") or was skipped counted as a known failure, so its pass looked like
+  a gain. Restart advice never saw Codex edits named by relative paths, kept a phase change in a log
+  without context sizes silent, let the current window setting override a session's recorded window,
+  and joined `cd ~/x` onto the current folder (one session: a path repeating itself ten times).
+- **Cause:** trap rows kept no error text; `named_paths` took absolute paths only; `cd` targets and
+  path arguments were not expanded; the window setting was read first.
+- **Fix:** `tool_error()` labels whole error lines only; `record.py` fails such passes. Relative
+  paths and patch headers join the working folder; `~` expands; recorded window first; unpriced
+  phase changes appear as `context_restart` with an unknown cost.
+- **Verified:** failing tests first, with look-alikes (quoted error text, a misled reference, one
+  folder only); real sessions: Claude 33 -> 31 findings, Codex 3 -> 4, each changed call checked.
+
 ## 2026-12-14 — restart advice called scratch-folder writes "unrelated work"
 
 - Where: local-agent-tools · branch tool-session-budget · claude

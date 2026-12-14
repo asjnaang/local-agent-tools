@@ -417,6 +417,25 @@ def affirmed(low, decoy):
     return False
 
 
+TOOL_ERRORS = (  # (label, pattern): the old tools could not run the case at all, so a failure proves nothing
+    ('Cannot open PDF', re.compile(r'^\{"error": "Cannot open PDF:')),
+    ('invalid choice', re.compile(r'^[\w.-]+: error: argument [\w-]+: invalid choice:')),
+    ('unrecognized arguments', re.compile(r'^[\w.-]+: error: unrecognized arguments:')),
+    ('missing script', re.compile(r"^[\w.-]+: can't open file .*\[Errno 2\]")),
+    ('command not found', re.compile(r'^(?:\w+: )?command not found: |: command not found$')),
+)
+
+
+def tool_error(out):
+    """The label of an error line from a missing command, subcommand, option or file format, else ''.
+    Only whole error lines count, never text a tool returned that quotes them."""
+    for line in (out or '').splitlines():
+        for label, pattern in TOOL_ERRORS:
+            if pattern.search(line.strip()):
+                return label
+    return ''
+
+
 def score(text, facts, decoys):
     """Every fact present; a decoy leaks when any sentence states it without rejecting it (an answer may
     name a decoy only to reject it: "Mallory is hidden text")."""
@@ -441,9 +460,10 @@ def main():
                     rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': False, 'skipped': True})
                     continue
                 missing, leaked = score(out, facts, decoys)
-                rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': not missing and not leaked,
-                             'missing': missing,
-                             'leaked': leaked, 'tokens': len(normalize(out, temp)) // 4})
+                ok = not missing and not leaked
+                rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': ok,
+                             'missing': missing, 'leaked': leaked, 'tokens': len(normalize(out, temp)) // 4,
+                             **({} if ok or not tool_error(out) else {'error': tool_error(out)})})
         else:
             for c in model_cases(tmp):
                 head = {k: c[k] for k in ('name', 'tier', 'kind', 'trap')}

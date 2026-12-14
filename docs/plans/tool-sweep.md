@@ -46,7 +46,8 @@ From AGENTS.md; nothing here relaxes it.
    - Each item also runs a small set of tricky inputs (encodings, line endings, empty, huge,
      malformed) through the new path.
 3. **No regressions**: `record.py efficiency --base origin/main` and `record.py traps --base origin/main`
-   pass; model or engine changes also run the matched rerun (candidate, current default and best
+   pass. The traps gate enforces case 2's rule: a case that passes now but failed on the base only with
+   a tool error (missing command, subcommand, option or format) or was skipped there fails the gate; model or engine changes also run the matched rerun (candidate, current default and best
    earlier config, two or more runs each, win larger than the spread).
 4. **Licence and pinning**: permissive licence (`scripts/check-licenses.py`), pinned with hashes.
    Exception: a Homebrew formula (for example `yq`) can't be hash-pinned by the catalog; it is
@@ -99,8 +100,10 @@ From AGENTS.md; nothing here relaxes it.
   one that wins; Serena's tool descriptions cost tokens on every session, so it must win by more than
   that overhead on a small repo too, or it goes in an opt-in profile.
 - Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
-- Outcome: `agentic-code refs` won. On a 41-file repo, finding every caller costs 399 tokens against
-  8,067 for `rg` hits plus confirming reads; both it and Serena found every call and no look-alikes.
+- Outcome: `agentic-code refs` won. First row: 399 tokens against 8,067 for `rg` hits plus confirming
+  reads on a 41-file repo (superseded: the branch's later row, against a call regex, is 892 vs 5,483;
+  rerun against `rg -n -B3` before merging and restate here). Matches are by name, not resolved
+  references: same-name methods and shadowing locals can appear, and the docs must say so.
   Serena cost more tokens per query and about 2.5 to 3 s against 0.06 s, and its lock fails the
   licence check (about 50 dependencies without a licence identifier) with no installer for an
   optional Python lock. Serena is not shipped and is recorded as a measured loser; it can come back
@@ -210,8 +213,9 @@ item's before/after numbers, then the owner decides on review, push and merge to
 pushed before that yes; the remote `tool-*` branches stay as they are.
 
 Order: `tool-code-nav`; `tool-git-diff-budget` (resolve its `agentic_code.py` overlap with code-nav
-once); `tool-diagrams` (fix F1 first); `tool-yq`; `tool-browser-snapshots` (no trap: screenshots
-are under 3% of re-read tokens; exemption recorded); `tool-web-extract`, then `tool-office-docs`
+once); `tool-diagrams` (fix F1 first); `tool-yq`; `tool-browser-snapshots` (it changes when an agent
+takes a screenshot, so it needs a case where page state is right but the defect is visual: clipping,
+overlap or a covered control, and the recipe must still send that case to a screenshot); `tool-web-extract`, then `tool-office-docs`
 (12 shared files). The owner keeps web-extract and office-docs for correctness and citations; each
 still needs a trap where the old route misleads, or it is recorded as a loser. Then items 8, 10,
 11 and 12 as new branches.
@@ -219,6 +223,7 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | Item | Branch | State | Evidence |
 | --- | --- | --- | --- |
 | Plan | `tool-sweep-plan` | in `updated_tools` | documents only |
+| Review | `review-fixes` | see below | Codex adversarial review 2026-12-14 |
 | 2 | `tool-session-budget` | in `updated_tools` | efficiency 9/9, 626 tokens, equal to main; traps 15/19 vs 12/19, no regressions; 410 unit tests; 3.9 touched tests; real sessions: scratch and temp false findings removed (41 -> 33) |
 | 1 | `tool-code-nav` | next | |
 | 4 | `tool-git-diff-budget` | waiting | |
@@ -228,6 +233,21 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | 3 | `tool-web-extract` | waiting (trap, owner kept) | |
 | 5 | `tool-office-docs` | waiting (trap, owner kept) | |
 | 8, 10, 11, 12 | new | not started | |
+
+### Adversarial review, 2026-12-14 (Codex), and what changed
+
+| Finding | Verdict | Action |
+| --- | --- | --- |
+| High: the traps gate accepted a "gain" over a base that only errored | valid | `traps/run.py` labels tool errors; `record.py` fails a new pass over a base tool error or skip |
+| Read-only calls hide a change of work | partly valid | measured on 200 real sessions: keeping them gives 34 findings, not 33, adding false ones (model folder, `/Applications`); kept as is |
+| Codex events lose the working folder | valid | relative paths and `apply_patch` headers resolve against the session folder; `cd ~/...` expands home |
+| Grok phase change silent without sizes | valid | shown as `context_restart` with an unknown cost; a small saving is no longer called "no sizes" |
+| Setting overrides a recorded window | valid | recorded window first, then the setting |
+| Browser exemption | valid | trap required (above) |
+| Stale code-nav numbers | valid | marked superseded; rerun before merge |
+
+Real sessions after the fixes: Claude 33 -> 31 restart findings (the same-name and home-path false
+ones gone), Codex 3 -> 4 (relative patches now seen).
 
 ## Hand-off notes for the implementing agent
 
