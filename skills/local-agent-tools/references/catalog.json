@@ -366,7 +366,7 @@
     },
     {
       "id": "agent-browser",
-      "purpose": "Compact accessibility snapshots and browser exploration",
+      "purpose": "Compact accessibility snapshots and browser exploration; screenshots only for visual questions",
       "profiles": [
         "browser"
       ],
@@ -379,6 +379,8 @@
       "aliases": [
         "browser",
         "snapshot",
+        "screenshot",
+        "page text",
         "web UI"
       ],
       "recipe": "browser.md",
