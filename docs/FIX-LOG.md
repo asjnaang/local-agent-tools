@@ -412,3 +412,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** with the profile installed, the diagram tests pass (real render skipped by default, passing
   with `AGENTIC_REAL_RENDER=1`); the trap finds every fact and exits 1 as expected.
 - **Commit:** this commit
+
+## 2026-12-14 — a wrong exit status was read as a base tool error
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (benchmark gate)
+- **Problem:** `record.py traps --base origin/main` rejected the diagrams pass: on the base, reading the plan
+  exits 0 where the check must exit 1, and the gate called that "failed only with a tool error".
+- **Cause:** `judge()` put the exit mismatch in `error`, which `record.py` reserves for a missing command,
+  option or format (no evidence either way).
+- **Fix:** the mismatch goes in its own `exit` field; `error` holds only `tool_error` labels.
+- **Verified:** the traps test asserts no `error` for a wrong exit; the gate passes, 22/26 vs 12/26 on the
+  base, no regressions.
+- **Commit:** this commit
