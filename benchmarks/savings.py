@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'bin'
@@ -178,6 +179,21 @@ def cases(tmp):
     else:
         print('trafilatura not in the agentic-media runtime: web page row skipped', file=sys.stderr)
 
+    if 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")']):
+        # Without the tools an agent unzips the package and reads its XML parts.
+        make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
+                'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')
+        run([str(MEDIA_PY), '-c', make, str(ROOT / 'benchmarks'), str(tmp / 'deck.pptx'), str(tmp / 'book.xlsx')])
+        for name, task, query, facts in (
+                ('deck.pptx', 'Answer one question from a 40-slide deck', 'churn target', ['"slide":27', '3.5 percent']),
+                ('book.xlsx', 'Find one row in a 3-sheet, 800-row workbook', 'SKU-7', ['"sheet":"Prices"', '10.5'])):
+            with zipfile.ZipFile(tmp / name) as z:
+                raw = '\n'.join(z.read(n).decode('utf-8', 'replace') for n in z.namelist() if n.endswith('.xml'))
+            yield (task, text_tokens(raw),
+                   run(media + ['search', query, '--file', str(tmp / name), '--limit', '1'], env=menv), facts)
+    else:
+        print('markitdown not in the agentic-media runtime: Office rows skipped', file=sys.stderr)
+
     run([str(MEDIA_PY), '-c', "import sys\nfrom PIL import Image\nImage.new('RGB', (2880, 1800), (40, 40, 40)).save(sys.argv[1])",
          str(tmp / 'screen.png')])
     run(media + ['crop', str(tmp / 'screen.png'), str(tmp / 'crop.png'), '--box', '0,0,800,300'], env=menv)
@@ -238,6 +254,12 @@ def baselines(tmp):
     media = [str(MEDIA_PY), str(BIN / 'media.py')] if MEDIA_PY else None
     if not media:
         return
+    yield from web_baselines(tmp, env, media)
+    yield from office_baselines(tmp, env, media)
+
+
+def web_baselines(tmp, env, media):
+    """Web page against rg on the HTML."""
     page = FIXTURES / 'docs-page.html'
     if not (shutil.which('rg') and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])):
         return
@@ -246,6 +268,26 @@ def baselines(tmp):
         manual = scoped(['rg', '-n', '-C2', '--', term, str(page)])
         tool = run(media + ['search', term, '--file', str(page), '--limit', '1'], env=env)
         yield (f'One term ("{term}") on the docs page, against rg -n -C2 on the HTML', manual, tool, lack)
+
+
+def office_baselines(tmp, env, media):
+    """Office files against unzip plus rg on their XML."""
+    if not (shutil.which('rg') and shutil.which('unzip')
+            and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")'])):
+        return
+    make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
+            'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')
+    deck, book = tmp / 'deck.pptx', tmp / 'book.xlsx'
+    run([str(MEDIA_PY), '-c', make, str(ROOT / 'benchmarks'), str(deck), str(book)])
+    yield ('One answer from the 40-slide deck, against unzip -p then rg -o',
+           scoped(['unzip', '-p', str(deck), 'ppt/slides/*.xml'], ['rg', '-o', '<a:t>[^<]*hurn[^<]*</a:t>']),
+           run(media + ['search', 'churn target', '--file', str(deck), '--limit', '1'], env=env),
+           'no slide number: the hit cannot be cited')
+    yield ('One row from the workbook, against unzip -p then rg -o',
+           scoped(['unzip', '-p', str(book), 'xl/worksheets/*.xml'],
+                  ['rg', '-o', '<c [^>]*><is><t>SKU-7</t></is></c>.{0,80}']),
+           run(media + ['search', 'SKU-7', '--file', str(book), '--limit', '1'], env=env),
+           'two hits with no sheet name; the hidden sheet is indistinguishable')
 
 
 def saved(before, after):

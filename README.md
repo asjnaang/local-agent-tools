@@ -37,7 +37,7 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**93.2% fewer tokens across ten everyday tasks, with every required fact kept.**
+**96.1% fewer tokens across nine everyday tasks, with every required fact kept.**
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
@@ -49,9 +49,8 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
 | Read one job's matrix from a 635-line CI workflow | 124 | 23 | 81.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
-| Read a whole docs page (171 KB of HTML) | 42,733 | 7,067 | 83.4% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **190,493** | **12,808** | **93.2%** |
+| **All tasks** | **147,760** | **5,741** | **96.1%** |
 
 Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
@@ -61,16 +60,24 @@ the screenshot rows use Anthropic's published image-token estimate (the dashboar
 left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
-Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`):
+Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`,
+`--profile office`):
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
 | Read a whole docs page (171 KB of HTML) | 42,733 | 7,067 | 83.4% |
+| Answer one question from a 40-slide deck | 31,248 | 72 | 99.7% |
+| Find one row in a 3-sheet, 800-row workbook | 43,443 | 239 | 99.4% |
 
 Against the narrowest manual route, which already knows the term and the file (`rg -n -C2` on the
 page's HTML), the tool reads 262 tokens against 5,599 for a common term and 256 against 147 for a rare
 one: it loses when the manual search is that exact. What it adds is the URL citation, and code that
 the HTML splits across tags (`rg` finds no `uv add httpx` in the raw page).
+
+"Without" is the package's XML. Against the narrowest manual route, `unzip -p` then `rg -o` with the
+term and file already known, the tool reads more: 72 tokens against 14 for the deck, 239 against 65 for
+the workbook. What it adds is the slide or sheet citation, and the hidden sheet: the manual route
+returns both SKU-7 prices (10.5 and the hidden sheet's 99.25) with nothing to tell them apart.
 
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before.

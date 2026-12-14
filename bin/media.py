@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local media evidence for AI agents (PDFs, web pages, images, videos). JSON output; source files remain unchanged."""
+"""Local media evidence for AI agents (PDFs, web pages, Office files, images, videos). JSON output; source files remain unchanged."""
 import argparse
 import json
 import sys
@@ -14,6 +14,7 @@ from media_video import VIDEO_SUFFIXES, frames, index_video, search_video
 from media_watch import watch
 from media_look import look
 from media_web import index_web, is_web, search_web, web_page
+from media_office import index_office, is_office, search_office
 
 
 def is_video(name):
@@ -53,6 +54,8 @@ def main():
         elif x.command == 'web': out = web_page(x.target, x.chars, x.offset, x.force)
         elif x.command == 'index' and is_web(x.file): out = index_web(x.file, x.force)[0]
         elif x.command == 'search' and x.file and is_web(x.file): out = search_web(x.query, x.file, x.limit, x.chars)
+        elif x.command == 'index' and is_office(x.file): out = index_office(x.file, x.force)[0]
+        elif x.command == 'search' and x.file and is_office(x.file): out = search_office(x.query, x.file, x.limit, x.chars)
         elif x.command == 'index': out = index_video(x.file, x.force)[0] if is_video(x.file) else index_pdf(x.file, x.force)
         elif x.command == 'search' and x.file and is_video(x.file): out = search_video(x.query, x.file, x.limit, min(x.chars, 1000))
         elif x.command == 'search': out = search_pdf(x.query, x.file, x.limit, x.chars)

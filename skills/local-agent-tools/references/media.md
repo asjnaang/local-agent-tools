@@ -12,6 +12,10 @@ scripts or markup, 83% fewer tokens on a 171 KB docs page; `--offset N` reads on
 content hash and indexed, so `agentic-media search "terms" --file URL` answers one fact with the URL and
 offset. A failed fetch returns the last copy marked `stale`. Needs the optional trafilatura package:
 `agentic-tools install --profile web --apply`.
+Office files: `agentic-media index|search` also read `.docx`, `.pptx`, `.xlsx` and `.epub` through MarkItDown;
+a match cites its slide, sheet or section. Hidden sheets are not indexed and are named in `hidden_sheets`.
+Needs the optional MarkItDown package: `agentic-tools install --profile office --apply`; without it, `.docx` and `.epub`
+fall back to pandoc when installed.
 
 Useful installed alternatives, selected only for a task gap:
 

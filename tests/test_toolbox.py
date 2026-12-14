@@ -347,6 +347,7 @@ class ToolboxSafetyTests(unittest.TestCase):
 
 class PythonProfileTests(unittest.TestCase):
     """Optional Python packages (trafilatura) install into the agentic-media runtime only when asked for."""
+    PROFILE, LOCK, PACKAGE, WORDS = 'web', 'requirements-web.lock', 'trafilatura', ['web', 'html']
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -363,16 +364,16 @@ class PythonProfileTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(CLI), *args, *state], capture_output=True, text=True, env=env)
 
     def test_profile_previews_a_hashed_install_into_the_media_runtime(self):
-        out = json.loads(self.cli('install', '--profile', 'web').stdout)
+        out = json.loads(self.cli('install', '--profile', self.PROFILE).stdout)
         self.assertFalse(out['applied'])
         argv = out['steps'][0]['argv']
         self.assertEqual(argv[:5], ['uv', 'pip', 'install', '--quiet', '--require-hashes'])
         self.assertEqual(Path(argv[argv.index('--python') + 1]), self.tmp / 'media/.venv/bin/python')
-        self.assertEqual(Path(argv[argv.index('-r') + 1]).name, 'requirements-web.lock')
+        self.assertEqual(Path(argv[argv.index('-r') + 1]).name, self.LOCK)
         self.assertTrue(Path(argv[argv.index('-r') + 1]).is_file())
 
     def test_without_the_media_runtime_the_profile_says_what_to_install_first(self):
-        out = json.loads(self.cli('install', '--profile', 'web', runtime=False).stdout)
+        out = json.loads(self.cli('install', '--profile', self.PROFILE, runtime=False).stdout)
         self.assertEqual(out['steps'], [])
         self.assertIn('run ./install.sh first', out['manual'][0])
 
@@ -389,14 +390,20 @@ class PythonProfileTests(unittest.TestCase):
         self.assertFalse(toolbox.module_present(self.tmp / 'missing/python', 'json'))
 
     def test_catalog_finds_the_tool_by_its_search_words(self):
-        for word in ['web', 'html']:
+        for word in self.WORDS:
             found = json.loads(self.cli('list', '--query', word).stdout)['tools']
-            self.assertIn('trafilatura', [t['id'] for t in found], word)
+            self.assertIn(self.PACKAGE, [t['id'] for t in found], word)
 
 
 if __name__ == '__main__':
     unittest.main()
 
+
+
+class OfficeProfileTests(PythonProfileTests):
+    """The same rules for the office profile (markitdown)."""
+    PROFILE, LOCK, PACKAGE = 'office', 'requirements-office.lock', 'markitdown'
+    WORDS = ['docx', 'pptx', 'xlsx', 'epub', 'office']
 
 class BrowserRecipeTests(unittest.TestCase):
     """State first must not hide a visual defect: the recipe keeps a screenshot route for it."""
