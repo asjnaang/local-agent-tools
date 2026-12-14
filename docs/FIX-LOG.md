@@ -383,3 +383,17 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** with a closing quote removed from the script in `bin/agentic_ready.py` the test fails;
   restored, it passes. Found by an adversarial review.
 - **Commit:** this commit
+
+## 2026-12-14 — a rules test wrote the real Codex rules file
+
+- Where: local-agent-tools · branch updated_tools · claude
+- Scope: all-agents (any shell with `CODEX_HOME` or `GROK_HOME` set)
+- **Problem:** with `CODEX_HOME` set in the shell, the full suite created the managed rules block in the
+  real Codex rules file and failed `test_edit_between_preview_and_apply_is_never_overwritten`.
+- **Cause:** `RulesTests` cleared the overrides only for subprocesses; the in-process `plan_rules` and
+  `apply_rules` read `os.environ` through `harnesses.harness_home`.
+- **Fix:** `RulesTests.setUp` clears every override the harness table names from `os.environ` for the test.
+- **Verified:** with both overrides pointed at a decoy folder, the old test fails and writes `AGENTS.md`
+  there; the new one passes and the folder stays empty. The file the earlier run created held only the
+  managed block and was moved aside.
+- **Commit:** this commit

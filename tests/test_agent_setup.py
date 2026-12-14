@@ -351,7 +351,17 @@ class RulesTests(unittest.TestCase):
             (self.home / folder).mkdir(parents=True)
         self.module = importlib.util.module_from_spec(SPEC)
         SPEC.loader.exec_module(self.module)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "GROK_HOME")}
+        # A harness home override (CODEX_HOME, GROK_HOME) in the shell would point the in-process calls at the
+        # real rules files: clear every one the harness table names, here and for the subprocesses.
+        sys.path.insert(0, str(ROOT / "bin"))
+        import harnesses
+        overrides = {entry["env"] for entry in harnesses.HARNESSES if entry.get("env")}
+        environ = patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
+        for name in overrides:
+            os.environ.pop(name, None)
+        self.env = {k: v for k, v in os.environ.items() if k not in overrides}
         self.env["HOME"] = str(self.home)
 
     def backups(self):
