@@ -101,8 +101,8 @@ From AGENTS.md; nothing here relaxes it.
   that overhead on a small repo too, or it goes in an opt-in profile.
 - Done when: the savings row shows the gain, traps pass, and the code recipe routes "who calls X" to it.
 - Outcome: `agentic-code refs` won. First row: 399 tokens against 8,067 for `rg` hits plus confirming
-  reads on a 41-file repo (superseded: the branch's later row, against a call regex, is 892 vs 5,483;
-  rerun against `rg -n -B3` before merging and restate here). Matches are by name, not resolved
+  reads on a 41-file repo (superseded). Final row, scored against the cheaper text route: 2,011 tokens for
+  `rg -n -B3` on a call regex (5,483 for the regex plus confirming reads) -> 969, 51.8% saved. Matches are by name, not resolved
   references: same-name methods and shadowing locals can appear, and the docs must say so.
   Serena cost more tokens per query and about 2.5 to 3 s against 0.06 s, and its lock fails the
   licence check (about 50 dependencies without a licence identifier) with no installer for an

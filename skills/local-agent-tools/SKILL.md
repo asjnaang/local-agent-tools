@@ -12,7 +12,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 
 1. Find the smallest input: `rg --files`, scoped `rg -n`, `git diff`, then
    `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
-   whole-file reads. Run tests, builds and log producers through
+   whole-file reads; "who calls X / where is X defined": `agentic-code refs X PATH`. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
    status, error lines and tail. Do not hide failures behind output filters.
 2. Choose just the relevant workflow below; load one recipe for the task.
