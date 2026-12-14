@@ -61,23 +61,20 @@ left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
 Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`,
-`--profile office`):
+`--profile office`). For the office files the gain is correctness, not tokens:
 
-| Task | Without the tools | With the tools | Saved |
+| Task | Whole file | Narrowest manual route | With the tools |
 | --- | ---: | ---: | ---: |
-| Read a whole docs page (171 KB of HTML) | 42,733 | 7,067 | 83.4% |
-| Answer one question from a 40-slide deck | 31,248 | 72 | 99.7% |
-| Find one row in a 3-sheet, 800-row workbook | 43,443 | 239 | 99.4% |
+| Read a whole docs page (171 KB of HTML) | 42,733 | 42,733 (the whole page is the task) | 7,067 |
+| Answer one question from a 40-slide deck | 31,248 | 14 | 72 + slide cited |
+| Find one row in a 3-sheet, 800-row workbook | 43,443 | 65 | 239 + sheet cited |
 
-Against the narrowest manual route, which already knows the term and the file (`rg -n -C2` on the
-page's HTML), the tool reads 262 tokens against 5,599 for a common term and 256 against 147 for a rare
-one: it loses when the manual search is that exact. What it adds is the URL citation, and code that
-the HTML splits across tags (`rg` finds no `uv add httpx` in the raw page).
-
-"Without" is the package's XML. Against the narrowest manual route, `unzip -p` then `rg -o` with the
-term and file already known, the tool reads more: 72 tokens against 14 for the deck, 239 against 65 for
-the workbook. What it adds is the slide or sheet citation, and the hidden sheet: the manual route
-returns both SKU-7 prices (10.5 and the hidden sheet's 99.25) with nothing to tell them apart.
+"Whole file" is the page's HTML or the package's XML. The narrowest manual route already knows the term
+and the file: `unzip -p` then `rg -o` for the office files. It reads fewer tokens there, but returns both
+SKU-7 prices (10.5 and a hidden sheet's 99.25) with nothing to tell them apart; the tools cite the slide or
+sheet and mark the hidden one. On the web page, `rg -n -C2` on the HTML reads 5,599 tokens against the
+tool's 262 for a common term and 147 against 256 for a rare one, and finds no `uv add httpx` where the
+HTML splits that code across tags.
 
 **The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before.
