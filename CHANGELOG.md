@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The yq check also requires `--yaml-fix-merge-anchor-to-spec` in `yq --help`: an older mikefarah yq 4 without it, which the YAML recipe's merge query needs, is no longer reported as installed.
 - Tool traps check exit status: a case that prints its facts and then exits nonzero fails (`exit N`), and the two cases that must fail (the guard blocking with 2, `agentic-run` passing a build failure on with 1) fail when they exit 0. Tool traps stay at 21 of 25.
 - `agentic-usage retro` restart advice takes the context window from the main session's models only: a sub-agent on a 1M model no longer lifts a 200K session's threshold and hides a restart finding.
 - `AGENTIC_SAVINGS_NO_BROWSER=1` skips the savings dashboard row, which starts a real headless Chrome; the unit tests set it, so a test run never launches a browser from the agent (macOS then shows "access data from other apps" entries named after the agent's binary). `tests.test_savings` 31.6 s -> 20.1 s.
