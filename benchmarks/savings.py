@@ -122,12 +122,13 @@ def cases(tmp):
     # string or comment and name the calling function.
     # The other text route: the call regex with three lines of context, which often shows the caller.
     # The row is scored against whichever of the two costs less.
-    hits = run(['rg', '-n', r'\b%s\s*\(' % refs['name'], '.'], cwd=repo)
-    context = run(['rg', '-n', '-B3', r'\b%s\s*\(' % refs['name'], '.'], cwd=repo)
-    yield (f"Find every caller of a function across a {sum(1 for _ in repo.rglob('*.py'))}-file repo",
-           min(text_tokens(hits + confirm_reads(repo, hits)), text_tokens(context)),
-           run(code + ['refs', refs['name'], '.'], cwd=repo),
-           [f'{path}:{line}' for path, line, _ in refs['definitions'] + refs['calls']])
+    if shutil.which('rg'):  # the text route needs ripgrep (absent on a plain CI runner): no row without it
+        hits = run(['rg', '-n', r'\b%s\s*\(' % refs['name'], '.'], cwd=repo)
+        context = run(['rg', '-n', '-B3', r'\b%s\s*\(' % refs['name'], '.'], cwd=repo)
+        yield (f"Find every caller of a function across a {sum(1 for _ in repo.rglob('*.py'))}-file repo",
+               min(text_tokens(hits + confirm_reads(repo, hits)), text_tokens(context)),
+               run(code + ['refs', refs['name'], '.'], cwd=repo),
+               [f'{path}:{line}' for path, line, _ in refs['definitions'] + refs['calls']])
     from git_fixture import RENAMED, TARGET, TARGET_FACT, TARGET_FUNCTION, make_diff_repo
     repo = make_diff_repo(tmp / 'repo')
     # Without: the route already recommended for a diff, the changed names and then the one file's whole diff.
@@ -141,7 +142,7 @@ def cases(tmp):
     yield from web_case(tmp)
 
     yq = shutil.which('yq')
-    if yq:
+    if yq and shutil.which('rg'):
         workflow = tmp / 'ci.yml'
         workflow.write_text(ci_workflow())
         yield (f'Read one job\'s matrix from a {len(workflow.read_text().splitlines()):,}-line CI workflow',

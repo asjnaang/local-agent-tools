@@ -425,3 +425,15 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** the traps test asserts no `error` for a wrong exit; the gate passes, 22/26 vs 12/26 on the
   base, no regressions.
 - **Commit:** this commit
+
+## 2026-12-14 — savings benchmark crashed without ripgrep
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (CI runner and any machine without `rg`)
+- **Problem:** CI on main failed `test_every_task_keeps_its_facts_and_reads_less`: `FileNotFoundError: 'rg'`.
+- **Cause:** the code-nav caller row and the yq row run `rg` for their "without" route but did not check for
+  it, unlike the web and office rows.
+- **Fix:** both rows are left out when `rg` is missing; the diff row, which needs only git, stays.
+- **Verified:** `PATH=/usr/bin:/bin benchmarks/savings.py` exited 1 with the error before and runs now (12
+  table lines vs 20 with rg); `tests.test_savings` OK; tool traps run to the end without rg.
+- **Commit:** this commit
