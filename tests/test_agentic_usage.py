@@ -469,6 +469,193 @@ class RetroTests(unittest.TestCase):
         self.assertNotIn("local tools net", self.retro().stdout)
 
 
+class SessionBudgetTests(unittest.TestCase):
+    """retro advises a restart by the model window and by changed work, never by a request count."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.claude = self.base / "claude"
+        self.repos = {}
+        for name in ("app", "api", "docs"):
+            (self.base / "code" / name / ".git").mkdir(parents=True)
+            self.repos[name] = self.base / "code" / name
+
+    def session(self, name, steps, junk=()):
+        """steps: (context tokens, repo name or None, tool output size) per request."""
+        items = list(junk)
+        for number, (context, repo, size) in enumerate(steps):
+            args = {"file_path": str(self.repos[repo] / f"src/f{number}.py")} if repo else {"command": "true"}
+            usage = {"input_tokens": context} if context is not None else None
+            message = {"id": f"{name}-{number}", "content": [
+                {"type": "tool_use", "id": f"{name}{number}", "name": "Read" if repo else "Bash", "input": args}]}
+            if usage:
+                message["usage"] = usage
+            items.append({"type": "assistant", "cwd": str(self.base / "code/app"), "timestamp": "2026-11-20T00:00:00Z",
+                          "message": message})
+            items.append({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"{name}{number}", "content": "o" * size}]}})
+        write_jsonl(self.claude / f"proj/{name}.jsonl", items)
+
+    def advice(self, name, **env):
+        run = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude", "--json",
+                              "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
+                              "--grok-dir", str(self.base / "y"), "--session", name],
+                             capture_output=True, text=True, env={**os.environ, **env})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        data = json.loads(run.stdout)
+        return data["restart"], {f["finding"] for f in data["findings"]}
+
+    def ramp(self, start, end, count, repo="app"):
+        return [(start + (end - start) * i // (count - 1), repo, 40) for i in range(count)]
+
+    def test_long_session_on_one_task_below_the_ceiling_is_left_alone(self):
+        self.session("long", self.ramp(25000, 110000, 200))
+        restart, findings = self.advice("long")
+        self.assertEqual(restart["move"], "stay")
+        self.assertEqual((restart["window"], restart["ceiling"], restart["context_now"]), (200000, 120000, 110000))
+        self.assertNotIn("context_restart", findings)
+        self.assertNotIn("long_session", findings)
+
+    def test_short_session_that_changes_repo_is_flagged_at_the_switch_with_both_costs(self):
+        steps = self.ramp(25000, 40000, 6) + self.ramp(45000, 70000, 6, repo="api")
+        self.session("switch", steps)
+        restart, findings = self.advice("switch")
+        self.assertEqual(restart["move"], "fresh")
+        self.assertEqual((restart["from"], restart["to"], restart["request"]), ("app", "api", 7))
+        self.assertEqual((restart["context_now"], restart["restart_estimate"], restart["saving_per_request"]),
+                         (70000, 29000, 41000))
+        self.assertIn("context_restart", findings)
+
+    def test_one_stray_read_in_another_repo_is_not_a_new_phase(self):
+        steps = self.ramp(25000, 70000, 10)
+        steps[6] = (steps[6][0], "docs", 40)
+        self.session("stray", steps)
+        self.assertEqual(self.advice("stray")[0]["move"], "stay")
+
+    def test_a_phase_change_that_saves_little_is_not_worth_a_restart(self):
+        steps = self.ramp(25000, 30000, 4) + self.ramp(30000, 40000, 4, repo="api")
+        self.session("small", steps)
+        restart, _ = self.advice("small")
+        self.assertEqual((restart["move"], restart["saving_per_request"]), ("stay", 11000))
+
+    def test_a_long_session_whose_later_phases_return_to_the_same_files_is_not_a_phase_change(self):
+        steps = []
+        for repo in ("app", "api", "app", "api", "app"):
+            steps += self.ramp(30000 + len(steps) * 500, 30000 + (len(steps) + 5) * 500, 6, repo=repo)
+        self.session("lookalike", steps)
+        restart, findings = self.advice("lookalike")
+        self.assertEqual(restart["move"], "stay")
+        self.assertNotIn("context_restart", findings)
+
+    def test_the_ceiling_follows_the_window_not_one_number_for_all_models(self):
+        self.session("million", self.ramp(25000, 250000, 30))   # past 200K: a 1M window, ceiling 600K
+        self.session("small", self.ramp(25000, 120000, 30))     # inside 200K: ceiling 120K, reached exactly
+        self.session("below", self.ramp(25000, 119999, 30))
+        million, small, below = (self.advice(n)[0] for n in ("million", "small", "below"))
+        self.assertEqual((million["window"], million["ceiling"], million["move"]), (1000000, 600000, "stay"))
+        self.assertEqual((small["window"], small["ceiling"], small["move"]), (200000, 120000, "compact"))
+        self.assertEqual(below["move"], "stay")
+
+    def test_a_declared_window_replaces_the_inferred_one(self):
+        self.session("declared", self.ramp(25000, 150000, 30))
+        self.assertEqual(self.advice("declared")[0]["move"], "compact")
+        restart, _ = self.advice("declared", AGENTIC_CONTEXT_WINDOW="1000000")
+        self.assertEqual((restart["window"], restart["move"]), (1000000, "stay"))
+        ignored, _ = self.advice("declared", AGENTIC_CONTEXT_WINDOW="lots")
+        self.assertEqual(ignored["window"], 200000)
+
+    def test_phase_change_in_a_long_context_beats_compacting(self):
+        steps = self.ramp(25000, 140000, 12) + self.ramp(140000, 150000, 6, repo="api")
+        self.session("both", steps)
+        restart, _ = self.advice("both")
+        self.assertEqual(restart["move"], "fresh")
+
+    def test_sessions_without_usage_or_paths_still_report_and_malformed_lines_are_skipped(self):
+        self.session("bare", [(None, None, 40)] * 5, junk=["{not json", '"a string"', "[]"])
+        restart, findings = self.advice("bare")
+        self.assertEqual((restart["move"], restart["context_now"], restart["saving_per_request"]), ("stay", None, None))
+        self.assertNotIn("context_restart", findings)
+
+    def test_without_context_sizes_a_phase_change_is_not_advised_fresh_because_the_saving_is_unknown(self):
+        self.session("grok-like", [(None, "app", 40)] * 4 + [(None, "api", 40)] * 4)
+        restart, _ = self.advice("grok-like")
+        self.assertEqual((restart["move"], restart["saving_per_request"]), ("stay", None))
+        self.assertEqual((restart["from"], restart["to"]), ("app", "api"))
+
+    def test_text_report_names_the_move_and_both_costs(self):
+        self.session("text", self.ramp(25000, 40000, 6) + self.ramp(45000, 70000, 6, repo="api"))
+        run = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude",
+                              "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
+                              "--grok-dir", str(self.base / "y"), "--session", "text"],
+                             capture_output=True, text=True)
+        self.assertIn("context 70,000 now, about 29,000 after a fresh start", run.stdout)
+        self.assertIn("start a fresh session", run.stdout)
+
+    def test_costly_session_below_the_quality_ceiling_is_flagged_separately_with_its_saving(self):
+        self.session("costly", self.ramp(25000, 300000, 40))   # peak 300K on a 1M window: ceiling 600K
+        restart, findings = self.advice("costly")
+        data = json.loads(self.retro_json("costly"))
+        costly = data["costly"]
+        self.assertEqual(restart["move"], "stay")
+        self.assertIn("costly_session", findings)
+        self.assertNotIn("context_restart", findings)
+        self.assertTrue(costly["flagged"])
+        self.assertEqual((costly["peak"], costly["threshold"]), (300000, 200000))
+        self.assertEqual(costly["reread_total"], data["reread_total"])
+        self.assertEqual(costly["saving_per_request"], restart["saving_per_request"])
+        self.assertEqual(costly["saving_per_request"], 300000 - 29000)
+
+    def retro_json(self, name, **env):
+        run = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude", "--json",
+                              "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
+                              "--grok-dir", str(self.base / "y"), "--session", name],
+                             capture_output=True, text=True, env={**os.environ, **env})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def test_exactly_200k_peak_is_not_costly_and_just_above_is(self):
+        self.session("edge", self.ramp(25000, 200000, 20))
+        self.session("over", self.ramp(25000, 200001, 20))
+        self.assertNotIn("costly_session", self.advice("edge")[1])
+        self.assertIn("costly_session", self.advice("over")[1])
+
+    def test_a_session_without_recorded_context_is_never_called_costly(self):
+        self.session("grok-like", [(None, "app", 8000)] * 40)
+        data = json.loads(self.retro_json("grok-like"))
+        self.assertFalse(data["costly"]["flagged"])
+        self.assertNotIn("costly_session", {f["finding"] for f in data["findings"]})
+
+    def test_no_double_finding_when_context_restart_already_advises(self):
+        self.session("one-task", self.ramp(25000, 250000, 40))  # ceiling of the 200K window is 120K: compact
+        restart, findings = self.advice("one-task", AGENTIC_CONTEXT_WINDOW="200000")
+        self.assertEqual(restart["window"], 200000)
+        self.session("switch", self.ramp(25000, 250000, 12) + self.ramp(250000, 300000, 12, repo="api"))
+        switch, switched = self.advice("switch")
+        self.assertEqual(restart["move"], "compact")
+        self.assertEqual(switch["move"], "fresh")
+        for names in (findings, switched):
+            self.assertIn("context_restart", names)
+            self.assertNotIn("costly_session", names)
+
+    def test_the_costly_threshold_is_overridable_like_the_window(self):
+        self.session("mid", self.ramp(25000, 250000, 30))
+        self.assertIn("costly_session", self.advice("mid")[1])
+        self.assertNotIn("costly_session", self.advice("mid", AGENTIC_COSTLY_PEAK="400000")[1])
+        self.assertIn("costly_session", self.advice("mid", AGENTIC_COSTLY_PEAK="lots")[1])
+
+    def test_costly_text_report_names_the_cost_and_the_saving(self):
+        self.session("costly-text", self.ramp(25000, 300000, 40))
+        run = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude",
+                              "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
+                              "--grok-dir", str(self.base / "y"), "--session", "costly-text"],
+                             capture_output=True, text=True)
+        self.assertIn("- costly_session", run.stdout)
+        self.assertIn("re-read", run.stdout)
+        self.assertIn("saves about 271,000 tokens per request", run.stdout)
+
+
 class ClassifierTests(unittest.TestCase):
     """Each detector on the exact text, so a retro total with thresholds cannot hide a wrong call."""
 

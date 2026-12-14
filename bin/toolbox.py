@@ -14,6 +14,25 @@ DATA = Path(__file__).resolve().parents[1] / 'skills/local-agent-tools/reference
 STATE = Path.home() / '.local/share/agentic-tools'
 
 
+def media_python():
+    """The agentic-media runtime's interpreter: optional Python packages install into it."""
+    home = os.environ.get('AGENTIC_MEDIA_HOME') or str(Path.home() / '.local/share/agentic-media')
+    return Path(home).expanduser() / '.venv/bin/python'
+
+
+def module_present(python, module):
+    """True when `python` can import `module` (a missing interpreter counts as absent)."""
+    if not Path(python).is_file():
+        return False
+    probe = 'import importlib.util, sys; sys.exit(importlib.util.find_spec(sys.argv[1]) is None)'
+    return subprocess.run([str(python), '-c', probe, module], capture_output=True).returncode == 0
+
+
+def lock_path(name):
+    """Locks ship beside the catalog when installed, and at the repository root in a checkout."""
+    return next((p for p in (DATA / name, Path(__file__).resolve().parents[1] / name) if p.is_file()), DATA / name)
+
+
 def load_catalog():
     return json.loads((DATA / 'catalog.json').read_text())
 
@@ -32,15 +51,30 @@ def selected(catalog, profile=None, query=''):
     return [t for t in catalog['tools'] if (not profile or profile in t['profiles']) and matches(t)]
 
 
+def identified(path, identity):
+    """True when the executable says it is the catalog's tool (a shared name like `yq` is not enough) and,
+    when `contains` lists several terms, that it has every option the recipes use."""
+    if not identity:
+        return True
+    try:
+        out = subprocess.run([path, *identity['argv']], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    text, wanted = out.stdout + out.stderr, identity['contains']
+    return all(term in text for term in ([wanted] if isinstance(wanted, str) else wanted))
+
+
 def executable(tool, state):
     for name in tool['executables']:
         found = shutil.which(name)
-        if found:
+        if found and identified(found, tool.get('identity')):
             return found
     if tool.get('node_profile'):
         path = state / tool['node_profile'] / 'node_modules/.bin' / tool['executables'][0]
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
+    if tool.get('python_module') and module_present(media_python(), tool['python_module']):
+        return str(media_python())
     return None
 
 
@@ -71,7 +105,15 @@ def install_steps(catalog, profile, state, copyleft=False):
             if note not in manual:
                 manual.append(note)
             continue
-        if tool.get('formula'):
+        if tool.get('python_lock'):
+            python = media_python()
+            if not python.is_file():
+                manual.append(f"{tool['id']} (needs the agentic-media runtime; run ./install.sh first)")
+                continue
+            key = tool['python_lock']
+            step = {'kind': 'pip', 'argv': ['uv', 'pip', 'install', '--quiet', '--require-hashes',
+                                            '--python', str(python), '-r', str(lock_path(key))]}
+        elif tool.get('formula'):
             key = tool['formula']
             step = {'kind': 'brew', 'argv': ['brew', 'install', 'homebrew/core/' + key]}
         elif tool.get('node_profile'):
@@ -108,7 +150,7 @@ def write_atomic(path, content):
 
 
 def prepare_node(profile, state):
-    if profile not in ('browser', 'mcp'):
+    if profile not in ('browser', 'mcp', 'diagrams'):
         raise ValueError('Unknown Node profile')
     dest = state / profile
     safe_path(dest / 'node_modules', state)

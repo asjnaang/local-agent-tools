@@ -12,7 +12,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 
 1. Find the smallest input: `rg --files`, scoped `rg -n`, `git diff`, then
    `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
-   whole-file reads. Run tests, builds and log producers through
+   whole-file reads; "who calls X / where is X defined": `agentic-code refs X PATH` (a distinctive name: `rg -n -w X`); a large, conflicted or CRLF diff: `agentic-code diff`. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
    status, error lines and tail. Do not hide failures behind output filters.
 2. Choose just the relevant workflow below; load one recipe for the task.
@@ -35,11 +35,14 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Task | Local route; read only when relevant |
 | --- | --- |
 | Existing PDFs, scans, explorer `timeline.pdf` | Read [pdf-efficient](../pdf-efficient/SKILL.md): `M index` first, then search/pages. Cover-only (~1 page, ~2KB) files skip render. |
+| Web pages, docs sites (a URL or a saved `.html`) | Read [media](references/media.md): `M web URL` (main text, cached, cited with the URL), `M search "terms" --file URL` for one fact; not a raw `curl` or web fetch. |
+| Word, PowerPoint, Excel, EPUB (`.docx/.pptx/.xlsx/.epub`) | Read [media](references/media.md): `M search "terms" --file FILE` cites the slide, sheet or section; never unzip and read the XML. |
 | Pixels on a PDF page (phone screenshot beside logs, scans) | pdf-efficient `M render`, then [image-efficient](../image-efficient/SKILL.md): `M info`, crop the screenshot pane, OCR the crop. |
 | Images, screenshots, diagrams, visual differences | Read [image-efficient](../image-efficient/SKILL.md): metadata/crop, cached native OCR, optional explicit local vision. |
+| Mermaid diagrams in a plan, design doc or `show-me` page | Read [diagrams](references/diagrams.md): `agentic-code diagrams FILE.md` renders every block and fails on a syntax error before the owner sees it; opt-in (`diagrams` profile). |
 | Code search, Python/shell/CI diagnostics, secrets audits | Read [code](references/code.md): scoped search, structural matching and focused diagnostics. |
 | JSON/CSV/Parquet joins, SQLite and aggregation | Read [data](references/data.md): project fields and compute locally before returning rows/counts. |
-| Web UI checks, browser exploration or UI evidence (dashboards, local web apps) | Read [browser](references/browser.md): `agent-browser` snapshots first; `agentic-web-sweep` (every option, no model) and `agentic-web-agent` (local model drives, script verifies) for zero-token UI testing; then existing tests/baselines, Playwright CLI and XCTest. |
+| Web UI checks, browser exploration or UI evidence (dashboards, local web apps) | Read [browser](references/browser.md): `agent-browser` snapshots and page text first, a screenshot only for a visual question and of one element (`agent-browser screenshot CSS FILE`); `agentic-web-sweep` (every option, no model) and `agentic-web-agent` (local model drives, script verifies) for zero-token UI testing; then existing tests/baselines, Playwright CLI and XCTest. |
 | Native macOS app UI (install, click, verify on screen), Android Studio, VS Code | Read [computer-use](references/computer-use.md) and [computer-use skill](../computer-use/SKILL.md): Cua Driver AX clicks; `agentic-ui-agent mac` lets the local model drive (OCR fallback), VS Code/Electron via `agentic-web-agent --cdp`. |
 | Android app UI on a device or emulator | Read [computer-use](references/computer-use.md) › Local-model app agent: `agentic-ui-agent android` (uiautomator + adb, local model, script-verified). |
 | Browser MCP or DevTools debugging | Read [MCP](references/mcp.md): task-scoped servers and privacy settings; enable only when needed. |
