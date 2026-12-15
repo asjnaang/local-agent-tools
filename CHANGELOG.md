@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `ask-local` keeps its system message identical on every call: the per-request file boundary tag moved into the user message, so a server's prompt cache reuses the whole instruction block. Time to first token on the default model: 3.37/3.26 s -> 3.05/3.00 s (median of 12 asks, two runs each). Model traps 14/14; the ask suite's `doc: extract --think` case is flaky on both prompts (base 1 of 4 tries failed, new 2 of 4, same wrong answer).
 - The installer (and `agentic-ready --repair`) leaves a skill folder you replaced with a link to your own copy alone, says so, and installs every other skill. Before, one linked skill stopped the whole install with `Conflict: refusing symlink destination`, so every other skill stayed stale.
 - `agentic-media frames` and `index` decode every frame: skipping non-reference frames lost a screen shown for one second on a B-frame, which is most frames of a real recording. On a 163 s demo recording: same 48 screens, screen selection 1.6 s -> 2.15 s. The `video: one-second screen` trap now passes (tool traps 22 -> 23 of 26).
 - CI has an `optional-profiles` job: it installs the web, office and diagrams profiles through the installer and runs the paired traps, and fails unless those three traps run and pass. The main test job has none of these tools, so those traps skipped there and could not catch a regression.
