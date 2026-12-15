@@ -119,8 +119,8 @@ def install_steps(catalog, profile, state, copyleft=False):
         elif tool.get('node_profile'):
             key = tool['node_profile']
             step = {'kind': 'npm', 'profile': key,
-                    'argv': ['npm', 'ci', '--prefix', str(state / key),
-                             '--ignore-scripts', '--no-audit', '--no-fund']}
+                    # run inside the folder: npm 11 rejects `npm ci --prefix DIR` from elsewhere
+                    'cwd': str(state / key), 'argv': ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund']}
         else:
             manual.append(tool['id'])
             continue
@@ -205,7 +205,8 @@ def apply_steps(steps, state):
                    PUPPETEER_SKIP_DOWNLOAD='true', npm_config_ignore_scripts='true')
         with os.fdopen(fd, 'w') as log:
             try:
-                process = subprocess.run(step['argv'], stdout=log, stderr=log, env=env, timeout=600)
+                process = subprocess.run(step['argv'], stdout=log, stderr=log, env=env, timeout=600,
+                                         cwd=step.get('cwd'))
                 code = process.returncode
             except (OSError, subprocess.TimeoutExpired) as error:
                 log.write(str(error) + '\n')

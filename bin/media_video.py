@@ -61,7 +61,9 @@ def select_screens(path, fps, min_change, height, window=()):
     A changed frame only counts once the next sample matches it, so mid-transition frames,
     animations and half-drawn pages are skipped.
     """
-    cmd = [_tool('ffmpeg'), '-nostdin', '-v', 'error', '-skip_frame', 'noref', *window, '-i', str(path), '-an',
+    # Every frame is decoded: `-skip_frame noref` was ~25% faster, but most frames of a real recording
+    # are B-frames, and a screen shown on one for a second was never seen.
+    cmd = [_tool('ffmpeg'), '-nostdin', '-v', 'error', *window, '-i', str(path), '-an',
            '-vf', f'fps={fps},scale={SIGNATURE_WIDTH}:{height}:flags=area,format=gray',
            '-f', 'rawvideo', '-']
     size = SIGNATURE_WIDTH * height

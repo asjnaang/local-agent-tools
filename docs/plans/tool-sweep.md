@@ -238,7 +238,7 @@ still needs a trap where the old route misleads, or it is recorded as a loser. T
 | 7 | `tool-yq` | in `updated_tools` | yq 4.55.1 (mikefarah, identity checked); CI job 124 -> 23 vs scoped `rg -A16`; merge-key trap passes, base misled; found yq 4 lets a `<<` merge override a key unless `--yaml-fix-merge-anchor-to-spec` |
 | 3 | `tool-web-extract` | in `updated_tools` | web profile installed (licences checked); docs page 42,733 -> 7,067; trap passes, base `rg` on HTML misled; 404 and `--force` tested |
 | 5 | `tool-office-docs` | in `updated_tools` | office profile installed; deck 31,248 -> 72, workbook 43,443 -> 239; hidden-sheet trap passes, base unzip+rg misled; pandoc fallback tested with a mock |
-| 8, 10, 11, 12 | new | not started | 10 and 11 need no install; 8 needs downloads |
+| 8, 10, 11, 12 | `tool-sweep-rest` | see the section below | |
 
 ### Adversarial review, 2026-12-14 (Codex), and what changed
 
@@ -288,6 +288,28 @@ minutes and needs the owner's yes):
 Final gates on `5cd37d0`+`a5f285e`: unit suite 524 OK (18 skipped) with `CODEX_HOME` set; efficiency 9/9,
 626 tokens on both sides; traps 21/25, 3,636 tokens vs base `c94a123` 12/26, 16,477, no regressions. The
 26 vs 25 is the Mermaid trap (skipped here, failed on the base).
+
+## Branch `tool-sweep-rest` (2026-12-15): items 8, 10, 11, 12, finding C, the skill-link conflict
+
+Done when: each item is built and gated (`record.py efficiency` and `traps --base origin/main`, model
+suites for prompt changes) or recorded with numbers as not added; unit suite green; merged to `main`
+with CI green; `agentic-ready --repair` brings every skill current.
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| C | `a7dbc3e` CI job `optional-profiles` | installs web, office, diagrams through `toolbox.py`; fails unless those three traps run and pass. Local dry run in a scratch home: all three pass |
+| found by C | `f157a95` npm profiles install from their own folder | npm 11 rejects `npm ci --prefix DIR` from elsewhere; fresh diagrams install failed. Test red before, green after |
+| 8 scene cuts | `fb7a447` decode every frame | the one-second-screen trap failed because `-skip_frame noref` dropped B-frames, not because of the detector; traps 22 -> 23/26. PySceneDetect not needed |
+| 8 speech | not added | Parakeet TDT v3 (weights on disk) more accurate on 3 TTS clips (WER 0.07-0.15 vs 0.18-0.21) but slower (0.7-1.0 s vs 0.6-0.7 s per clip, 2.3 s load); TTS-only evidence, new dependency, weights download for others |
+| 8 OCR | not added | Unlimited-OCR-2 exact on a two-column page where Apple Vision misread f as t in 4 words (sporadic), 5.5 s vs under 1 s; Apple kept column order. Needs a real hard-page set |
+| 10 Qwen4 | blocked upstream | mlx-lm Qwen4 PRs #2140/#2141 open; llama.cpp MTP divergence #25618 open; no Qwen4 mmproj on disk for the vision check (download). More messy compact cases not written |
+| 11 | `8c6bfe2` fixed system message in `ask-local` | TTFT 3.37/3.26 s -> 3.05/3.00 s; traps-model 14/14; ask `doc: extract --think` flaky on both prompts (base 1/4, new 2/4 tries, same answer) |
+| 12 | not started | no local embedding model; a candidate needs a download and a trap where `rg` and `agentic-code refs` both miss |
+| skill link | `66fcda9` installer skips a user-linked skill folder | test red before with the real conflict, green after; prune guard proven load-bearing |
+
+Left for later (owner): weight downloads (Qwen4 mmproj, an embedding model, any OCR/speech engine for
+other users); Parakeet as an opt-in `speech` profile once real speech with transcripts exists; a hard-page
+OCR set; more messy compact cases for the Qwen4 decision; the flaky `doc: extract --think` ask case.
 
 ## Hand-off notes for the implementing agent
 

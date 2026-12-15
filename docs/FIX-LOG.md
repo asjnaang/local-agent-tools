@@ -2,6 +2,45 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-15 — one user-linked skill folder stopped every skill update
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (anyone who keeps their own copy of a shipped skill and links it in)
+- **Problem:** `agentic-ready --repair` stopped at `Conflict: refusing symlink destination
+  ~/.agents/skills/make-demo-video`; the router and token-retro skills stayed stale until the link was
+  removed by hand.
+- **Cause:** the installer refuses to write through any link (right), and treated that as fatal for the
+  whole install. `prune_mirrors` would also have deleted unchanged files through such a link.
+- **Fix:** a skill folder that is a link is skipped with a note and never claimed; prune never deletes
+  through a linked skill folder. Links elsewhere (launchers, runtime) still stop the install.
+- **Verified:** new install test red before (the real conflict message), green after; with the prune
+  guard removed the same test deletes the private copy, so the guard is load-bearing.
+
+## 2026-12-15 — a screen shown for one second was missing from video frames and search
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (any H.264/HEVC recording with B-frames)
+- **Problem:** `agentic-media index` on a 20 s clip found one screen; the code shown at 0:13 never
+  reached search. The trap `video: one-second screen` failed on every commit.
+- **Cause:** the sampler decoded with `-skip_frame noref`; frame 13 is a B-frame (non-reference), so
+  ffmpeg never produced it. Test fixtures used mpeg4 without B-frames and could not see it.
+- **Fix:** decode every frame.
+- **Verified:** new B-frame test red on the old source, green after; trap passes (traps 22 -> 23/26 vs
+  origin/main, no regressions); a real 163 s recording keeps the same 48 screens, 1.6 s -> 2.15 s.
+
+## 2026-12-15 — a fresh browser, mcp or diagrams profile install failed
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (any fresh install of an npm-based profile with npm 11)
+- **Problem:** `agentic-tools install --profile diagrams --apply` into an empty folder exited 1; the
+  log said "Missing: diagrams@1.0.0 from lock file". Existing installs hid it.
+- **Cause:** the installer ran `npm ci --prefix DIR` from another folder; npm 11.20 then checks the
+  lock against a package named after the folder. `npm ci` inside DIR with the same files succeeds.
+- **Fix:** npm steps carry `cwd` (the profile folder) and drop `--prefix`.
+- **Verified:** new `test_npm_profiles_install_from_their_own_folder` red before, green after; a fresh
+  scratch-home install of the diagrams profile now installs `mmdc` and the diagrams trap passes.
+  Found by the new optional-profiles CI job's local dry run.
+
 ## 2026-12-14 — the unit suite posted real macOS notifications
 
 - Where: local-agent-tools · branch fix-ready-notify-test · claude

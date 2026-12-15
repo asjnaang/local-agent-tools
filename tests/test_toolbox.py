@@ -302,6 +302,24 @@ class ToolboxSafetyTests(unittest.TestCase):
             self.assertFalse((root / 'browser/.agentic-pending.json').exists())
 
 
+    def test_npm_profiles_install_from_their_own_folder(self):
+        # npm 11 rejects `npm ci --prefix DIR` run from another folder ("Missing: diagrams@1.0.0 from lock
+        # file"), so a fresh browser, mcp or diagrams install failed. npm runs inside the profile folder.
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for profile in ('browser', 'mcp', 'diagrams'):
+                with self.subTest(profile=profile), patch.object(self.module.shutil, 'which', return_value=None):
+                    steps, _ = self.module.install_steps(self.module.load_catalog(), profile, root)
+                    npm = [s for s in steps if s['kind'] == 'npm']
+                    self.assertTrue(npm)
+                    self.assertNotIn('--prefix', npm[0]['argv'])
+                    with patch.object(self.module.subprocess, 'run',
+                                      return_value=subprocess.CompletedProcess([], 0)) as run:
+                        self.module.apply_steps(npm, root)
+                    self.assertEqual(Path(run.call_args.kwargs['cwd']), root / profile)
+
+
     def test_media_helpers_install_by_formula_and_copyleft_needs_a_yes(self):
         from unittest.mock import patch
         catalog = self.module.load_catalog()
