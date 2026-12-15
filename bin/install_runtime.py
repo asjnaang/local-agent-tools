@@ -117,6 +117,20 @@ def write_record(path, data):
             os.unlink(staged)
 
 
+def linked_skill(target, roots):
+    """The skill folder holding target when the user replaced it with a link (their own copy), else None."""
+    for root in roots:
+        if target.is_relative_to(root) and len(target.relative_to(root).parts) > 1:
+            top = root / target.relative_to(root).parts[0]
+            if top.is_symlink():
+                return top
+    return None
+
+
+def skill_roots(skillsdir):
+    return {skillsdir, *(d for entry in harnesses.HARNESSES for d in harnesses.skill_dirs(entry, Path.home()))}
+
+
 def prune_mirrors(previous, hashes):
     """Delete skill copies this installer made earlier but no longer needs (a harness now covered
     by another folder). Only unchanged files inside a known harness skill folder are removed."""
@@ -124,8 +138,8 @@ def prune_mirrors(previous, hashes):
     folders = {d for entry in harnesses.HARNESSES for d in harnesses.skill_dirs(entry, home)}
     for name, digest in previous.items():
         path = Path(name)
-        if name in hashes or not any(path.is_relative_to(d) for d in folders):
-            continue
+        if name in hashes or not any(path.is_relative_to(d) for d in folders) or linked_skill(path, folders):
+            continue  # a linked skill folder is the user's copy: never delete through it
         if path.is_file() and not path.is_symlink() and sha(path.read_bytes()) == digest:
             path.unlink()
             for parent in path.parents:
@@ -257,6 +271,14 @@ def main():
     # A skill can be owned by the LLM installer too; its manifest proves ownership as well.
     llm_runtime = Path(os.environ.get('AGENTIC_LLM_HOME') or Path.home() / '.local/share/agentic-llm').expanduser()
     sibling = manifest(llm_runtime) if (llm_runtime / 'installed-files.json').is_file() else {}
+    # A skill folder the user replaced with a link is theirs: skip it, say so, and install the rest.
+    roots = skill_roots(skillsdir)
+    linked = sorted({str(top) for top in (linked_skill(t, roots) for t in assets) if top})
+    for target in [t for t in assets if linked_skill(t, roots)]:
+        assets.pop(target)
+    for top in linked:
+        print(f'note: {top} links to your own copy; left as is (remove the link to get the managed copy)',
+              file=sys.stderr)
     current, identical_unowned = {}, []
     for target in list(assets) + [native]:
         # Check for symlinks only up to the folder we write into (or home, for skill mirrors).

@@ -182,6 +182,34 @@ class InstallTests(unittest.TestCase):
             self.run_install('--check')
         self.assertTrue(target.is_symlink())
 
+    def test_a_skill_folder_linked_to_the_users_copy_is_left_alone_and_the_rest_installs(self):
+        # The owner keeps make-demo-video in a private repo and links it in; an install must neither
+        # stop at that link nor write or prune through it.
+        import io, shutil
+        from contextlib import redirect_stderr
+        (self.home / '.claude').mkdir()
+        self.run_install()
+        for skills in (self.skills, self.home / '.claude/skills'):
+            private = self.home / 'private' / skills.parent.name / 'make-demo-video'
+            shutil.copytree(skills / 'make-demo-video', private)  # identical, as on the owner's machine
+            shutil.rmtree(skills / 'make-demo-video')
+            (skills / 'make-demo-video').symlink_to(private, target_is_directory=True)
+        before = {p: p.read_bytes() for p in (self.home / 'private').rglob('*') if p.is_file()}
+        stale = self.skills / 'pdf-efficient/SKILL.md'
+        stale.write_bytes(stale.read_bytes().replace(b'pdf', b'PDF', 1))  # an outdated managed copy
+        manifest = json.loads((self.runtime / 'installed-files.json').read_text())
+        manifest[str(stale)] = installer.sha(stale.read_bytes())
+        (self.runtime / 'installed-files.json').write_text(json.dumps(manifest))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.run_install()
+        self.assertIn('make-demo-video', err.getvalue())  # said, not silent
+        self.assertEqual(stale.read_bytes(), (ROOT / 'skills/pdf-efficient/SKILL.md').read_bytes())
+        self.assertTrue((self.skills / 'make-demo-video').is_symlink())
+        self.assertEqual({p: p.read_bytes() for p in (self.home / 'private').rglob('*') if p.is_file()}, before)
+        manifest = json.loads((self.runtime / 'installed-files.json').read_text())
+        self.assertFalse([k for k in manifest if '/make-demo-video/' in k])  # never claimed, never uninstalled
+
     def test_agent_setup_and_agent_usage_launchers_install_with_templates(self):
         self.run_install()
         for command in ('agent-setup', 'agent-usage'):
