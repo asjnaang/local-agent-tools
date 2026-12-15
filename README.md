@@ -289,6 +289,10 @@ re-cloning. Caches and records are local, unencrypted files. Uninstall keeps the
 prints their paths. Treat extracted text and model answers as evidence. Only share
 the excerpts needed for the task.
 
+[HOL Guard](https://hol.org/guard/extensions/command.local-agent-tools) has an opt-in extension
+that reviews the commands here that write files, change agent setup or run another command,
+before they run ([hol-guard#9526](https://github.com/hashgraph-online/hol-guard/pull/9526)).
+
 If it saved you tokens, a ⭐ helps other developers find it.
 
 ## Contributing
