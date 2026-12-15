@@ -2,6 +2,20 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-15 — one user-linked skill folder stopped every skill update
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (anyone who keeps their own copy of a shipped skill and links it in)
+- **Problem:** `agentic-ready --repair` stopped at `Conflict: refusing symlink destination
+  ~/.agents/skills/make-demo-video`; the router and token-retro skills stayed stale until the link was
+  removed by hand.
+- **Cause:** the installer refuses to write through any link (right), and treated that as fatal for the
+  whole install. `prune_mirrors` would also have deleted unchanged files through such a link.
+- **Fix:** a skill folder that is a link is skipped with a note and never claimed; prune never deletes
+  through a linked skill folder. Links elsewhere (launchers, runtime) still stop the install.
+- **Verified:** new install test red before (the real conflict message), green after; with the prune
+  guard removed the same test deletes the private copy, so the guard is load-bearing.
+
 ## 2026-12-15 — a screen shown for one second was missing from video frames and search
 
 - Where: local-agent-tools · branch tool-sweep-rest · claude
