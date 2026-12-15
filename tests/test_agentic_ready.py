@@ -71,6 +71,25 @@ class ReadyTests(unittest.TestCase):
         result = self.run_ready('--repair')
         self.assertIn('reinstall skipped: repo is on feature, not main', result.stdout)
 
+    def test_an_installed_tool_older_than_the_repo_is_reported_for_repair(self):
+        src = self.home / 'repo'
+        (src / 'bin').mkdir(parents=True)
+        (src / 'bin/install_runtime.py').write_text('# installer\n')
+        (src / 'bin/agentic_leaks.py').write_text('new = 1\n')
+        runtime = self.home / '.local/share/agentic-media'
+        (runtime / 'bin').mkdir(parents=True)
+        (runtime / 'installed-files.json').write_text('{}')
+        (runtime / 'source-repo').write_text(str(src))
+        (runtime / 'bin/agentic_leaks.py').write_text('old = 1\n')
+        (runtime / 'bin/only_installed.py').write_text('x = 1\n')  # no repo copy: nothing to compare
+        rows = {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}
+        self.assertFalse(rows['tools current']['ok'])
+        self.assertEqual(rows['tools current']['detail'], 'repo is newer: agentic_leaks.py')
+        self.assertEqual(rows['tools current']['repair'], 'install')
+        (runtime / 'bin/agentic_leaks.py').write_text('new = 1\n')
+        rows = {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}
+        self.assertTrue(rows['tools current']['ok'])
+
     def test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent(self):
         result = self.run_ready('--repair', '--notify')
         self.assertEqual(result.returncode, 1)
