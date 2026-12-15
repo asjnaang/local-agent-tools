@@ -489,3 +489,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** new test failed before (`0 != 1`) and passes now, including the name look-alike;
   `agentic-leaks --history` on this repo stays clean.
 - **Commit:** this commit
+
+## 2026-12-15 — `agentic-ready --repair` left installed tools stale
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (every machine that updates the repo and relies on `--repair`)
+- **Problem:** after a repo update, `agentic-ready --repair` reported ready, but the installed `agentic_leaks.py`
+  was still the old copy; only `./install.sh` refreshed it.
+- **Cause:** the freshness check compared skills only, never the tool scripts the installer copies into the runtime.
+- **Fix:** a `tools current` row compares each installed `bin/*.py` with the repo copy by hash; a difference
+  triggers the existing reinstall repair.
+- **Verified:** new test failed before (`KeyError: 'tools current'`) and passes; on the real install the row
+  named the truly stale `agentic_ready.py`, and `--repair` after the commit refreshed it.
+- **Commit:** this commit
