@@ -75,6 +75,20 @@ class AgenticLeaks(unittest.TestCase):
             self.assertEqual(in_repo(r, '--files'), 0)
             self.assertEqual(in_repo(r, '--history'), 1)
 
+    def test_a_private_commit_email_is_blocked_before_commit_and_found_in_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = repo(Path(tmp))
+            (r / 'a.md').write_text('clean\n')
+            subprocess.run(['git', '-C', tmp, 'add', 'a.md'], check=True)
+            self.assertEqual(in_repo(r), 0)  # noreply identity passes
+            subprocess.run(['git', '-C', tmp, 'config', 'user.name', 'Mallory'], check=True)
+            self.assertEqual(in_repo(r), 0)  # the author name is not scanned, only the email
+            subprocess.run(['git', '-C', tmp, 'config', 'user.email', 'someone' + '@mail.test'], check=True)
+            self.assertEqual(in_repo(r), 1)  # the commit would carry a private email
+            subprocess.run(['git', '-C', tmp, 'commit', '-qm', 'add'], check=True)
+            self.assertEqual(in_repo(r, '--files'), 0)
+            self.assertEqual(in_repo(r, '--history'), 1)
+
     def test_hooks_install_once_and_never_overwrite_foreign_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = repo(Path(tmp))
