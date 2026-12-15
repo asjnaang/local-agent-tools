@@ -10,7 +10,8 @@
 
 What it finds: home paths, emails, private keys and tokens; identifiers of THIS machine derived at run
 time (home folder, full name, account name unless a common word, hostnames, serial number, Mac model,
-chip, git email unless a noreply address); your private terms, one regex per line in
+chip, git email unless a noreply address); a private author or committer email on the commit
+itself (checked before each commit and in --history); your private terms, one regex per line in
 $PRIVATE_TERMS_FILE or ~/.config/local-agent-tools/private-terms.txt (names, accounts, folder layout).
 A private repo may allow its own private terms (stay blocked elsewhere): `git config --add agentic-leaks.allowterm TERM`.
 Lines a private repo must keep (e.g. required `Where:` lines) can be allowed per repo, never committed:
@@ -146,7 +147,7 @@ def tracked(root, compiled):
 
 def history(root, compiled):
     problems = []
-    log = subprocess.run(['git', 'log', '--all', '-p', '--no-color', '-U0', '--format=@@commit %h%n%B'], cwd=root,
+    log = subprocess.run(['git', 'log', '--all', '-p', '--no-color', '-U0', '--format=@@commit %h%n%ae%n%ce%n%B'], cwd=root,
                          capture_output=True, text=True, errors='replace').stdout
     commit, name, chunk = '?', '(message)', []
 
@@ -215,6 +216,9 @@ def main(argv=None):
         problems = tracked(root, compiled)
     else:
         problems = staged(root, compiled)
+        emails = [run('git', 'var', v, cwd=root).partition('<')[2].partition('>')[0]
+                  for v in ('GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT')]
+        scan('commit email (git config user.email)', '\n'.join(emails), compiled, problems)
     if problems:
         print('agentic-leaks: personal or machine details would enter git:', file=sys.stderr)
         for p in problems[:60]:
