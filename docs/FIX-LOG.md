@@ -2,6 +2,19 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-15 — a fresh browser, mcp or diagrams profile install failed
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (any fresh install of an npm-based profile with npm 11)
+- **Problem:** `agentic-tools install --profile diagrams --apply` into an empty folder exited 1; the
+  log said "Missing: diagrams@1.0.0 from lock file". Existing installs hid it.
+- **Cause:** the installer ran `npm ci --prefix DIR` from another folder; npm 11.20 then checks the
+  lock against a package named after the folder. `npm ci` inside DIR with the same files succeeds.
+- **Fix:** npm steps carry `cwd` (the profile folder) and drop `--prefix`.
+- **Verified:** new `test_npm_profiles_install_from_their_own_folder` red before, green after; a fresh
+  scratch-home install of the diagrams profile now installs `mmdc` and the diagrams trap passes.
+  Found by the new optional-profiles CI job's local dry run.
+
 ## 2026-12-14 — the unit suite posted real macOS notifications
 
 - Where: local-agent-tools · branch fix-ready-notify-test · claude

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-tools install --profile browser|mcp|diagrams --apply` works on a fresh install again: npm 11 rejects `npm ci --prefix DIR` run from another folder ("Missing: diagrams@1.0.0 from lock file"), so npm now runs inside the profile's folder.
 - Diagrams checked with a real mermaid-cli (`--profile diagrams`): the broken-block trap passes, with exit 1 as the right result. The real-render test is opt-in (`AGENTIC_REAL_RENDER=1`) because it starts a headless Chrome, and it finds the profile's `mmdc` as well as one on PATH.
 - README: the web and office rows now show the narrowest manual route beside the whole file. For one question from a deck or workbook the tools read more tokens than an exact `unzip -p | rg -o` (72 vs 14, 239 vs 65); their gain there is the citation and the hidden sheet, and the 99.7%/99.4% savings figures are gone.
 - The yq check also requires `--yaml-fix-merge-anchor-to-spec` in `yq --help`: an older mikefarah yq 4 without it, which the YAML recipe's merge query needs, is no longer reported as installed.
