@@ -8,7 +8,7 @@
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
 local-agent-tools lets your Mac do that heavy reading, so your agent sees only what matters:<br>
-<b>99.0% fewer tokens</b> on <a href="#measured-not-promised">six measured everyday tasks</a>.
+<b>96.1% fewer tokens</b> on <a href="#measured-not-promised">nine measured everyday tasks</a>.
 </p>
 
 <p align="center">
@@ -41,18 +41,18 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
-| Failing test run, 1,500 tests | 18,413 | 142 | 99.2% |
-| Find one function in a 1,694-line file | 22,344 | 154 | 99.3% |
-| Map a large file before editing | 22,344 | 551 | 97.5% |
+| Failing test run, 1,500 tests | 18,413 | 143 | 99.2% |
+| Find one function in a 1,694-line file | 22,360 | 154 | 99.3% |
+| Map a large file before editing | 22,360 | 551 | 97.5% |
 | Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
 | Find one function's change in a 40-file diff | 10,262 | 3,547 | 65.4% |
 | Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
 | Read one job's matrix from a 635-line CI workflow | 124 | 23 | 81.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **147,760** | **5,741** | **96.1%** |
+| **All tasks** | **147,792** | **5,742** | **96.1%** |
 
-Run it yourself in about a second: `python3 benchmarks/savings.py`. "Without" is what the agent
+Run it yourself in under a minute: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
 text routes: every hit of a call regex (`rg -n '\bNAME\s*\('`) plus the lines read to tell a call from
 the same text in a string or comment, or the regex with three lines of context (`rg -n -B3`). Text tokens are characters/4;
@@ -60,7 +60,7 @@ the screenshot rows use Anthropic's published image-token estimate (the dashboar
 left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
-Optional profiles add rows, not to the total above (`agentic-tools install --profile web --apply`,
+Optional profiles add rows, not to the total above (the script counts them in its own total once they are installed) (`agentic-tools install --profile web --apply`,
 `--profile office`). For the office files the gain is correctness, not tokens:
 
 | Task | Whole file | Narrowest manual route | With the tools |
@@ -76,8 +76,8 @@ sheet and mark the hidden one. On the web page, `rg -n -C2` on the HTML reads 5,
 tool's 262 for a common term and 147 against 256 for a rare one, and finds no `uv add httpx` where the
 HTML splits that code across tags.
 
-**The tools only get leaner.** Every change runs a benchmark that fails if a tool drops a single
-fact or returns more tokens than before.
+**No silent regressions.** Every change runs a benchmark that fails if a tool drops a single
+fact or returns more tokens than before; a trade-off passes only with a recorded, reviewed reason.
 
 ## Install in one minute
 
