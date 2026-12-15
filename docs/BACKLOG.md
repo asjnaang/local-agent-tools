@@ -9,6 +9,26 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## Candidates measured, not built yet (2026-12-15)
+
+- **Semantic code search (plan item 12).** Qwen3-Embedding-0.6B 8-bit on mlx-lm 0.32, last-token pooling over
+  every function in `bin/` and `scripts/` (525 chunks, 18 s to index): concept queries whose words are not in the
+  code found the target in the top 5 for 8/8 queries in two runs, about 300 tokens of results, against `rg` on the
+  query's words with 2/8 and 4/8 in its first 15 lines (about 3,400 tokens). Biased: the queries were written by
+  someone who knew the targets. Next: queries written blind from real sessions, a trap where `rg` and
+  `agentic-code refs` both miss, a CLI (`agentic-code search`, no per-turn MCP tool cost) with an index cached by
+  file hash; skip in CI without the model.
+- **Speech engines (plan item 8): later, with real use cases.** Parakeet TDT 0.6B v3 (sherpa-onnx, int8) was more
+  accurate than Apple SpeechTranscriber on three synthetic clips (word error rate 0.07-0.15 vs 0.18-0.21) and
+  slower (0.7-1.0 s vs 0.6-0.7 s per 25 s clip, 2.3 s load). Dictation apps built on FluidAudio (Apache-2.0)
+  already download CoreML Parakeet v3 models, including a CC-BY-4.0 fine-tune; reusing those needs the
+  FluidAudio Swift runtime in the native adapter instead of one `swiftc` file, so it waits. Next: real speech with
+  transcripts, then one engine as an opt-in `speech` profile.
+- **Qwen4 as the vision model: no.** Qwen4-35B-A3B UD-Q4_K_XL + `mmproj-F16` on llama.cpp 1.1.1 against Holo4-27B
+  on six synthetic screenshots, two runs each: Holo4 6/6 both runs (about 29 s); Qwen4 5/6 both runs (5-15 s),
+  calling a Submit button covered by a toast "fully visible", the visual-defect case screenshots exist for. The
+  vision model stays; one model for text and vision is not reached.
+
 ## Waiting on upstream (check each pass; act when the check flips)
 
 Each item names the check that tells you it is ready and the work it unblocks. Run the checks,

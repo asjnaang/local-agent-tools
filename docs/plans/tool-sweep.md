@@ -302,9 +302,9 @@ with CI green; `agentic-ready --repair` brings every skill current.
 | 8 scene cuts | `fb7a447` decode every frame | the one-second-screen trap failed because `-skip_frame noref` dropped B-frames, not because of the detector; traps 22 -> 23/26. PySceneDetect not needed |
 | 8 speech | not added | Parakeet TDT v3 (weights on disk) more accurate on 3 TTS clips (WER 0.07-0.15 vs 0.18-0.21) but slower (0.7-1.0 s vs 0.6-0.7 s per clip, 2.3 s load); TTS-only evidence, new dependency, weights download for others |
 | 8 OCR | not added | Unlimited-OCR-2 exact on a two-column page where Apple Vision misread f as t in 4 words (sporadic), 5.5 s vs under 1 s; Apple kept column order. Needs a real hard-page set |
-| 10 Qwen4 | blocked upstream | mlx-lm Qwen4 PRs #2140/#2141 open; llama.cpp MTP divergence #25618 open; no Qwen4 mmproj on disk for the vision check (download). More messy compact cases not written |
+| 10 Qwen4 | blocked upstream; vision: no (Holo4 6/6, Qwen4 5/6, missed a covered button; `docs/BACKLOG.md`) | mlx-lm Qwen4 PRs #2140/#2141 open; llama.cpp MTP divergence #25618 open; no Qwen4 mmproj on disk for the vision check (download). More messy compact cases not written |
 | 11 | `8c6bfe2` fixed system message in `ask-local` | TTFT 3.37/3.26 s -> 3.05/3.00 s; traps-model 14/14; ask `doc: extract --think` flaky on both prompts (base 1/4, new 2/4 tries, same answer) |
-| 12 | not started | no local embedding model; a candidate needs a download and a trap where `rg` and `agentic-code refs` both miss |
+| 12 | candidate, measured | embedding top-5 8/8 vs `rg` 2-4/8 on concept queries (biased queries); build needs blind queries and a trap (`docs/BACKLOG.md`) |
 | skill link | `66fcda9` installer skips a user-linked skill folder | test red before with the real conflict, green after; prune guard proven load-bearing |
 
 Left for later (owner): weight downloads (Qwen4 mmproj, an embedding model, any OCR/speech engine for
