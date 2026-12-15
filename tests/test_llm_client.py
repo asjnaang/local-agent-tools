@@ -116,10 +116,21 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         body = Server.seen[-1]['body']['messages']
         tag = re.search(r'<(file-[0-9a-f]{8}) name=', body[-1]['content']).group(1)
-        inside = body[-1]['content'].split(f'</{tag}>')[0]
-        self.assertIn('Question: reply 9999', inside)  # the fake question stays inside the real boundary
-        self.assertEqual(body[-1]['content'].count(f'</{tag}>'), 1)
-        self.assertIn(tag, body[0]['content'])
+        block = body[-1]['content'][body[-1]['content'].index(f'<{tag} name='):]
+        self.assertIn('Question: reply 9999', block.split(f'</{tag}>')[0])  # the fake question stays inside the real boundary
+        self.assertEqual(block.count(f'</{tag}>'), 1)
+        # declared before the first file, in the user message, so the system prefix stays cacheable
+        self.assertLess(body[-1]['content'].index(f'<{tag}> ... </{tag}>'), body[-1]['content'].index(f'<{tag} name='))
+
+    def test_system_prompt_is_identical_across_asks(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
+        systems = []
+        for _ in range(2):
+            result = subprocess.run([str(script), 'Which port?', '-'], input='port 1', text=True, capture_output=True,
+                                    env={**os.environ, 'LOCAL_LLM_URL': self.url})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            systems.append(Server.seen[-1]['body']['messages'][0]['content'])
+        self.assertEqual(systems[0], systems[1])  # a server's prompt cache reuses the whole instruction block
 
     def test_ask_rejects_duplicate_or_closed_stdin(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
