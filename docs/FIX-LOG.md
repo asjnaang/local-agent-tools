@@ -476,3 +476,16 @@ Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, h
 - **Verified:** `PATH=/usr/bin:/bin benchmarks/savings.py` exited 1 with the error before and runs now (12
   table lines vs 20 with rg); `tests.test_savings` OK; tool traps run to the end without rg.
 - **Commit:** this commit
+
+## 2026-12-15 — leak check missed a private commit email
+
+- Where: local-agent-tools · branch main · claude
+- Scope: all-agents (any repo where `agentic-leaks` runs before a commit)
+- **Problem:** a commit made with a private `user.email` passed `agentic-leaks`, and the email went public on push.
+- **Cause:** the scanner checked staged content, messages and history diffs, never the commit's author or
+  committer email.
+- **Fix:** the pre-commit run scans the author and committer email `git var` reports; `--history` adds each
+  commit's `%ae`/`%ce`. Only the email, so a real author name is never blocked.
+- **Verified:** new test failed before (`0 != 1`) and passes now, including the name look-alike;
+  `agentic-leaks --history` on this repo stays clean.
+- **Commit:** this commit
