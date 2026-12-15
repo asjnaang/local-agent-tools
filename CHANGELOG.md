@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-media frames` and `index` decode every frame: skipping non-reference frames lost a screen shown for one second on a B-frame, which is most frames of a real recording. On a 163 s demo recording: same 48 screens, screen selection 1.6 s -> 2.15 s. The `video: one-second screen` trap now passes (tool traps 22 -> 23 of 26).
 - CI has an `optional-profiles` job: it installs the web, office and diagrams profiles through the installer and runs the paired traps, and fails unless those three traps run and pass. The main test job has none of these tools, so those traps skipped there and could not catch a regression.
 - `agentic-tools install --profile browser|mcp|diagrams --apply` works on a fresh install again: npm 11 rejects `npm ci --prefix DIR` run from another folder ("Missing: diagrams@1.0.0 from lock file"), so npm now runs inside the profile's folder.
 - Diagrams checked with a real mermaid-cli (`--profile diagrams`): the broken-block trap passes, with exit 1 as the right result. The real-render test is opt-in (`AGENTIC_REAL_RENDER=1`) because it starts a headless Chrome, and it finds the profile's `mmdc` as well as one on PATH.

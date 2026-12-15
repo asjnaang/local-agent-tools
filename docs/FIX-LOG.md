@@ -2,6 +2,18 @@
 
 Short entries for bugs fixed and agent-behaviour changes: problem, cause, fix, how verified, commit.
 
+## 2026-12-15 — a screen shown for one second was missing from video frames and search
+
+- Where: local-agent-tools · branch tool-sweep-rest · claude
+- Scope: all-agents (any H.264/HEVC recording with B-frames)
+- **Problem:** `agentic-media index` on a 20 s clip found one screen; the code shown at 0:13 never
+  reached search. The trap `video: one-second screen` failed on every commit.
+- **Cause:** the sampler decoded with `-skip_frame noref`; frame 13 is a B-frame (non-reference), so
+  ffmpeg never produced it. Test fixtures used mpeg4 without B-frames and could not see it.
+- **Fix:** decode every frame.
+- **Verified:** new B-frame test red on the old source, green after; trap passes (traps 22 -> 23/26 vs
+  origin/main, no regressions); a real 163 s recording keeps the same 48 screens, 1.6 s -> 2.15 s.
+
 ## 2026-12-15 — a fresh browser, mcp or diagrams profile install failed
 
 - Where: local-agent-tools · branch tool-sweep-rest · claude

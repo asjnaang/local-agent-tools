@@ -200,6 +200,21 @@ class MediaCLI(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return out
 
+    def test_frames_keeps_a_one_second_screen_on_a_b_frame(self):
+        # Real recordings are mostly B-frames; decoding only reference frames lost a screen shown for 1 s.
+        self.recording('AAAAABAAAA')
+        out = self.folder / 'bframes.mp4'
+        run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-framerate', '1', '-i', str(self.folder / 'f%02d.png'),
+                              '-c:v', 'mpeg4', '-q:v', '2', '-bf', '2', '-g', '10', '-pix_fmt', 'yuv420p', str(out)],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        types = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pict_type',
+                                '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout.split()
+        self.assertEqual(types[5].strip(','), 'B')  # the B screen really is a non-reference frame
+        result = self.cli('frames', out, self.folder / 'shots')
+        self.assertEqual([s['t'] for s in result['screens']], [0.0, 5.0])
+        self.assertEqual(result['repeats'], [{'t': 6.0, 'same_as': 1}])
+
     def test_frames_keeps_text_only_changes_ignores_cursor_and_notes_repeats(self):
         video = self.recording('ABAC')
         result = self.cli('frames', video, self.folder / 'shots')
