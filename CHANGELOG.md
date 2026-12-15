@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-ready` reports `tools current` and `--repair` reinstalls when an installed tool script differs from the repo copy. Before, it compared only skills, so after a `git pull` the installed tools (for example `agentic-leaks`) stayed old while it reported everything ready.
 - `agentic-leaks` checks the email a commit will carry: the pre-commit run blocks a private `user.email` (author or committer), and `--history` reports private author and committer emails in past commits. Before, it scanned only file contents and messages, so a commit made with a private email passed every check and the email went public on push. Only the email is checked, not the author name.
 - `ask-local` keeps its system message identical on every call: the per-request file boundary tag moved into the user message, so a server's prompt cache reuses the whole instruction block. Time to first token on the default model: 3.37/3.26 s -> 3.05/3.00 s (median of 12 asks, two runs each). Model traps 14/14; the ask suite's `doc: extract --think` case is flaky on both prompts (base 1 of 4 tries failed, new 2 of 4, same wrong answer).
 - The installer (and `agentic-ready --repair`) leaves a skill folder you replaced with a link to your own copy alone, says so, and installs every other skill. Before, one linked skill stopped the whole install with `Conflict: refusing symlink destination`, so every other skill stayed stale.

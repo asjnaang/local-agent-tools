@@ -110,6 +110,14 @@ def check():
             if mine.exists() and (not theirs.exists() or sha(mine) != sha(theirs)):
                 stale.append(skill)
     add('skills current', not stale, stale and 'repo is newer: ' + ', '.join(stale), 'install')
+    # The installer copies these scripts verbatim; a repo update leaves the copies behind until reinstalled.
+    tools = []
+    if src:
+        for installed in sorted((runtime() / 'bin').glob('*.py')):
+            mine = src / 'bin' / installed.name
+            if mine.exists() and sha(mine) != sha(installed):
+                tools.append(installed.name)
+    add('tools current', not tools, tools and 'repo is newer: ' + ', '.join(tools), 'install')
     _, failures = harnesses.report(HOME)
     add('skills visible to every agent', not failures, '; '.join(failures), 'install')
     broken = [e['name'] for e in harnesses.present(HOME) if e.get('rules')
