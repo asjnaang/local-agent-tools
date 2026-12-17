@@ -2,6 +2,7 @@
 """UI-agent suite: real UI tasks for the local agents, scored on saved app state, never on a model's claim.
 
     python3 benchmarks/ui/run.py [--driver web|mac|vscode] [--only TEXT] [--eyes] [--json-out FILE]
+    python3 benchmarks/ui/run.py --driver web          # quick pass: the 8 web tasks, nothing on screen
     python3 benchmarks/record.py ui --model ID --runtime "ENGINE FLAGS" --repeat 2   # history and comparisons
 
 Three groups, each run through the repo's own agents (scripts/local-web-agent.py, scripts/local-ui-agent.py):
@@ -9,8 +10,13 @@ Three groups, each run through the repo's own agents (scripts/local-web-agent.py
   when a regex over that file holds, which also catches collateral damage (a second toggle flipped, the
   project deleted). Needs agent-browser (agentic-tools install --profile browser).
 - mac: Calculator tasks, checked on the result the app shows (accessibility text). Needs macOS and cua-driver.
-- vscode: an isolated VS Code (throwaway user-data, extensions and workspace folders) attached over its
-  debugging port; checked on files it writes. Needs macOS and the VS Code app.
+- vscode (only with --driver vscode): VS Code's own web server (`code serve-web`, started once per run) in a
+  headless agent-browser, so no window opens; checked on the files it writes in a throwaway workspace. Its
+  first run fetches the VS Code server into ~/.cache/local-agent-tools/vscode-serve-web. --vscode-desktop
+  uses the desktop app instead (isolated profile over its debugging port), which opens a window and takes focus.
+
+The default run is web and mac. Each row splits its time into model replies and the rest (browser work and
+settle waits), so a slow run says which to fix.
 
 The task pattern (a goal, a setup, a deterministic state check; no screenshot or model judging) follows
 macbench (MIT) and OSWorld (Apache-2.0); the tasks themselves are written for this repo. A group whose tool
@@ -29,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +75,8 @@ def missing(driver):
     if driver == 'mac':
         return None if shutil.which('cua-driver') else 'cua-driver not installed'
     if driver == 'vscode':
+        if not os.access(AGENT_BROWSER, os.X_OK):
+            return 'agent-browser not installed (--profile browser)'
         return None if os.access(VSCODE, os.X_OK) else 'VS Code not found (set VSCODE_CLI)'
     return f'unknown driver {driver}'
 
@@ -120,12 +129,88 @@ def free_port():
         return s.getsockname()[1]
 
 
-def vscode_case(task, work, args):
+def wait_port(url, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            urllib.request.urlopen(url, timeout=2)
+            return True
+        except OSError:
+            time.sleep(1)
+    return False
+
+
+class ServeWeb:
+    """VS Code's web server on 127.0.0.1 with a random token; one per run, stopped with the run.
+
+    The server keeps nothing between tasks that matters: each task opens a fresh workspace folder in a fresh
+    headless browser session, so user settings (kept in the browser) start clean too."""
+    def __init__(self):
+        self.proc, self.base = None, None
+
+    def start(self):
+        if self.proc is not None:
+            return self.base
+        import secrets
+        port, token = free_port(), secrets.token_hex(16)
+        cache = Path(os.path.expanduser('~/.cache/local-agent-tools/vscode-serve-web'))
+        cache.mkdir(parents=True, exist_ok=True)
+        self.proc = subprocess.Popen([VSCODE, 'serve-web', '--host', '127.0.0.1', '--port', str(port),
+                                      '--connection-token', token, '--accept-server-license-terms',
+                                      '--server-data-dir', str(cache)],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        # The first run downloads the server, so allow it two minutes.
+        if not wait_port(f'http://127.0.0.1:{port}/?tkn={token}', 120):
+            self.stop()
+            self.base = 'failed'
+            return self.base
+        self.base = f'http://127.0.0.1:{port}/?tkn={token}'
+        return self.base
+
+    def stop(self):
+        if self.proc is None:
+            return
+        try:
+            os.killpg(self.proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        self.proc = None
+
+
+SERVE_WEB = ServeWeb()
+
+
+def vscode_workspace(work):
     root = work / 'vscode'
     shutil.rmtree(root, ignore_errors=True)
-    for name in ('workspace', 'user-data/User', 'extensions'):
-        (root / name).mkdir(parents=True)
+    (root / 'workspace').mkdir(parents=True)
     (root / 'workspace/draft.txt').write_text('draft text\n')
+    return root
+
+
+def vscode_case(task, work, args):
+    if getattr(args, 'vscode_desktop', False):
+        return vscode_desktop_case(task, work, args)
+    base = SERVE_WEB.start()
+    if base == 'failed':
+        return {'verdict': 'SKIP', 'steps': 0, 'seconds': 0,
+                'evidence': 'code serve-web did not answer within 120 s (try --vscode-desktop)'}
+    root = vscode_workspace(work)
+    url = base + '&folder=' + urllib.parse.quote(str((root / 'workspace').resolve()))
+    scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
+                'expect_file': {'path': str(root / task['file']), 'contains': task['contains']}}
+    return agent([WEB_AGENT, '--url', url, '--isolated', '--max-steps', args.max_steps,
+                  '--session', f'ui-suite-vscode-{os.getpid()}-{time.monotonic_ns()}'], scenario, root)
+
+
+def vscode_desktop_case(task, work, args):
+    root = vscode_workspace(work)
+    for name in ('user-data/User', 'extensions'):
+        (root / name).mkdir(parents=True)
     (root / 'user-data/User/settings.json').write_text('{\n  "workbench.startupEditor": "none",\n'
                                                        '  "security.workspace.trust.enabled": false\n}\n')
     port = free_port()
@@ -134,14 +219,7 @@ def vscode_case(task, work, args):
                              f'--remote-debugging-port={port}', str(root / 'workspace')],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
-        deadline = time.monotonic() + 40
-        while time.monotonic() < deadline:
-            try:
-                urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version', timeout=2)
-                break
-            except OSError:
-                time.sleep(1)
-        else:
+        if not wait_port(f'http://127.0.0.1:{port}/json/version', 40):
             return {'verdict': 'SKIP', 'steps': 0, 'seconds': 0, 'evidence': 'isolated VS Code did not open its port'}
         time.sleep(3)  # the workbench renders after the port opens
         scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
@@ -156,6 +234,17 @@ def vscode_case(task, work, args):
         proc.wait(timeout=20)
 
 
+class Stopping:
+    def __init__(self, server):
+        self.server = server
+
+    def __enter__(self):
+        return self.server
+
+    def __exit__(self, *exc):
+        self.server.stop()
+
+
 RUNNERS = {'web': web_case, 'mac': mac_case, 'vscode': vscode_case}
 
 
@@ -165,12 +254,14 @@ def main():
     ap.add_argument('--only', action='append', default=[])
     ap.add_argument('--eyes', action='store_true', help='web agent also asks the local vision model after each step')
     ap.add_argument('--max-steps', type=int, default=12)
+    ap.add_argument('--vscode-desktop', action='store_true',
+                    help='vscode tasks in the desktop app (opens a window and takes focus) instead of serve-web')
     ap.add_argument('--json-out')
     args = ap.parse_args()
     args.max_steps = str(args.max_steps)
-    tasks = load(args.only, args.driver)
+    tasks = load(args.only, args.driver or ['web', 'mac'])  # vscode only when asked: it needs a server download
     rows, start = [], time.time()
-    with tempfile.TemporaryDirectory(prefix='ui-suite-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='ui-suite-') as tmp, Stopping(SERVE_WEB):
         work = Path(tmp)
         for name in ('web', 'mac'):
             (work / name).mkdir()
@@ -186,17 +277,22 @@ def main():
                 else:
                     ok = r.get('verdict') == 'PASS' and r.get('state_ok', True)
                     rows.append({**head, 'ok': ok, 'seconds': r.get('seconds', 0), 'steps': r.get('steps', 0),
+                                 'model_seconds': r.get('model_seconds'), 'model_calls': r.get('model_calls'),
                                  'evidence': str(r.get('evidence', ''))[:300],
                                  'observations': len(r.get('observations') or [])})
             row = rows[-1]
             status = 'SKIP' if row.get('skipped') else ('ok' if row['ok'] else 'FAIL')
-            detail = row.get('skipped') or (f"{row['steps']} steps" + ('' if row['ok'] else f" {row['evidence'][:120]}"))
+            model = f", model {row['model_seconds']} s in {row['model_calls']} calls" if row.get('model_calls') else ''
+            detail = row.get('skipped') or (f"{row['steps']} steps{model}" +
+                                            ('' if row['ok'] else f" {row['evidence'][:120]}"))
             print(f"{status:<5} {row.get('seconds', ''):>6} {row['name']}  {detail}", flush=True)
     run = [r for r in rows if not r.get('skipped')]
     summary = {'group': 'ui', 'passed': sum(r['ok'] for r in run), 'total': len(run),
                'skipped': len(rows) - len(run), 'seconds': round(time.time() - start), 'cases': rows,
+               'model_seconds': round(sum(r.get('model_seconds') or 0 for r in run), 1),
                'eyes_max_side': os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280') if args.eyes else None}
-    print(f"passed={summary['passed']}/{summary['total']} skipped={summary['skipped']} seconds={summary['seconds']}")
+    print(f"passed={summary['passed']}/{summary['total']} skipped={summary['skipped']} seconds={summary['seconds']}"
+          f" model_seconds={summary['model_seconds']}")
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(summary))
     if not run:

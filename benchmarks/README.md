@@ -10,7 +10,8 @@ never committed) and fails on any regression against a reference run.
 | `traps` | Tools on files built to fool them (Word, PDF, images, video, logs, code) | ffmpeg for video | ~1 min |
 | `ask` | The local model answering real repo questions through `ask-local` | a model server | ~3 min/run |
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
-| `ui` | The local UI agents on 16 real tasks: a web console (8), Calculator (5), an isolated VS Code (3); scored on saved app state, which also catches collateral damage | a model server; agent-browser for web; macOS and cua-driver for Calculator; VS Code | ~1-2 min/task |
+| `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
+| `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
 | `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
 | compact | Session handoff summaries (`compact/run_via_server.py` or `agentic-llm benchmark run`) | a model server | ~1 min/run |
 
@@ -21,6 +22,7 @@ python3 benchmarks/record.py traps --base origin/main
 python3 benchmarks/record.py traps-model --model ID --repeat 2 --runtime "ENGINE FLAGS" [--against DEFAULT_ID]
 python3 benchmarks/record.py compare --suite traps-model DEFAULT_ID CANDIDATE_ID   # side-by-side matrix
 python3 benchmarks/record.py ui --model ID --repeat 2 --runtime "ENGINE FLAGS"   # UI agents; skips what this Mac cannot run
+python3 benchmarks/ui/run.py --driver web   # quick look, one run, no history; nothing opens on screen
 AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat 2 --runtime "ENGINE FLAGS"
 python3 benchmarks/record.py show                             # history on this machine
 ```

@@ -275,9 +275,17 @@ def model_for(url):
     return MODEL or llm_client.pick_model('agent', url=url)
 
 
+MODEL_TIME = {'seconds': 0.0, 'calls': 0, 'eyes': 0.0}  # per scenario: how much of a run is waiting on the local model
+
+
 def ask(port, messages):
     url = os.environ.get('LOCAL_LLM_URL') or f'http://127.0.0.1:{port}/v1'
-    text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+    t0 = time.monotonic()
+    try:
+        text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+    finally:
+        MODEL_TIME['seconds'] += time.monotonic() - t0
+        MODEL_TIME['calls'] += 1
     try:
         return llm_client.parse_json_reply(text)
     except ValueError:
@@ -291,7 +299,9 @@ def observe(session, before, did, step, history, observations):
     except RuntimeError as error:
         history.append(f'   eyes: {error}')
         return
+    t0 = time.monotonic()
     verdict, issue = judge(before, after, did)
+    MODEL_TIME['eyes'] = MODEL_TIME.get('eyes', 0.0) + time.monotonic() - t0
     print(f"     eyes {verdict[:110]}", flush=True)
     if issue:
         history.append(f'   eyes after step {step}: {verdict}')
@@ -299,12 +309,17 @@ def observe(session, before, did, step, history, observations):
 
 
 def run(scenario, args):
+    MODEL_TIME.update(seconds=0.0, calls=0, eyes=0.0)
     try:
         result = _run(scenario, args, observations := [])
     except re.error as error:  # a bad expect/deny pattern is the scenario's fault: report it, keep the batch going
         return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=0, evidence=f'invalid regex: {error}',
                     observations=[])
     result['observations'] = observations
+    # Split the time: model replies versus browser work and settle waits, so a slow run says which to fix.
+    result['model_seconds'] = round(MODEL_TIME['seconds'], 1)
+    result['model_calls'] = MODEL_TIME['calls']
+    result['eyes_seconds'] = round(MODEL_TIME.get('eyes', 0.0), 1)
     return result
 
 
