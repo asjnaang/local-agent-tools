@@ -46,11 +46,11 @@ def run(argv, cwd=None, stdin=None, env=None):
     out = Output(r.stdout + r.stderr)
     out.returncode = r.returncode
     return out
-# Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol)
-# agentic-run passes on the build's failure and the diagram check fails on a broken block. Every other
-# case must exit 0.
-EXPECTED_EXIT = {'guard: minified json': 2, 'run: success banner after failure': 1,
-                 'diagrams: broken block in a plan': 1}
+# Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol),
+# also for binary files whose name says text, agentic-run passes on the build's failure and the diagram
+# check fails on a broken block. Every other case must exit 0.
+EXPECTED_EXIT = {'guard: minified json': 2, 'guard: docx read raw': 2, 'guard: png named .txt': 2,
+                 'run: success banner after failure': 1, 'diagrams: broken block in a plan': 1}
 ASK = ROOT / 'scripts/ask-local.sh'
 
 
