@@ -79,6 +79,22 @@ def open_page(session, url, cdp=None):
     time.sleep(1.5)
 
 
+READY_SECONDS = float(os.environ.get('LOCAL_WEB_READY', '90'))
+
+
+def wait_ready(session, seconds=READY_SECONDS):
+    """Wait until the snapshot lists a control. VS Code in a browser stays blank for 30-60 s on a cold start, and a
+    model that steps through a blank page only spends its steps."""
+    deadline = time.monotonic() + seconds
+    while True:
+        _, out, _ = ab(session, 'snapshot', '-i')
+        if '[ref=' in out:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(2)
+
+
 SEEN = {}
 KEY_DENY = r'^(Meta|Control)\+(q|w|Shift\+w|Shift\+Delete|Backspace)$|^Alt\+F4$'
 
@@ -326,6 +342,9 @@ def run(scenario, args):
 def _run(scenario, args, observations):
     session, deny = args.session, scenario.get('deny', args.deny)
     open_page(session, scenario.get('url', args.url), args.cdp)
+    if not wait_ready(session):
+        return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=READY_SECONDS,
+                    evidence=f'the page showed no controls within {READY_SECONDS:.0f} s (LOCAL_WEB_READY)')
     SEEN.pop(session, None)
     history, done_actions, started = [], [], time.monotonic()
     last_toggles = last_target = last_did = None  # for exact side-effect checks on the next snapshot
@@ -431,7 +450,8 @@ def _run(scenario, args, observations):
     return dict(name=scenario['name'], verdict='PASS' if hit else 'FAIL', steps=len(history),
                 seconds=round(time.monotonic() - started, 1),
                 evidence=hit or ('checks not met: ' + ', '.join(k for k in ('expect', 'expect_js', 'expect_file', 'expect_cmd') if scenario.get(k)) +
-                                 f"; status={[t[:60] for t in state['status'][:3]]}"))
+                                 f"; status={[t[:60] for t in state['status'][:3]]}"),
+                history=[str(h)[:160] for h in history[-3:]] if not hit else [])
 
 
 def main():

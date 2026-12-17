@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -84,6 +85,11 @@ def state_ok(task, folder):
     """A web task's check: its regex over the saved state.txt (multiline)."""
     path = Path(folder) / 'state.txt'
     return path.is_file() and re.search(task['state'], path.read_text(), re.M) is not None
+
+
+def screen_locked(result):
+    """cua-driver refused an action with screen_locked: the run measured the lock screen, not the model."""
+    return any('screen_locked' in str(x) for x in [result.get('evidence')] + list(result.get('history') or []))
 
 
 def missing(driver):
@@ -154,6 +160,8 @@ def wait_port(url, seconds):
     while time.monotonic() < deadline:
         try:
             urllib.request.urlopen(url, timeout=2)
+            return True
+        except urllib.error.HTTPError:  # it answered: serve-web redirects the token URL to a cookie-only 403
             return True
         except OSError:
             time.sleep(1)
@@ -370,6 +378,9 @@ def main():
                 rows.append({**head, 'ok': False, 'skipped': reason})
             else:
                 r = RUNNERS[task['driver']](task, work, args)
+                if r.get('verdict') != 'PASS' and screen_locked(r):
+                    r = {'verdict': 'SKIP', 'evidence': 'the screen was locked: macOS refuses UI input, so the '
+                                                         'model was never tested (unlock it and rerun)'}
                 if r.get('verdict') == 'SKIP':
                     rows.append({**head, 'ok': False, 'skipped': r['evidence']})
                 else:
@@ -384,6 +395,8 @@ def main():
                                  'model_seconds': r.get('model_seconds'), 'model_calls': r.get('model_calls'),
                                  'evidence': str(evidence)[:300],
                                  'observations': len(r.get('observations') or [])})
+                    if not ok:  # what the agent did last, so a failure can be told apart: model or task setup
+                        rows[-1]['last_steps'] = [str(h)[:160] for h in (r.get('history') or [])[-3:]]
             row = rows[-1]
             status = 'SKIP' if row.get('skipped') else ('ok' if row['ok'] else 'FAIL')
             model = f", model {row['model_seconds']} s in {row['model_calls']} calls" if row.get('model_calls') else ''
