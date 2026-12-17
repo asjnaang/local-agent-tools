@@ -89,6 +89,45 @@ class UISuiteTests(unittest.TestCase):
         self.assertTrue(all(c['skipped'] and not c['ok'] for c in data['cases']))
 
 
+    def test_default_run_leaves_vscode_out_and_reports_model_time(self):
+        self.assertEqual({t['driver'] for t in ui.load(drivers=['web', 'mac'])}, {'web', 'mac'})
+        out = self.dir / 'r.json'
+        env = {**os.environ, 'AGENT_BROWSER': str(self.dir / 'no-such-browser')}
+        subprocess.run([sys.executable, str(ROOT / 'benchmarks/ui/run.py'), '--json-out', str(out)],
+                       capture_output=True, text=True, env=env, timeout=60)
+        data = json.loads(out.read_text())
+        self.assertFalse([c for c in data['cases'] if c['kind'] == 'vscode'])
+        self.assertIn('model_seconds', data)
+
+    def test_vscode_server_stop_is_safe_when_never_started(self):
+        server = ui.ServeWeb()
+        server.stop()
+        self.assertIsNone(server.proc)
+
+
+class WebAgentTimingTests(unittest.TestCase):
+    def test_each_run_reports_its_own_model_time(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('web_agent', ROOT / 'scripts/local-web-agent.py')
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        calls = []
+
+        def fake_run(scenario, args, observations):
+            calls.append(1)
+            with unittest.mock.patch.object(agent.llm_client, 'chat', return_value={'text': '{"action": "done"}'}):
+                agent.ask('1', [])
+                agent.ask('1', [])
+            return {'name': scenario['name'], 'verdict': 'FAIL', 'steps': 2, 'seconds': 0.1, 'evidence': ''}
+        with unittest.mock.patch.object(agent, '_run', fake_run), \
+                unittest.mock.patch.object(agent, 'model_for', lambda url: 'm'):
+            first = agent.run({'name': 'a'}, None)
+            second = agent.run({'name': 'b'}, None)
+        self.assertEqual((first['model_calls'], second['model_calls']), (2, 2))  # reset per scenario
+        self.assertIn('model_seconds', first)
+        self.assertEqual(first['eyes_seconds'], 0.0)
+
+
 class EyesSizeTests(unittest.TestCase):
     def test_max_side_default_native_and_bad_values(self):
         sys.path.insert(0, str(ROOT / 'bin'))

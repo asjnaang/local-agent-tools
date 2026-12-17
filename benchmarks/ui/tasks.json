@@ -45,8 +45,8 @@
   "goal": "Create a file named notes.md in the open folder containing the line hello from the agent, and save it.",
   "file": "workspace/notes.md", "contains": "hello from the agent"},
  {"name": "vscode: change a setting", "driver": "vscode", "tier": "hard",
-  "goal": "Open the Settings editor and set Editor: Font Size to 15.",
-  "file": "user-data/User/settings.json", "contains": "\"editor\\.fontSize\":\\s*15\\b"},
+  "goal": "Open the Settings editor, switch to the Workspace tab and set Editor: Font Size to 15.",
+  "file": "workspace/.vscode/settings.json", "contains": "\"editor\\.fontSize\":\\s*15\\b"},
  {"name": "vscode: rename a file", "driver": "vscode", "tier": "hard",
   "goal": "Rename the file draft.txt in the open folder to final.txt.",
   "file": "workspace/final.txt", "contains": "draft text"}
