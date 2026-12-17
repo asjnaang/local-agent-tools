@@ -249,14 +249,27 @@ def server_facts(url):
     return {'build': props.get('build_info'), 'n_ctx': settings.get('n_ctx') or props.get('n_ctx')}
 
 
+def eyes_model():
+    """The vision model the eyes server has loaded (AGENTIC_EYES_URL or port 8091); None when none answers."""
+    sys.path.insert(0, str(ROOT / 'bin'))
+    try:
+        import eyes_client
+        import llm_client
+        models = llm_client.served_models(eyes_client.eyes_url()) or []
+        return models[0] if models else None
+    except Exception:  # noqa: BLE001  the run itself reports a missing eyes server
+        return None
+
+
 def model_config(suite, model, url, runtime):
     """Everything that changes a model result besides the model itself. Rows compare only on equal configs."""
     files = SUITE_PROMPTS.get(suite, PROMPT_FILES)
     prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
     config = {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
               'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
-    if suite == 'ui-eyes':  # screenshot size is part of what an eyes run measures
+    if suite == 'ui-eyes':  # screenshot size and the vision model are part of what an eyes run measures
         config['eyes_max_side'] = os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280')
+        config['eyes_model'] = eyes_model()
     return config
 
 
