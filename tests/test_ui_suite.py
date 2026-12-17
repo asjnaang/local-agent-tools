@@ -126,7 +126,8 @@ class UISuiteTests(unittest.TestCase):
             args = type('A', (), {'max_steps': '1', 'vscode_desktop': True})()
             with unittest.mock.patch.object(ui.subprocess, 'Popen', popen), \
                     unittest.mock.patch.object(ui, 'wait_port', lambda *a: False), \
-                    unittest.mock.patch.object(ui.os, 'killpg', lambda *a: None):
+                    unittest.mock.patch.object(ui.os, 'killpg', lambda *a: None), \
+                    unittest.mock.patch.object(ui, 'stop_code_app', lambda d: launched.update(stopped=str(d))):
                 ui.vscode_case({'name': 'vscode: x', 'goal': 'g', 'file': 'workspace/a', 'contains': 'a'},
                                Path(d), args)
             self.assertIn('--disable-extensions', launched['argv'])
@@ -134,6 +135,7 @@ class UISuiteTests(unittest.TestCase):
             self.assertLess(len(data_dir), 40)  # macOS socket paths inside it must stay under 103 bytes
             self.assertEqual(launched['env'].get('BROWSER'), 'none')
             self.assertFalse(Path(data_dir).exists())  # removed with the run
+            self.assertEqual(launched['stopped'], data_dir)  # the detached app is stopped too
 
     def test_vscode_server_stop_is_safe_when_never_started(self):
         server = ui.ServeWeb()
@@ -179,6 +181,36 @@ class EyesSizeTests(unittest.TestCase):
                     self.assertEqual(eyes_client.max_side(), want)
                     im = eyes_client.fit(Image.new('RGB', (3024, 1964)))
                     self.assertEqual(max(im.size), want or 3024)
+
+
+class VSCodeCleanupTests(unittest.TestCase):
+    def test_only_the_instance_with_this_user_data_dir(self):
+        data = '/tmp/ui-suite-x/vscode/rename/user-data'
+        listing = '\n'.join([
+            '10 /Applications/Visual Studio Code.app/Contents/MacOS/Code --user-data-dir /home/box/Library/Application Support/Code',
+            f'11 /Applications/Visual Studio Code.app/Contents/MacOS/Code --user-data-dir {data} --new-window',
+            f'12 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper --user-data-dir={data}',
+            f'13 /usr/bin/python benchmarks/ui/run.py {data}',
+        ])
+        self.assertEqual(ui.code_app_pids(data, listing), [11])
+
+    def test_code_command_resolves_to_the_app_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / 'Visual Studio Code.app' / 'Contents' / 'MacOS' / 'Code'
+            cli = root / 'Visual Studio Code.app' / 'Contents' / 'Resources' / 'app' / 'bin' / 'code'
+            binary.parent.mkdir(parents=True)
+            cli.parent.mkdir(parents=True)
+            binary.write_text('')
+            cli.write_text('')
+            binary.chmod(0o755)
+            link = root / 'code'
+            link.symlink_to(cli)
+            self.assertEqual(Path(ui.code_app(link)).resolve(), binary.resolve())
+            plain = root / 'not-an-app'
+            plain.write_text('')
+            plain.chmod(0o755)
+            self.assertEqual(ui.code_app(plain), str(plain))
 
 
 if __name__ == '__main__':

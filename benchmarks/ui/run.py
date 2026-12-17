@@ -234,6 +234,66 @@ def vscode_case(task, work, args):
                   '--session', f'ui-suite-vscode-{os.getpid()}-{time.monotonic_ns()}'], scenario, root)
 
 
+def code_app(cli):
+    """The VS Code application binary for a `code` command path.
+
+    The `code` command is a node wrapper. It finds a running editor and can sit there for the
+    whole wait without starting the isolated app, so the debug port never opens. The binary
+    starts that app directly.
+    """
+    real = Path(cli).resolve()
+    parts = real.parts
+    if 'Contents' in parts:
+        app = Path(*parts[:parts.index('Contents') + 1]) / 'MacOS' / 'Code'
+        if os.access(app, os.X_OK):
+            return str(app)
+    return str(cli)
+
+
+def code_app_pids(user_data, listing):
+    """PIDs of the VS Code app (not its helpers) launched with this user-data dir.
+
+    The `code` CLI detaches the app, so the app is not in the CLI's process group. Match the
+    directory this task created; a normal editor uses a different one and is left alone.
+    """
+    marker = str(user_data)
+    pids = []
+    for line in listing.splitlines():
+        pid, _, cmd = line.strip().partition(' ')
+        if marker not in cmd or 'Code Helper' in cmd or '/MacOS/Code' not in cmd:
+            continue
+        try:
+            pids.append(int(pid))
+        except ValueError:
+            continue
+    return pids
+
+
+def stop_code_app(user_data):
+    """Stop the detached VS Code instance for this task so it cannot lock the tree or stay open."""
+    def listing():
+        try:
+            return subprocess.run(['ps', '-ax', '-o', 'pid=,command='], capture_output=True,
+                                  text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ''
+
+    pids = code_app_pids(user_data, listing())
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and code_app_pids(user_data, listing()):
+        time.sleep(0.3)
+    for pid in code_app_pids(user_data, listing()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def vscode_desktop_case(task, work, args):
     root = vscode_workspace(work)
     # macOS caps a socket path at 103 bytes and VS Code puts its sockets in the user-data folder, so a folder
@@ -244,7 +304,7 @@ def vscode_desktop_case(task, work, args):
         (root / name).mkdir(parents=True, exist_ok=True)
     (root / 'user-data/User/settings.json').write_text(json.dumps(VSCODE_SETTINGS, indent=2) + '\n')
     port = free_port()
-    proc = subprocess.Popen([VSCODE, '--user-data-dir', str(short), '--extensions-dir',
+    proc = subprocess.Popen([code_app(VSCODE), '--user-data-dir', str(short), '--extensions-dir',
                              str(root / 'extensions'), '--disable-extensions', '--new-window', '--wait',
                              f'--remote-debugging-port={port}', str(root / 'workspace')], env=vscode_env(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -261,7 +321,11 @@ def vscode_desktop_case(task, work, args):
             os.killpg(proc.pid, signal.SIGTERM)
         except OSError:
             pass
-        proc.wait(timeout=20)
+        stop_code_app(short)  # the code CLI detaches the app: stopping the CLI leaves its window open
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            pass
         shutil.rmtree(short, ignore_errors=True)
 
 
@@ -310,9 +374,13 @@ def main():
                     rows.append({**head, 'ok': False, 'skipped': r['evidence']})
                 else:
                     ok = r.get('verdict') == 'PASS' and r.get('state_ok', True)
+                    evidence = r.get('evidence')
+                    if not evidence:
+                        history = r.get('history') or []
+                        evidence = history[-1] if history else ''
                     rows.append({**head, 'ok': ok, 'seconds': r.get('seconds', 0), 'steps': r.get('steps', 0),
                                  'model_seconds': r.get('model_seconds'), 'model_calls': r.get('model_calls'),
-                                 'evidence': str(r.get('evidence', ''))[:300],
+                                 'evidence': str(evidence)[:300],
                                  'observations': len(r.get('observations') or [])})
             row = rows[-1]
             status = 'SKIP' if row.get('skipped') else ('ok' if row['ok'] else 'FAIL')
