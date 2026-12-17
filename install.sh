@@ -88,9 +88,14 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
     echo "   $(python3 "$ROOT/bin/agent_setup.py" guard)"
-    echo; echo "Optional, only if you ask for them:"
-    echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
-    echo "   --models            with the runtime, download the models this Mac's memory suits"
+    if [[ "$(uname -s)" == Darwin ]]; then
+        echo; echo "Optional, only if you ask for them:"
+        echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
+        echo "   --models            with the runtime, download the models this Mac's memory suits"
+    else
+        echo; echo "On Linux the core tools install; on-device OCR and the MLX model runtime are Mac-only."
+        echo "   To use a model server you already run (llama.cpp, Ollama, LM Studio), set LOCAL_LLM_URL."
+    fi
     exit 0
 fi
 
@@ -166,7 +171,7 @@ if [[ "$MODE" == interactive ]]; then
     fi
 
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
-    if [[ "$RAM" -ge 16 ]]; then
+    if [[ "$RAM" -ge 16 && "$(uname -s)" == Darwin ]]; then  # the MLX runtime is Mac-only
         step 3 "Optional on-device text"
         echo "   The core tools work without models. If you want local summaries or structured extraction,"
         echo "   start with one text model for this Mac's $RAM GB of memory:"
