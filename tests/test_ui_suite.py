@@ -181,5 +181,46 @@ class EyesSizeTests(unittest.TestCase):
                     self.assertEqual(max(im.size), want or 3024)
 
 
+class VSCodeCleanupTests(unittest.TestCase):
+    def test_only_the_instance_with_this_user_data_dir(self):
+        data = '/tmp/ui-suite-x/vscode/rename/user-data'
+        listing = '\n'.join([
+            '10 /Applications/Visual Studio Code.app/Contents/MacOS/Code --user-data-dir /home/box/Library/Application Support/Code',
+            f'11 /Applications/Visual Studio Code.app/Contents/MacOS/Code --user-data-dir {data} --new-window',
+            f'12 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper --user-data-dir={data}',
+            f'13 /usr/bin/python benchmarks/ui/run.py {data}',
+        ])
+        self.assertEqual(ui.code_app_pids(data, listing), [11])
+
+    def test_code_command_resolves_to_the_app_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / 'Visual Studio Code.app' / 'Contents' / 'MacOS' / 'Code'
+            cli = root / 'Visual Studio Code.app' / 'Contents' / 'Resources' / 'app' / 'bin' / 'code'
+            binary.parent.mkdir(parents=True)
+            cli.parent.mkdir(parents=True)
+            binary.write_text('')
+            cli.write_text('')
+            binary.chmod(0o755)
+            link = root / 'code'
+            link.symlink_to(cli)
+            self.assertEqual(Path(ui.code_app(link)).resolve(), binary.resolve())
+            plain = root / 'not-an-app'
+            plain.write_text('')
+            plain.chmod(0o755)
+            self.assertEqual(ui.code_app(plain), str(plain))
+
+    def test_user_data_socket_path_fits_macos(self):
+        path = ui.fresh_user_data()
+        try:
+            sock = path / '1.14-main.sock'
+            self.assertLessEqual(len(str(sock).encode()), 103)
+            self.assertTrue(str(path).startswith('/tmp') or str(path).startswith('/private/tmp'))
+            self.assertTrue((path / 'User').is_dir())
+        finally:
+            (path / 'User').rmdir()
+            path.rmdir()
+
+
 if __name__ == '__main__':
     unittest.main()
