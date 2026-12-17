@@ -120,19 +120,99 @@ def free_port():
         return s.getsockname()[1]
 
 
+def code_app(cli):
+    """The VS Code application binary for a `code` command path.
+
+    The `code` command is a node wrapper. It finds a running editor and can sit there for the
+    whole wait without starting the isolated app, so the debug port never opens. The binary
+    starts that app directly.
+    """
+    real = Path(cli).resolve()
+    parts = real.parts
+    if 'Contents' in parts:
+        app = Path(*parts[:parts.index('Contents') + 1]) / 'MacOS' / 'Code'
+        if os.access(app, os.X_OK):
+            return str(app)
+    return str(cli)
+
+
+def code_app_pids(user_data, listing):
+    """PIDs of the VS Code app (not its helpers) launched with this user-data dir.
+
+    The `code` CLI detaches the app, so the app is not in the CLI's process group. Match the
+    directory this task created; a normal editor uses a different one and is left alone.
+    """
+    marker = str(user_data)
+    pids = []
+    for line in listing.splitlines():
+        pid, _, cmd = line.strip().partition(' ')
+        if marker not in cmd or 'Code Helper' in cmd or '/MacOS/Code' not in cmd:
+            continue
+        try:
+            pids.append(int(pid))
+        except ValueError:
+            continue
+    return pids
+
+
+def stop_code_app(user_data):
+    """Stop the detached VS Code instance for this task so it cannot lock the tree or stay open."""
+    def listing():
+        try:
+            return subprocess.run(['ps', '-ax', '-o', 'pid=,command='], capture_output=True,
+                                  text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ''
+
+    pids = code_app_pids(user_data, listing())
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and code_app_pids(user_data, listing()):
+        time.sleep(0.3)
+    for pid in code_app_pids(user_data, listing()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def fresh_user_data():
+    """A user-data directory whose IPC socket path fits macOS's 103-byte limit.
+
+    The suite's temp directory plus a task name makes ``.../user-data/1.14-main.sock`` longer
+    than that. The app then exits with ``listen EINVAL`` and the debug port never stays open.
+    ``/tmp`` stays short even when the system temp directory does not.
+    """
+    path = Path(tempfile.mkdtemp(prefix='uis-', dir='/tmp'))
+    (path / 'User').mkdir()
+    return path
+
+
 def vscode_case(task, work, args):
-    root = work / 'vscode'
-    shutil.rmtree(root, ignore_errors=True)
-    for name in ('workspace', 'user-data/User', 'extensions'):
+    # One folder per task. Reusing work/vscode crashed the suite: the previous app still held
+    # user-data/User, rmtree ignored that, and mkdir then raised FileExistsError.
+    slug = re.sub(r'[^A-Za-z0-9]+', '-', task['name']).strip('-')[:48] or 'task'
+    root = work / 'vscode' / slug
+    for name in ('workspace', 'extensions'):
         (root / name).mkdir(parents=True)
     (root / 'workspace/draft.txt').write_text('draft text\n')
-    (root / 'user-data/User/settings.json').write_text('{\n  "workbench.startupEditor": "none",\n'
-                                                       '  "security.workspace.trust.enabled": false\n}\n')
+    user_data = fresh_user_data()
+    (user_data / 'User' / 'settings.json').write_text('{\n  "workbench.startupEditor": "none",\n'
+                                                      '  "security.workspace.trust.enabled": false\n}\n')
     port = free_port()
-    proc = subprocess.Popen([VSCODE, '--user-data-dir', str(root / 'user-data'), '--extensions-dir',
-                             str(root / 'extensions'), '--disable-extensions', '--new-window', '--wait',
-                             f'--remote-debugging-port={port}', str(root / 'workspace')],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    err_path = root / 'cli-stderr.txt'
+    err_fh = open(err_path, 'w')
+    exe = code_app(VSCODE)
+    cmd = [exe, '--user-data-dir', str(user_data), '--extensions-dir',
+           str(root / 'extensions'), '--disable-extensions', '--new-window',
+           f'--remote-debugging-port={port}', str(root / 'workspace')]
+    if exe == VSCODE:  # still the CLI; it needs --wait to stay attached to the window
+        cmd.insert(-1, '--wait')
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err_fh, start_new_session=True)
     try:
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -142,18 +222,30 @@ def vscode_case(task, work, args):
             except OSError:
                 time.sleep(1)
         else:
-            return {'verdict': 'SKIP', 'steps': 0, 'seconds': 0, 'evidence': 'isolated VS Code did not open its port'}
+            err_fh.flush()
+            text = err_path.read_text(errors='replace')[-240:].strip().replace('\n', ' ')
+            evidence = 'isolated VS Code did not open its port'
+            if text:
+                evidence += ': ' + text
+            return {'verdict': 'SKIP', 'steps': 0, 'seconds': 0, 'evidence': evidence}
         time.sleep(3)  # the workbench renders after the port opens
         scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
                     'expect_file': {'path': str(root / task['file']), 'contains': task['contains']}}
         return agent([WEB_AGENT, '--cdp', str(port), '--isolated', '--max-steps', args.max_steps,
                       '--session', f'ui-suite-vscode-{os.getpid()}'], scenario, root)
     finally:
+        # The CLI detaches the app. Kill both, and never let a stuck CLI abort the rest of the suite.
+        err_fh.close()
         try:
             os.killpg(proc.pid, signal.SIGTERM)
         except OSError:
             pass
-        proc.wait(timeout=20)
+        stop_code_app(user_data)
+        try:
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        shutil.rmtree(user_data, ignore_errors=True)
 
 
 RUNNERS = {'web': web_case, 'mac': mac_case, 'vscode': vscode_case}
@@ -185,8 +277,12 @@ def main():
                     rows.append({**head, 'ok': False, 'skipped': r['evidence']})
                 else:
                     ok = r.get('verdict') == 'PASS' and r.get('state_ok', True)
+                    evidence = r.get('evidence')
+                    if not evidence:
+                        history = r.get('history') or []
+                        evidence = history[-1] if history else ''
                     rows.append({**head, 'ok': ok, 'seconds': r.get('seconds', 0), 'steps': r.get('steps', 0),
-                                 'evidence': str(r.get('evidence', ''))[:300],
+                                 'evidence': str(evidence)[:300],
                                  'observations': len(r.get('observations') or [])})
             row = rows[-1]
             status = 'SKIP' if row.get('skipped') else ('ok' if row['ok'] else 'FAIL')
