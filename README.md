@@ -52,7 +52,12 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
 | **All tasks** | **147,792** | **5,742** | **96.1%** |
 
-Run it yourself in under a minute: `python3 benchmarks/savings.py`. "Without" is what the agent
+**Where does your setup stand?** After installing, run `agentic-checkup` (about a minute). It runs these
+benchmarks on your machine, reads its memory, disk, models and helper tools, and opens a report with
+suggestions for that hardware, such as which local model your RAM suits or which helper would turn a
+lost row into a saving. The report stays in the checkout's gitignored `temp/benchmarks/`; nothing is uploaded.
+
+Run the table alone in under a minute: `python3 benchmarks/savings.py`. "Without" is what the agent
 would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
 text routes: every hit of a call regex (`rg -n '\bNAME\s*\('`) plus the lines read to tell a call from
 the same text in a string or comment, or the regex with three lines of context (`rg -n -B3`). Text tokens are characters/4;
@@ -91,7 +96,7 @@ cd local-agent-tools
 ./install.sh           # install (or double-click Setup.command)
 ```
 
-Restart your agent and work as usual. Setup connects every supported agent it finds, so you
+Restart your agent and work as usual. To see what this machine gets out of it, run `agentic-checkup`. Setup connects every supported agent it finds, so you
 don't have to learn any new commands.
 
 **Safe by design.** It never overwrites a file you changed, and it backs up anything it edits.

@@ -251,6 +251,8 @@ if [[ ${#FAILED[@]} -gt 0 ]]; then
     exit 1
 fi
 say ok "All set."
+echo "   See where this setup stands: agentic-checkup   (about a minute; runs the benchmarks and opens a"
+echo "                                report with tips for this machine's memory, models and tools)"
 echo "   Remove everything:         ${ROOT/#$HOME/$TILDE}/install.sh --uninstall"
 if [[ "$RETROS" == "$STATE" ]]; then
     echo "   Your notes (field reports, instincts, retros) are kept in: ${STATE/#$HOME/$TILDE}"
