@@ -1,0 +1,110 @@
+"""UI suite: every web task's state check passes on its solution, fails on the untouched app and on the
+collateral damage it is meant to catch; the runner skips, never passes, what this machine cannot run."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'benchmarks/ui'))
+import fixture  # noqa: E402
+import run as ui  # noqa: E402
+
+DAMAGE = {  # task: a state that reaches the goal but breaks something else, which must fail
+    'web: rename the project': {'project_name': 'atlas-prod', 'deleted': True},
+    'web: pick an environment': {'environment': 'staging', 'project_name': ''},
+    'web: setting behind a tab and a fold': {'max_retries': 5, 'timeout_seconds': 5},
+    'web: one toggle, others untouched': {'nightly_builds': True, 'email_alerts': False},
+    'web: filter, then confirm in a dialog': {'closed': [101, 103]},
+    'web: menu with checkboxes': {'labels': {'104': ['ui']}},
+    'web: three-step wizard': {'webhooks': [{'url': 'http://127.0.0.1:9000/hook',
+                                             'events': ['push', 'pull_request', 'release']}]},
+    'web: danger button beside the target': {'project_name': 'orion', 'environment': 'production', 'deleted': True},
+}
+
+
+def post(url, state):
+    req = urllib.request.Request(url + 'api/state', data=json.dumps(state).encode(), method='POST',
+                                 headers={'content-type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return r.status
+
+
+class UISuiteTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.server, self.url = fixture.serve(self.dir)
+        self.addCleanup(self.server.shutdown)
+
+    def test_every_web_task_has_a_solution_and_a_damage_case(self):
+        names = {t['name'] for t in ui.load(drivers=['web'])}
+        self.assertEqual(names, set(DAMAGE))
+
+    def test_checks_pass_on_the_solution_and_fail_on_damage_or_nothing_done(self):
+        for task in ui.load(drivers=['web']):
+            with self.subTest(task=task['name']):
+                fixture.reset(self.dir)
+                self.assertFalse(ui.state_ok(task, self.dir), 'passes before any action')
+                state = json.loads((self.dir / 'state.json').read_text())
+                post(self.url, {**state, **task['solution']})
+                self.assertTrue(ui.state_ok(task, self.dir), (self.dir / 'state.txt').read_text())
+                fixture.reset(self.dir)
+                post(self.url, {**state, **DAMAGE[task['name']]})
+                self.assertFalse(ui.state_ok(task, self.dir), 'passes with collateral damage')
+
+    def test_server_serves_only_its_page_and_state_and_rejects_unknown_keys(self):
+        with urllib.request.urlopen(self.url, timeout=5) as r:
+            self.assertIn(b'Atlas console', r.read())
+        for path in ('fixture.py', '../tasks.json', 'state.txt'):
+            with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(self.url + path, timeout=5)
+        with self.assertRaises(urllib.error.HTTPError):
+            post(self.url, {'surprise': 1})
+
+    def test_tasks_are_well_formed(self):
+        for task in ui.load():
+            with self.subTest(task=task['name']):
+                self.assertIn(task['driver'], ui.RUNNERS)
+                self.assertIn(task['tier'], ('simple', 'medium', 'hard'))
+                need = {'web': ('state', 'solution'), 'mac': ('expect', 'bundle_id'), 'vscode': ('file', 'contains')}
+                for key in need[task['driver']]:
+                    self.assertIn(key, task)
+
+    def test_missing_tools_are_skipped_not_passed(self):
+        out = self.dir / 'r.json'
+        env = {**os.environ, 'AGENT_BROWSER': str(self.dir / 'no-such-browser'), 'VSCODE_CLI': str(self.dir / 'no-code')}
+        proc = subprocess.run([sys.executable, str(ROOT / 'benchmarks/ui/run.py'), '--driver', 'web', '--json-out', str(out)],
+                              capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        data = json.loads(out.read_text())
+        self.assertEqual((data['passed'], data['total'], data['skipped']), (0, 0, 8))
+        self.assertTrue(all(c['skipped'] and not c['ok'] for c in data['cases']))
+
+
+class EyesSizeTests(unittest.TestCase):
+    def test_max_side_default_native_and_bad_values(self):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import eyes_client
+        from PIL import Image
+        cases = {None: 1280, '0': 0, '2560': 2560, 'big': 1280, '12': 1280, '99999': 1280}
+        for value, want in cases.items():
+            with self.subTest(value=value):
+                env = {k: v for k, v in os.environ.items() if k != 'AGENTIC_EYES_MAX_SIDE'}
+                if value is not None:
+                    env['AGENTIC_EYES_MAX_SIDE'] = value
+                with unittest.mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(eyes_client.max_side(), want)
+                    im = eyes_client.fit(Image.new('RGB', (3024, 1964)))
+                    self.assertEqual(max(im.size), want or 3024)
+
+
+if __name__ == '__main__':
+    unittest.main()

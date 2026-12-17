@@ -232,7 +232,7 @@ EYES = ('The tester just did this in a web app: {did}. The first screenshot is b
 
 
 def shot(session):
-    """Viewport screenshot bytes, scaled to at most 1280 px (UI text stays readable; prefill stays short)."""
+    """Viewport screenshot bytes, scaled to AGENTIC_EYES_MAX_SIDE (default 1280 px, 0 = native size)."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix='agentic-eyes-') as folder:  # screenshots never stay on disk
         path = os.path.join(folder, 'shot.png')
@@ -244,7 +244,7 @@ def shot(session):
             from PIL import Image
             with Image.open(path) as im:
                 im = im.convert('RGB')
-                im.thumbnail((1280, 1280))
+                eyes_client.fit(im)
                 buffer = BytesIO()
                 im.save(buffer, format='JPEG', quality=85)
             return buffer.getvalue(), 'image/jpeg'

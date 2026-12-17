@@ -12,13 +12,10 @@ from PIL import Image
 import eyes_client
 from media_common import bounded, source
 
-MAX_SIDE = 1280  # enough for UI text; larger images cost prefill time, not accuracy
-
-
 def _image(path):
     with Image.open(path) as im:
         im = im.convert('RGB')
-        im.thumbnail((MAX_SIDE, MAX_SIDE))
+        eyes_client.fit(im)  # AGENTIC_EYES_MAX_SIDE, default 1280
         buffer = BytesIO()
         im.save(buffer, format='JPEG', quality=85)
     return buffer.getvalue(), 'image/jpeg'

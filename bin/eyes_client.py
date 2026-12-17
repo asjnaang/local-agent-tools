@@ -32,6 +32,25 @@ def model(base=None):
     return loaded[0]
 
 
+def max_side():
+    """Longest screenshot side sent to the vision model: AGENTIC_EYES_MAX_SIDE, default 1280, 0 for the native
+    size. A 2026-12 audit of local Mac UI agents reported large grounding losses from downscaling to 1280 px;
+    `record.py ui-eyes` measures it here before the default changes."""
+    try:
+        side = int(os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280'))
+    except ValueError:
+        return 1280
+    return side if side == 0 or 256 <= side <= 8192 else 1280
+
+
+def fit(im):
+    """Scale a PIL image in place to max_side() (aspect kept); returns it."""
+    side = max_side()
+    if side:
+        im.thumbnail((side, side))
+    return im
+
+
 def image_part(data, mime='image/png'):
     return {'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,' + base64.b64encode(data).decode()}}
 

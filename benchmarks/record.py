@@ -2,14 +2,16 @@
 """Run a benchmark, compare it case by case with a reference run and fail on any regression.
 
     python3 benchmarks/record.py efficiency|traps [--base REF] [--no-save] [--accept REASON]
-    python3 benchmarks/record.py ask|traps-model --model ID [--repeat N] [--against ID]
+    python3 benchmarks/record.py ask|traps-model|ui|ui-eyes --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
-    python3 benchmarks/record.py compare --suite ask|traps-model MODEL [MODEL ...]
+    python3 benchmarks/record.py compare --suite ask|traps-model|ui|ui-eyes MODEL [MODEL ...]
 
 Suites: efficiency (tool output tokens on fixtures; every case must pass), traps (files built to fool
 agents and tools; a case failing in the reference is a known failure), ask and traps-model (answers
-of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL).
+of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL), ui and ui-eyes
+(the local UI agents on real tasks, scored on saved app state; ui-eyes adds the vision model, its screenshot
+size set by AGENTIC_EYES_MAX_SIDE and kept in the config).
 
 Model rows carry a config (prompt hash, suite hash, weights revision, --runtime, server build and
 context when reported) and compare only with kept rows of the same config; --against needs the
@@ -50,7 +52,11 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'traps': ('benchmarks/traps/run.py', ['--group', 'tool'], 'tokens'),
     'ask': ('benchmarks/local-llm/ask_eval.py', [], 'model'),
     'traps-model': ('benchmarks/traps/run.py', ['--group', 'model'], 'model'),
+    'ui': ('benchmarks/ui/run.py', [], 'model'),
+    'ui-eyes': ('benchmarks/ui/run.py', ['--eyes'], 'model'),
 }
+UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py')
+SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES}  # task data a suite reads besides its script
 
 
 SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers the suites import from
@@ -58,7 +64,7 @@ SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers 
 
 def suite_hash(suite):
     """The suite script plus the shared scorer modules: a scorer change must change the hash."""
-    files = dict.fromkeys((SUITES[suite][0], *SHARED))
+    files = dict.fromkeys((SUITES[suite][0], *SHARED, *SUITE_FILES.get(suite, ())))
     return hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
 
 
@@ -186,6 +192,8 @@ def tool_regressions(result, prev, strict):
 
 
 PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
+AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py')
+SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
 
 
 def weights_revision(model):
@@ -210,9 +218,13 @@ def server_facts(url):
 
 def model_config(suite, model, url, runtime):
     """Everything that changes a model result besides the model itself. Rows compare only on equal configs."""
-    prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in PROMPT_FILES)).hexdigest()[:10]
-    return {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
-            'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+    files = SUITE_PROMPTS.get(suite, PROMPT_FILES)
+    prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
+    config = {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
+              'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+    if suite == 'ui-eyes':  # screenshot size is part of what an eyes run measures
+        config['eyes_max_side'] = os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280')
+    return config
 
 
 def comparable(rows, model, config, against=False):
