@@ -69,6 +69,17 @@ class UISuiteTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             post(self.url, {'surprise': 1})
 
+    def test_calculator_checks_read_the_display_as_calculator_writes_it(self):
+        # Calculator's accessibility value spells a negative result out ("negative 1"), with no minus sign.
+        import re
+        shown = {'mac: calculator negative': ('negative 1', ['negative 10', 'negative 1.5', '1', '-11'])}
+        for task in ui.load(drivers=['mac']):
+            if task['name'] in shown:
+                good, bad = shown[task['name']]
+                self.assertRegex(good, task['expect'])
+                for text in bad:
+                    self.assertNotRegex(text, task['expect'])
+
     def test_tasks_are_well_formed(self):
         for task in ui.load():
             with self.subTest(task=task['name']):

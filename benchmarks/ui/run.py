@@ -375,6 +375,8 @@ def main():
                 else:
                     ok = r.get('verdict') == 'PASS' and r.get('state_ok', True)
                     evidence = r.get('evidence')
+                    if ok and not r.get('steps'):  # the answer was on screen before the agent acted: stale state
+                        ok, evidence = False, f'already on screen before any step (stale app state): {evidence}'
                     if not evidence:
                         history = r.get('history') or []
                         evidence = history[-1] if history else ''
