@@ -160,6 +160,9 @@ class Mac:
             self.pid = self.call('launch_app', {'bundle_id': scenario.get('bundle_id', self.bundle)})['pid']
         windows = self.call('list_windows', {'pid': self.pid})['windows']
         self.window = self.window_arg or windows[0]['window_id']
+        if scenario.get('fresh'):  # clear what the last task left (Calculator keeps its display across launches)
+            for _ in range(2):
+                self.call('press_key', {'pid': self.pid, 'window_id': self.window, 'key': 'escape'})
         self.known = {w['window_id'] for w in windows}  # windows opened later (popups, dialogs) are read too
 
     def popups(self):
@@ -217,6 +220,8 @@ class Mac:
             result = self.call('hotkey', {**base, 'keys': ['cmd', '[']})
         elif kind == 'keys':
             result = self.call('type_text', {**base, 'text': value})
+            if refusal(result) == 'no_focused_text_input':  # no text field (Calculator): send the keys one by one
+                result = self.press_keys(base, value)
         elif kind == 'scroll':
             result = self.call('hotkey', {**base, 'keys': ['pageup' if value == 'up' else 'pagedown']})
         elif 'px' in item:  # OCR item: pixel click at the text centre (needs a visible window)
@@ -228,13 +233,35 @@ class Mac:
         else:
             result = self.call('click', {**base, 'element_token': f"{item['snap']}:{item['n']}",
                                          'delivery_mode': 'background'})
-        return result.get('refusal', {}).get('code', 'refused') if result.get('status') == 'refused' else ''
+        return refusal(result)
+
+    SHIFTED = {'(': '9', ')': '0', '+': '=', '*': '8', '%': '5'}
+
+    def press_keys(self, base, text):
+        result = {}
+        for ch in text:
+            if ch in self.SHIFTED:
+                result = self.call('hotkey', {**base, 'keys': ['shift', self.SHIFTED[ch]]})
+            elif ch.isalnum():
+                result = self.call('press_key', {**base, 'key': ch})
+            else:
+                result = self.call('hotkey', {**base, 'keys': [ch]})
+            if refusal(result):
+                break
+        return result
 
     def close(self):
         if os.path.exists(self.shot):  # window screenshots are private screen content: never leave them behind
             os.remove(self.shot)
         if self.pid:
             self.call('end_session', {})
+
+
+def refusal(result):
+    """A cua-driver refusal code, or '' when the action was delivered. The driver reports it in status or in effect."""
+    if result.get('status') == 'refused' or result.get('effect') == 'refused':
+        return result.get('refusal', {}).get('code') or result.get('code') or 'refused'
+    return ''
 
 
 def ask(messages):

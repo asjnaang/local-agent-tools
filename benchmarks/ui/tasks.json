@@ -37,7 +37,7 @@
  {"name": "mac: calculator large result", "driver": "mac", "tier": "medium", "bundle_id": "com.apple.calculator",
   "goal": "Compute 1234 times 3.", "expect": "3,?702", "fresh": true},
  {"name": "mac: calculator negative", "driver": "mac", "tier": "medium", "bundle_id": "com.apple.calculator",
-  "goal": "Compute 99 minus 100.", "expect": "[-\u2212]1(?![\\d.])", "fresh": true},
+  "goal": "Compute 99 minus 100.", "expect": "(?:[-\u2212]|negative )1(?![\\d.])", "fresh": true},
  {"name": "mac: calculator percent", "driver": "mac", "tier": "hard", "bundle_id": "com.apple.calculator",
   "goal": "Compute 15 percent of 80.", "expect": "(?<![\\d.])12(?![\\d.])", "fresh": true},
 
