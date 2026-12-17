@@ -114,6 +114,17 @@ cd local-agent-tools
 ./install.sh           # install (or double-click Setup.command)
 ```
 
+**In Claude Code**, two commands add a plugin that walks you through the same setup, asks before
+each install step, and offers the checkup once the tools work:
+
+```text
+/plugin marketplace add asjnaang/local-agent-tools
+/plugin install local-agent-tools@local-agent-tools
+```
+
+Then ask Claude to run `/local-agent-tools:setup`. The plugin itself installs nothing; setup still
+runs `./install.sh` from a clone you choose, after your yes.
+
 Restart your agent and work as usual. To see what this machine gets out of it, run `agentic-checkup`. Setup connects every supported agent it finds, so you
 don't have to learn any new commands.
 

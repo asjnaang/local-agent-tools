@@ -1,0 +1,17 @@
+{
+  "name": "local-agent-tools",
+  "owner": {
+    "name": "asjnaang",
+    "url": "https://github.com/asjnaang"
+  },
+  "description": "Local tools that keep bulky work (logs, PDFs, images, code search) out of your coding agent's context.",
+  "plugins": [
+    {
+      "name": "local-agent-tools",
+      "source": "./plugin",
+      "description": "Sets up local-agent-tools in one step and checks where your machine stands: up to 99% fewer tokens on logs, PDFs and big files, measured.",
+      "category": "productivity",
+      "tags": ["tokens", "local-first", "pdf", "logs", "code-search", "apple-silicon", "benchmarks"]
+    }
+  ]
+}
