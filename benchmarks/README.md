@@ -26,6 +26,15 @@ python3 benchmarks/ui/run.py --driver web   # quick look, one run, no history; n
 AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat 2 --runtime "ENGINE FLAGS"
 python3 benchmarks/record.py show                             # history on this machine
 ```
+While a suite runs, open `temp/benchmarks/live/index.html` (no server needed, plain file): it lists
+every planned item, the one running now, how many are left and each finished item's result, time and
+seconds, and refreshes itself. A run that stops early shows as stopped. If a `temp/report.html` exists,
+the same panel is added to it. After each saved run, `temp/benchmarks/report.html` gives advice for this
+machine: chip, memory, served models and tools, with each suggestion tied to a measured result (or run
+`python3 benchmarks/report.py` any time). `BENCH_LIVE=0` turns the live page off; `BENCH_NO_REPORT=1`
+skips the advice page. Everything stays in gitignored `temp/`; the page leaves out names, home paths
+and hostnames.
+
 Exit 1 means a regression; the message names the case. Exit 2 means the suite, server or reference
 could not run.
 

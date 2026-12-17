@@ -118,6 +118,15 @@ def check():
             if mine.exists() and sha(mine) != sha(installed):
                 tools.append(installed.name)
     add('tools current', not tools, tools and 'repo is newer: ' + ', '.join(tools), 'install')
+    if src and (src / 'benchmarks/record.py').exists():
+        # A nudge, never a failure: results show where this machine's setup stands.
+        saved = sorted((src / 'temp/benchmarks').glob('*.jsonl'), key=lambda f: f.stat().st_mtime)
+        age = (time.time() - saved[-1].stat().st_mtime) / 86400 if saved else None
+        if age is None or age > 14:
+            rows.append({'item': 'benchmarks', 'ok': True, 'repair': None, 'status': 'suggested',
+                         'detail': ('no results yet' if age is None else f'last run {age:.0f} days ago')
+                         + '; run `python3 benchmarks/record.py efficiency` in the repo to see where this '
+                         'setup stands, then open temp/benchmarks/report.html'})
     _, failures = harnesses.report(HOME)
     add('skills visible to every agent', not failures, '; '.join(failures), 'install')
     broken = [e['name'] for e in harnesses.present(HOME) if e.get('rules')

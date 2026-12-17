@@ -99,6 +99,42 @@ class UISuiteTests(unittest.TestCase):
         self.assertFalse([c for c in data['cases'] if c['kind'] == 'vscode'])
         self.assertIn('model_seconds', data)
 
+    def test_vscode_runs_turn_ai_off_refuse_copilot_clicks_and_open_no_browser(self):
+        import re
+        for label in ('Continue with GitHub', 'Set up Copilot', 'Use AI Features', 'Sign in', 'Accounts'):
+            self.assertRegex(label, re.compile(ui.VSCODE_DENY, re.I))
+        for label in ('Settings', 'Workspace', 'Editor: Font Size', 'New File...', 'Rename...', 'Save', 'OK'):
+            self.assertNotRegex(label, re.compile(ui.VSCODE_DENY, re.I))
+        self.assertIs(ui.VSCODE_SETTINGS['chat.disableAIFeatures'], True)
+        self.assertEqual(ui.VSCODE_SETTINGS['telemetry.telemetryLevel'], 'off')
+        self.assertEqual(ui.vscode_env()['BROWSER'], 'none')
+        with tempfile.TemporaryDirectory() as d:
+            root = ui.vscode_workspace(Path(d))
+            workspace = json.loads((root / 'workspace/.vscode/settings.json').read_text())
+            self.assertIs(workspace['chat.disableAIFeatures'], True)
+            launched = {}
+
+            class Proc:
+                pid = 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+            def popen(argv, **kw):
+                launched.update(argv=argv, env=kw.get('env') or {})
+                return Proc()
+            args = type('A', (), {'max_steps': '1', 'vscode_desktop': True})()
+            with unittest.mock.patch.object(ui.subprocess, 'Popen', popen), \
+                    unittest.mock.patch.object(ui, 'wait_port', lambda *a: False), \
+                    unittest.mock.patch.object(ui.os, 'killpg', lambda *a: None):
+                ui.vscode_case({'name': 'vscode: x', 'goal': 'g', 'file': 'workspace/a', 'contains': 'a'},
+                               Path(d), args)
+            self.assertIn('--disable-extensions', launched['argv'])
+            data_dir = launched['argv'][launched['argv'].index('--user-data-dir') + 1]
+            self.assertLess(len(data_dir), 40)  # macOS socket paths inside it must stay under 103 bytes
+            self.assertEqual(launched['env'].get('BROWSER'), 'none')
+            self.assertFalse(Path(data_dir).exists())  # removed with the run
+
     def test_vscode_server_stop_is_safe_when_never_started(self):
         server = ui.ServeWeb()
         server.stop()
