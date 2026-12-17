@@ -56,6 +56,14 @@ class MediaCLI(unittest.TestCase):
         self.assertFalse(self.cli('search', 'alpha', '--file', p)['matches'])
         self.assertIn('beta', self.cli('search', 'beta', '--file', p)['matches'][0]['excerpt'])
 
+    def test_search_finds_a_word_hyphenated_across_a_line_end(self):
+        p = write_pdf(self.folder / 'h.pdf', ['Intro', 'The canary roll-\nout starts. A self-\nService desk.'])
+        found = self.cli('search', 'rollout', '--file', p)
+        self.assertEqual([m['page'] for m in found['matches']], [2])
+        self.assertIn('rollout', found['matches'][0]['excerpt'])
+        self.assertTrue(self.cli('search', 'self', '--file', p)['matches'])  # capitalised next line: kept apart
+        self.assertIn('roll-', self.cli('pages', p, '2')['pages'][0]['text'])  # pages keeps the extracted text
+
     def test_document_cell_uses_ranges_and_distinguishes_missing_from_blank(self):
         p = self.pdf('Table')
         run = self.folder / 'vision'
