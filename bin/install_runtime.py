@@ -13,6 +13,19 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def stable_root(real=ROOT):
+    """A package manager installs into a versioned folder and points a fixed path at it (Homebrew:
+    opt/local-agent-tools/libexec). Record that fixed path, so launchers keep working after an
+    upgrade removes the old version. Taken only when it leads to this same checkout."""
+    named = os.environ.get('AGENTIC_SOURCE_ROOT')
+    if named and Path(named).is_absolute() and Path(named).resolve() == real:
+        return Path(named)
+    return real
+
+
+ROOT = stable_root()
 sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402  (one table of where each agent reads rules and skills)
 import toolbox  # noqa: E402  (catalog of optional Python packages and their locks)
