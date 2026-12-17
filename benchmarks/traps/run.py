@@ -27,6 +27,8 @@ import sys
 import tempfile
 import time
 import zipfile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchmarks/efficiency/run.py')
@@ -582,19 +584,26 @@ def main():
         build_model_media(tmp)
         start, rows = time.time(), []
         if group == 'tool':
+            live.phase_start('traps', auto_next=True)  # a case runs before it is named; plan from the last run
             for name, trap, out, facts, decoys in tool_cases(tmp):
                 tier, kind = TOOL_TIERS[name]
                 if out is None:
                     rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': False, 'skipped': True})
+                    live.item_end(name, 'skip', detail='tool missing on this machine')
                     continue
                 rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap,
                              **judge(name, out, facts, decoys), 'tokens': len(normalize(out, temp)) // 4})
+                live.item_end(name, 'pass' if rows[-1]['ok'] else 'fail', detail=f"{rows[-1]['tokens']} tokens")
         else:
-            for c in model_cases(tmp):
+            cases = list(model_cases(tmp))
+            live.phase_start('traps-model', [c['name'] for c in cases])
+            for c in cases:
                 head = {k: c[k] for k in ('name', 'tier', 'kind', 'trap')}
                 if not all((tmp / f).exists() for f in c['files']):  # e.g. no ffmpeg for the video cases
                     rows.append({**head, 'ok': False, 'skipped': True})
+                    live.item_end(c['name'], 'skip', detail='input file missing on this machine')
                     continue
+                live.item_start(c['name'])
                 t = time.time()
                 r = subprocess.run([str(ASK), c['question'], *(str(tmp / f) for f in c['files'])],
                                    capture_output=True, text=True, timeout=900)
@@ -602,6 +611,7 @@ def main():
                 rows.append({**head, 'ok': r.returncode == 0 and not missing and not leaked,
                              'missing': missing, 'leaked': leaked, 'exit': r.returncode,
                              'seconds': round(time.time() - t, 1), 'answer': r.stdout.strip()[:2000]})
+                live.item_end(c['name'], 'pass' if rows[-1]['ok'] else 'fail', rows[-1]['seconds'])
     ran = [r for r in rows if not r.get('skipped')]
     passed = sum(r['ok'] for r in ran)
     for r in rows:
@@ -614,6 +624,7 @@ def main():
                'seconds': round(time.time() - start), 'cases': rows}
     if group == 'tool':
         summary['score_tokens'] = sum(r['tokens'] for r in ran)
+    live.phase_end(f"passed {passed} of {len(ran)}, {summary['skipped']} skipped")
     print(f"passed={passed}/{len(ran)} skipped={summary['skipped']}"
           + (f" score_tokens={summary['score_tokens']}" if group == 'tool' else f" seconds={summary['seconds']}"))
     if '--json-out' in sys.argv:

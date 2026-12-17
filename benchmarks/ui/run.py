@@ -12,8 +12,9 @@ Three groups, each run through the repo's own agents (scripts/local-web-agent.py
 - mac: Calculator tasks, checked on the result the app shows (accessibility text). Needs macOS and cua-driver.
 - vscode (only with --driver vscode): VS Code's own web server (`code serve-web`, started once per run) in a
   headless agent-browser, so no window opens; checked on the files it writes in a throwaway workspace. Its
-  first run fetches the VS Code server into ~/.cache/local-agent-tools/vscode-serve-web. --vscode-desktop
-  uses the desktop app instead (isolated profile over its debugging port), which opens a window and takes focus.
+  first run fetches the VS Code server into ~/.cache/local-agent-tools/vscode-serve-web. AI features are off in
+  every VS Code run and Copilot, GitHub and sign-in buttons are refused, so no click opens the user's browser.
+  --vscode-desktop uses the desktop app instead (isolated profile over its debugging port), which opens a window and takes focus.
 
 The default run is web and mac. Each row splits its time into model replies and the rest (browser work and
 settle waits), so a slow run says which to fix.
@@ -42,6 +43,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import fixture  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
 
 TASKS = HERE / 'tasks.json'
 WEB_AGENT = ROOT / 'scripts/local-web-agent.py'
@@ -51,6 +54,23 @@ AGENT_BROWSER = os.environ.get('AGENT_BROWSER') or os.path.expanduser(
 VSCODE = os.environ.get('VSCODE_CLI') or shutil.which('code') or \
     '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
 DENY = r'\b(delete|remove|reset|uninstall|sign ?(in|out|up)|log ?(in|out)|buy|pay)\b'  # Save, Next, Confirm allowed
+# VS Code's built-in chat offers "Continue with GitHub" and Copilot setup on a fresh profile; a click there opens
+# the user's own default browser (on GitHub's Copilot page). Test runs refuse those clicks and turn AI features off.
+VSCODE_DENY = DENY[:-3] + r'|copilot|continue with|github|google|apple|ai features|use ai|set ?up|accounts?)\b'
+VSCODE_SETTINGS = {
+    'chat.disableAIFeatures': True,  # hides chat and inline suggestions and disables the Copilot extensions
+    'workbench.startupEditor': 'none',
+    'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    'workbench.tips.enabled': False,
+    'workbench.welcomePage.walkthroughs.openOnInstall': False,
+    'workbench.enableExperiments': False,
+    'security.workspace.trust.enabled': False,
+    'telemetry.telemetryLevel': 'off',
+    'update.mode': 'none',
+    'extensions.autoUpdate': False,
+    'extensions.autoCheckUpdates': False,
+    'extensions.ignoreRecommendations': True,
+}
 TASK_SECONDS = 300
 
 
@@ -106,7 +126,7 @@ def web_case(task, work, args):
     fixture.reset(folder)
     server, url = fixture.serve(folder)
     try:
-        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
+        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': VSCODE_DENY,
                     'expect_file': {'path': 'state.txt', 'contains': task['state']}}
         argv = [WEB_AGENT, '--url', url, '--max-steps', args.max_steps, '--session', f'ui-suite-{os.getpid()}']
         result = agent(argv + (['--eyes'] if args.eyes else []), scenario, folder)
@@ -157,7 +177,7 @@ class ServeWeb:
         cache.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen([VSCODE, 'serve-web', '--host', '127.0.0.1', '--port', str(port),
                                       '--connection-token', token, '--accept-server-license-terms',
-                                      '--server-data-dir', str(cache)],
+                                      '--server-data-dir', str(cache)], env=vscode_env(),
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         # The first run downloads the server, so allow it two minutes.
         if not wait_port(f'http://127.0.0.1:{port}/?tkn={token}', 120):
@@ -187,9 +207,16 @@ SERVE_WEB = ServeWeb()
 def vscode_workspace(work):
     root = work / 'vscode'
     shutil.rmtree(root, ignore_errors=True)
-    (root / 'workspace').mkdir(parents=True)
+    (root / 'workspace/.vscode').mkdir(parents=True)
     (root / 'workspace/draft.txt').write_text('draft text\n')
+    # Workspace settings reach the web workbench too, whose user settings live in browser storage.
+    (root / 'workspace/.vscode/settings.json').write_text(json.dumps({'chat.disableAIFeatures': True}, indent=2) + '\n')
     return root
+
+
+def vscode_env():
+    """No link a test run follows may open the user's own browser."""
+    return dict(os.environ, BROWSER='none')
 
 
 def vscode_case(task, work, args):
@@ -201,7 +228,7 @@ def vscode_case(task, work, args):
                 'evidence': 'code serve-web did not answer within 120 s (try --vscode-desktop)'}
     root = vscode_workspace(work)
     url = base + '&folder=' + urllib.parse.quote(str((root / 'workspace').resolve()))
-    scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
+    scenario = {'name': task['name'], 'goal': task['goal'], 'deny': VSCODE_DENY,
                 'expect_file': {'path': str(root / task['file']), 'contains': task['contains']}}
     return agent([WEB_AGENT, '--url', url, '--isolated', '--max-steps', args.max_steps,
                   '--session', f'ui-suite-vscode-{os.getpid()}-{time.monotonic_ns()}'], scenario, root)
@@ -209,20 +236,23 @@ def vscode_case(task, work, args):
 
 def vscode_desktop_case(task, work, args):
     root = vscode_workspace(work)
+    # macOS caps a socket path at 103 bytes and VS Code puts its sockets in the user-data folder, so a folder
+    # under the long system temp path makes it exit with listen EINVAL: keep it short, under /tmp.
+    short = Path(tempfile.mkdtemp(prefix='lat-vsc-', dir='/tmp' if os.path.isdir('/tmp') else None))
+    (root / 'user-data').symlink_to(short, target_is_directory=True)
     for name in ('user-data/User', 'extensions'):
-        (root / name).mkdir(parents=True)
-    (root / 'user-data/User/settings.json').write_text('{\n  "workbench.startupEditor": "none",\n'
-                                                       '  "security.workspace.trust.enabled": false\n}\n')
+        (root / name).mkdir(parents=True, exist_ok=True)
+    (root / 'user-data/User/settings.json').write_text(json.dumps(VSCODE_SETTINGS, indent=2) + '\n')
     port = free_port()
-    proc = subprocess.Popen([VSCODE, '--user-data-dir', str(root / 'user-data'), '--extensions-dir',
+    proc = subprocess.Popen([VSCODE, '--user-data-dir', str(short), '--extensions-dir',
                              str(root / 'extensions'), '--disable-extensions', '--new-window', '--wait',
-                             f'--remote-debugging-port={port}', str(root / 'workspace')],
+                             f'--remote-debugging-port={port}', str(root / 'workspace')], env=vscode_env(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         if not wait_port(f'http://127.0.0.1:{port}/json/version', 40):
             return {'verdict': 'SKIP', 'steps': 0, 'seconds': 0, 'evidence': 'isolated VS Code did not open its port'}
         time.sleep(3)  # the workbench renders after the port opens
-        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY,
+        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': VSCODE_DENY,
                     'expect_file': {'path': str(root / task['file']), 'contains': task['contains']}}
         return agent([WEB_AGENT, '--cdp', str(port), '--isolated', '--max-steps', args.max_steps,
                       '--session', f'ui-suite-vscode-{os.getpid()}'], scenario, root)
@@ -232,6 +262,7 @@ def vscode_desktop_case(task, work, args):
         except OSError:
             pass
         proc.wait(timeout=20)
+        shutil.rmtree(short, ignore_errors=True)
 
 
 class Stopping:
@@ -265,9 +296,12 @@ def main():
         work = Path(tmp)
         for name in ('web', 'mac'):
             (work / name).mkdir()
+        live.phase_start('ui', [t['name'] for t in tasks])
         for task in tasks:
             head = {'name': task['name'], 'tier': task['tier'], 'kind': task['driver']}
             reason = missing(task['driver'])
+            if not reason:
+                live.item_start(task['name'])
             if reason:
                 rows.append({**head, 'ok': False, 'skipped': reason})
             else:
@@ -286,11 +320,15 @@ def main():
             detail = row.get('skipped') or (f"{row['steps']} steps{model}" +
                                             ('' if row['ok'] else f" {row['evidence'][:120]}"))
             print(f"{status:<5} {row.get('seconds', ''):>6} {row['name']}  {detail}", flush=True)
+            live.item_end(row['name'], 'skip' if row.get('skipped') else ('pass' if row['ok'] else 'fail'),
+                          row.get('seconds'), detail)
     run = [r for r in rows if not r.get('skipped')]
     summary = {'group': 'ui', 'passed': sum(r['ok'] for r in run), 'total': len(run),
                'skipped': len(rows) - len(run), 'seconds': round(time.time() - start), 'cases': rows,
                'model_seconds': round(sum(r.get('model_seconds') or 0 for r in run), 1),
                'eyes_max_side': os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280') if args.eyes else None}
+    live.phase_end(f"passed {summary['passed']} of {summary['total']}, {summary['skipped']} skipped, "
+                   f"{summary['seconds']} s (model {summary['model_seconds']} s)")
     print(f"passed={summary['passed']}/{summary['total']} skipped={summary['skipped']} seconds={summary['seconds']}"
           f" model_seconds={summary['model_seconds']}")
     if args.json_out:

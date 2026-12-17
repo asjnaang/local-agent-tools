@@ -45,6 +45,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 SUITES = {  # name: (script relative to the repo, extra args, kind)
@@ -104,7 +107,7 @@ def machine():
             'ram_gb': int(mem) // 2**30 if mem.isdigit() else None}
 
 
-def run_suite(suite, root=ROOT, env=None):
+def run_suite(suite, root=ROOT, env=None, phase=None):
     script, extra, _ = SUITES[suite]
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / 'result.json'
@@ -113,7 +116,8 @@ def run_suite(suite, root=ROOT, env=None):
         if native.is_file() and 'AGENTIC_MEDIA_NATIVE' not in os.environ:
             shared['AGENTIC_MEDIA_NATIVE'] = str(native)
         proc = subprocess.run([sys.executable, str(root / script), *extra, '--json-out', str(out)], cwd=root,
-                              capture_output=True, text=True, env={**os.environ, **shared, **(env or {})})
+                              capture_output=True, text=True,
+                              env={**os.environ, **shared, **(env or {}), **({'BENCH_LIVE_PHASE': phase} if phase else {})})
         if not out.exists():
             print(proc.stdout[-2000:] + proc.stderr[-2000:], file=sys.stderr)
             print(f'record: {suite} produced no result (exit {proc.returncode})', file=sys.stderr)
@@ -148,7 +152,7 @@ def base_result(suite, ref):
             (work / '.venv').symlink_to(ROOT / '.venv')
         shutil.rmtree(work / 'benchmarks', ignore_errors=True)
         shutil.copytree(ROOT / 'benchmarks', work / 'benchmarks', ignore=shutil.ignore_patterns('__pycache__'))
-        data, _ = run_suite(suite, root=work)
+        data, _ = run_suite(suite, root=work, phase=f'base {ref}')
         return {'commit': sha[:7], **tool_result(data)}
     finally:
         subprocess.run(['git', 'worktree', 'remove', '--force', str(work)], cwd=ROOT, capture_output=True)
@@ -248,8 +252,8 @@ def served(model):
 
 def model_result(suite, model, repeat, url):
     runs = []
-    for _ in range(repeat):
-        data, proc = run_suite(suite, env={'ASK_MODEL': model})
+    for i in range(repeat):
+        data, proc = run_suite(suite, env={'ASK_MODEL': model}, phase=f'run {i + 1} of {repeat}')
         if proc.returncode not in (0, 1):
             print(proc.stderr[-2000:], file=sys.stderr)
             sys.exit(2)
@@ -368,6 +372,13 @@ def main():
     path = HISTORY / f'{a.suite}.jsonl'
     rows = kept(load(path))
     known, runs = [], None
+    plan = live.planned_names(rows)
+    phases = ([f'run {i + 1} of {a.repeat}' for i in range(a.repeat)] if kind == 'model' else
+              ([f'base {a.base}'] if a.base else []) + ['this tree'])
+    os.environ['BENCH_LIVE_DIR'] = str(live.folder())  # a --base worktree writes to this tree's temp/
+    live.session_start(a.suite + (f' · {a.model}' if a.model and kind == 'model' else ''),
+                       [{'label': ph, 'suite': a.suite, 'items': plan} for ph in phases],
+                       command='record.py ' + ' '.join(sys.argv[1:]))
     if kind == 'model':
         if not a.model:
             p.error(f'{a.suite} needs --model')
@@ -389,7 +400,7 @@ def main():
             result['notes'] = a.notes
     else:
         prev = base_result(a.suite, a.base) if a.base else (rows[-1] if rows else None)
-        data, proc = run_suite(a.suite)
+        data, proc = run_suite(a.suite, phase='this tree')
         result = tool_result(data)
         bad, known = tool_regressions(result, prev, kind == 'strict')
         if proc.returncode not in (0, 1):
@@ -423,6 +434,15 @@ def main():
             print(f'skipped (tool missing on this machine): {name}')
     for b in bad:
         print(('ACCEPTED ' if a.accept else 'REGRESSION ') + b, file=sys.stderr)
+    live.session_end(f"passed {result['passed']} of {result['total']}; " +
+                     (f'{len(bad)} regression(s)' + (' accepted' if a.accept else '') if bad else 'no regressions') +
+                     ('' if a.no_save else f'; saved to {shown(path)}'))
+    if not a.no_save and not os.environ.get('BENCH_NO_REPORT'):
+        try:
+            import report
+            print(report.guidance(*report.write()))
+        except Exception as error:  # the advice page must never fail a benchmark run
+            print(f'report: not written ({error})', file=sys.stderr)
     return 0 if not bad or a.accept else 1
 
 
