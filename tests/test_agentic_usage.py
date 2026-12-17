@@ -329,7 +329,7 @@ class RetroTests(unittest.TestCase):
         self.assertRegex(line, r"^this session: ~[\d,]+ tokens kept out of context by 1 local tool call \(~")
         data = json.loads(self.retro("--json").stdout)
         self.assertEqual(data["line"], line)
-        self.assertEqual(self.retro().stdout.strip().splitlines()[-1], line)  # last line of the full retro
+        self.assertNotIn("this session:", self.retro().stdout)  # the full retro stays as long as before
 
     def test_line_without_local_tools(self):
         self.session("l2", calls=[("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400)])

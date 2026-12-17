@@ -1616,7 +1616,6 @@ def main(argv=None):
             print(savings_line(report))
         else:
             print_retro(report, previous)
-            print(savings_line(report))
         if args.save:
             record = json.dumps({"date": datetime.now().isoformat(timespec="seconds"),
                                  "harness": chosen["harness"], "id": chosen["id"],
