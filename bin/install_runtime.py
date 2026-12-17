@@ -28,21 +28,27 @@ def command_line_tools():
 
 
 def check_prerequisites():
-    """Hard requirements only: Apple Silicon, Apple's Command Line Tools, uv. Each with its fix.
-    Python 3.12 is not a prerequisite: uv provides it (into ~/.local/share/uv) if it is missing."""
-    if platform.system() != 'Darwin' or platform.machine() != 'arm64':
-        raise SystemExit('Setup supports Apple Silicon Macs only.')
+    """Hard requirements only, each with its fix. Apple Silicon Mac: Apple's Command Line Tools and
+    uv. Linux: uv; the core tools are plain Python, and the Mac-only parts (on-device OCR, the MLX
+    model runtime) are skipped. Python 3.12 is not a prerequisite: uv provides it if it is missing."""
+    system = platform.system()
+    mac = system == 'Darwin' and platform.machine() == 'arm64'
+    if not mac and system != 'Linux':
+        raise SystemExit('Setup supports Apple Silicon Macs and Linux.')
     missing = []
-    if not command_line_tools():
+    if mac and not command_line_tools():
         missing.append("Apple Command Line Tools: run  xcode-select --install  (Apple's installer opens)")
     if not shutil.which('uv'):
-        missing.append('uv: run  brew install uv  (or see https://docs.astral.sh/uv/getting-started/installation/)')
+        fix = 'brew install uv' if mac else 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+        missing.append(f'uv: run  {fix}  (or see https://docs.astral.sh/uv/getting-started/installation/)')
     if missing:
         raise SystemExit('Missing prerequisites:\n  ' + '\n  '.join(missing) + '\nInstall them, then run setup again.')
 
 
 def ocr_support():
     """(True, '') when the on-device OCR adapter can be built: macOS 26+ with its SDK and swiftc."""
+    if platform.system() != 'Darwin':
+        return False, 'macOS only (Apple Vision); use OCRmyPDF and Tesseract instead'
     if int(platform.mac_ver()[0].split('.')[0] or 0) < 26:
         return False, 'needs macOS 26 or later'
     if not shutil.which('swiftc'):

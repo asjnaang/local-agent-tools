@@ -372,7 +372,35 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertNotIn('3.12', message)
 
     def test_older_macos_installs_without_ocr(self):
-        with patch.object(installer.platform, 'mac_ver', return_value=('15.6', ('', '', ''), '')):
+        with patch.object(installer.platform, 'system', return_value='Darwin'), \
+             patch.object(installer.platform, 'mac_ver', return_value=('15.6', ('', '', ''), '')):
             supported, why = installer.ocr_support()
         self.assertFalse(supported)
         self.assertIn('macOS 26', why)
+
+    def test_linux_needs_only_uv(self):
+        with patch.object(installer.platform, 'system', return_value='Linux'), \
+             patch.object(installer.platform, 'machine', return_value='x86_64'), \
+             patch.object(installer, 'command_line_tools', return_value=False), \
+             patch.object(installer.shutil, 'which', return_value='/usr/bin/uv'):
+            installer.check_prerequisites()  # no Apple tools asked for
+        with patch.object(installer.platform, 'system', return_value='Linux'), \
+             patch.object(installer.shutil, 'which', return_value=None):
+            with self.assertRaises(SystemExit) as raised:
+                installer.check_prerequisites()
+        self.assertIn('astral.sh/uv/install.sh', str(raised.exception))
+        self.assertNotIn('xcode-select', str(raised.exception))
+
+    def test_linux_skips_native_ocr(self):
+        with patch.object(installer.platform, 'system', return_value='Linux'):
+            supported, why = installer.ocr_support()
+        self.assertFalse(supported)
+        self.assertIn('macOS only', why)
+
+    def test_intel_mac_and_windows_still_refused(self):
+        for system, machine in (('Darwin', 'x86_64'), ('Windows', 'AMD64')):
+            with patch.object(installer.platform, 'system', return_value=system), \
+                 patch.object(installer.platform, 'machine', return_value=machine):
+                with self.assertRaises(SystemExit) as raised:
+                    installer.check_prerequisites()
+            self.assertIn('Apple Silicon Macs and Linux', str(raised.exception))
