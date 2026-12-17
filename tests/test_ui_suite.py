@@ -80,6 +80,22 @@ class UISuiteTests(unittest.TestCase):
                 for text in bad:
                     self.assertNotRegex(text, task['expect'])
 
+    def test_a_locked_screen_is_skipped_not_failed(self):
+        self.assertTrue(ui.screen_locked({'history': ['1. tap x', "2. keys keys = '12*7=' FAILED screen_locked"]}))
+        self.assertTrue(ui.screen_locked({'evidence': "12. scroll scroll FAILED screen_locked"}))
+        self.assertFalse(ui.screen_locked({'evidence': '12. tap text "2" (on screen)', 'history': ['1. keys FAILED refused']}))
+
+    def test_a_server_that_answers_with_an_http_error_is_up(self):
+        # code serve-web answers the token URL with a redirect to a cookie-only page: urllib sees 403.
+        import urllib.error
+        def refuse(url, timeout=None):
+            raise urllib.error.HTTPError(url, 403, 'Forbidden', {}, None)
+        with unittest.mock.patch.object(ui.urllib.request, 'urlopen', refuse):
+            self.assertTrue(ui.wait_port('http://127.0.0.1:1/?tkn=x', 1))
+        with unittest.mock.patch.object(ui.urllib.request, 'urlopen', unittest.mock.Mock(side_effect=ConnectionRefusedError())), \
+                unittest.mock.patch.object(ui.time, 'sleep', lambda s: None):
+            self.assertFalse(ui.wait_port('http://127.0.0.1:1/', 0.01))
+
     def test_tasks_are_well_formed(self):
         for task in ui.load():
             with self.subTest(task=task['name']):
