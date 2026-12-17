@@ -17,3 +17,6 @@ computer-use/trials/*
 *.vsix
 outputs/
 *.bak-*
+
+# Fix logs are kept outside this repo
+FIX-LOG.md
