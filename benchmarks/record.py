@@ -302,20 +302,23 @@ def model_result(suite, model, repeat, url):
     cases = {}
     for i, first in enumerate(runs[0]['cases']):
         tries = [r['cases'][i] for r in runs]
-        times = [t['seconds'] for t in tries if 'seconds' in t]
-        cases[first['name']] = {'ok': all(t['ok'] for t in tries), 'passes': sum(t['ok'] for t in tries),
+        ran = [t for t in tries if not t.get('skipped')]  # a skipped try (locked screen) measured nothing
+        times = [t['seconds'] for t in ran if 'seconds' in t]
+        cases[first['name']] = {'ok': bool(ran) and all(t['ok'] for t in ran), 'passes': sum(t['ok'] for t in ran),
                                 'seconds': statistics.median(times) if times else None,
-                                **{k: first[k] for k in ('tier', 'kind', 'skipped') if k in first}}
-    return {'model': model, 'server': url, 'repeat': repeat, 'passed': sum(c['ok'] for c in cases.values()),
-            'total': len(cases), 'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases,
-            **machine()}, runs
+                                **{k: first[k] for k in ('tier', 'kind') if k in first},
+                                **({} if ran else {'skipped': first['skipped']})}
+    measured = [c for c in cases.values() if not c.get('skipped')]
+    return {'model': model, 'server': url, 'repeat': repeat, 'passed': sum(c['ok'] for c in measured),
+            'total': len(measured), 'skipped': len(cases) - len(measured),
+            'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases, **machine()}, runs
 
 
 def model_regressions(result, prev, ref, max_slowdown):
     bad, known = [], []
     before = prev['cases'] if prev else {}
     for name, c in result['cases'].items():
-        if c['ok']:
+        if c['ok'] or c.get('skipped'):
             continue
         if name in before and not before[name]['ok']:
             known.append(name)
@@ -325,7 +328,8 @@ def model_regressions(result, prev, ref, max_slowdown):
             bad.append(f'{name}: fails ({c["passes"]}/{result["repeat"]}) with no earlier pass to compare')
     if ref:
         for name, c in ref['cases'].items():
-            if c['ok'] and not result['cases'].get(name, {}).get('ok'):
+            mine = result['cases'].get(name, {})
+            if c['ok'] and not mine.get('ok') and not mine.get('skipped'):
                 bad.append(f"{name}: passes on {ref['model']}, not on {result['model']}")
         if result['seconds'] > max_slowdown * ref['seconds']:
             bad.append(f"median {result['seconds']}s > {max_slowdown} x {ref['model']} {ref['seconds']}s")
@@ -479,7 +483,8 @@ def main():
         print(f'known failure (fails in the reference too): {name}')
     for name, c in result['cases'].items():
         if c.get('skipped'):
-            print(f'skipped (tool missing on this machine): {name}')
+            why = c['skipped'] if isinstance(c['skipped'], str) else 'tool missing on this machine'
+            print(f'skipped ({why}): {name}')
     for b in bad:
         print(('ACCEPTED ' if a.accept else 'REGRESSION ') + b, file=sys.stderr)
     new = [b for b in bad if 'no earlier pass' in b]

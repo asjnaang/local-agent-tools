@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,6 +84,25 @@ class AskRegressions(unittest.TestCase):
     def test_known_failure_is_reported_not_fatal(self):
         bad, known = record.model_regressions(ask_row('m', 10, x=False), ask_row('m', 10, x=False), None, 1.25)
         self.assertEqual((bad, known), ([], ['x']))
+
+    def test_skipped_case_is_neither_failure_nor_counted(self):
+        row = ask_row('m', 10, x=True)
+        row['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
+        ref = ask_row('ref', 10, x=True, locked=True)
+        bad, known = record.model_regressions(row, None, ref, 1.25)
+        self.assertEqual((bad, known), ([], []))
+
+    def test_merged_runs_skip_only_when_every_run_skipped(self):
+        ran = {'name': 'c', 'ok': True, 'seconds': 2}
+        locked = {'name': 'c', 'ok': False, 'skipped': 'the screen was locked'}
+        runs = iter([{'cases': [ran], 'seconds': 5}, {'cases': [locked], 'seconds': 4}])
+        with mock.patch.object(record, 'run_suite', lambda *a, **k: (next(runs), mock.Mock(returncode=0))):
+            result, _ = record.model_result('ui', 'm', 2, 'u')
+        self.assertEqual((result['passed'], result['total'], result['cases']['c'].get('skipped')), (1, 1, None))
+        runs = iter([{'cases': [locked], 'seconds': 5}, {'cases': [locked], 'seconds': 4}])
+        with mock.patch.object(record, 'run_suite', lambda *a, **k: (next(runs), mock.Mock(returncode=0))):
+            result, _ = record.model_result('ui', 'm', 2, 'u')
+        self.assertEqual((result['passed'], result['total'], result['skipped']), (0, 0, 1))
 
     def test_first_run_failure_is_fatal(self):
         bad, _ = record.model_regressions(ask_row('m', 10, x=False), None, None, 1.25)
