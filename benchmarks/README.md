@@ -44,7 +44,13 @@ benchmarks on their own machine:
   command that would settle a missing check.
 - **Every case:** filters for failed, flaky and skipped, the history of each case, and for model suites
   the steps and what the model said when it missed.
-- **What to change next,** this machine's hardware and tools, and the run history.
+- **Benchmark versions:** every saved run is stamped with its model setup (the roster version, its pick per job
+  for this memory, the model under test and its runtime). Name a round with `--setup "2026-12 candidates"`
+  (or `BENCH_SETUP`); runs with the same name and roster compare as one version.
+- A case that has never passed is marked "never passed yet" and kept apart from cases that got worse, with a
+  plain reading of the miss (used every step, claimed done but the app disagreed, left out a fact).
+- **What to change next** (including a model suite the default passes in full, which can no longer rank
+  models on accuracy), this machine's hardware and tools, and the run history.
 
 The page reloads its data by itself while a run goes and after it ends. `python3 benchmarks/report.py`
 rewrites it any time. `BENCH_LIVE=0` turns live progress off; `BENCH_NO_REPORT=1` skips rewriting the

@@ -188,5 +188,37 @@ class PromotionTests(unittest.TestCase):
         self.assertIn("load('live/live.js'", page)
 
 
+class VersionTests(unittest.TestCase):
+    def test_setup_stamp_names_the_version_and_keeps_candidates_in_one_round(self):
+        record = load('record_stamp', 'benchmarks/record.py')
+        a = record.setup_stamp('2026-12 candidates', 64, 'a/model', 'mlx')
+        b = record.setup_stamp('2026-12 candidates', 64, 'b/model', 'llama.cpp')
+        c = record.setup_stamp('2027-01 candidates', 64, 'a/model', 'mlx')
+        self.assertEqual(a['id'], b['id'])
+        self.assertNotEqual(a['id'], c['id'])
+        self.assertEqual(a['tested'], 'a/model')
+        self.assertIn('agent', a['picks'])
+
+    def test_report_tells_never_passed_from_got_worse_and_groups_versions(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get('AGENTIC_BENCH_DIR')
+            os.environ['AGENTIC_BENCH_DIR'] = d
+            try:
+                report = load('report_versions', 'benchmarks/report.py')
+                rows = [model_row('D', 10, {'a': True, 'b': True, 'c': False}), model_row('D', 10, {'a': False, 'b': False, 'c': False})]
+                rows[1]['setup'] = {'id': 'abc12345', 'name': 'round 2', 'picks': {'agent': 'D'}}
+                (Path(d) / 'ask.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                suites = report.suite_views()
+                sets = report.setups(suites)
+            finally:
+                if old is None:
+                    os.environ.pop('AGENTIC_BENCH_DIR')
+                else:
+                    os.environ['AGENTIC_BENCH_DIR'] = old
+            self.assertEqual({c['name']: c['never'] for c in suites['ask']['cases']}, {'a': False, 'b': False, 'c': True})
+            self.assertEqual({g['id'] for g in sets}, {'abc12345', 'before-versions'})
+            self.assertEqual([g['name'] for g in sets if g['id'] == 'abc12345'], ['round 2'])
+
+
 if __name__ == '__main__':
     unittest.main()

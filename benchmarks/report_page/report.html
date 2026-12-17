@@ -122,7 +122,7 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
 <div class="top"><nav>
   <a href="#live">Live run</a><a href="#summary">Where it stands</a><a href="#roles">Model per job</a>
   <a href="#models">Model results</a><a href="#promote">Promote?</a><a href="#cases">Every case</a>
-  <a href="#advice">What to change</a><a href="#machine">This machine</a><a href="#history">History</a>
+  <a href="#advice">What to change</a><a href="#setups">Setups</a><a href="#machine">This machine</a><a href="#history">History</a>
   <span class="state" id="state"></span>
 </nav></div>
 <main>
@@ -135,6 +135,7 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
 
   <h2 id="summary">Where the setup stands</h2>
   <p class="lead">The latest saved run of each suite. A case counts as passed only when every repeat passed. The line under each card is the pass rate over its saved runs.</p>
+  <div id="headline" class="card" style="margin-bottom:12px;font-size:16px"></div>
   <div id="summary-box" class="grid g4"></div>
 
   <h2 id="roles">Which model does which job</h2>
@@ -165,6 +166,10 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
   <h2 id="advice">What to change next</h2>
   <p class="lead">Ranked. Each suggestion names the result or fact behind it and the command that acts on it.</p>
   <ol class="advice" id="advice-box"></ol>
+
+  <h2 id="setups">Benchmark versions: which model setup each run used</h2>
+  <p class="lead">Every saved run is stamped with its model setup: the roster version, the model it picks for each job on this memory, and the model under test. Runs with the same setup compare directly; a new setup is a new benchmark version. Name one with <code>--setup "2026-12 candidates"</code>.</p>
+  <div class="tablewrap" id="setups-box"></div>
 
   <h2 id="machine">This machine</h2>
   <div id="machine-box" class="grid g3"></div>
@@ -301,16 +306,31 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
     var c = function (s) { return cs.filter(function (x) { return x === s; }).length; };
     return '<div class="bar">' + seg(c('pass'), n, 'g') + seg(c('flaky'), n, 'w') + seg(c('fail'), n, 'b') + seg(c('skip'), n, 's') + '</div>';
   }
+  function renderHeadline() {
+    var S = R.suites || {}, ok = [], worse = [], fresh = [];
+    Object.keys(S).forEach(function (n) { var v = S[n], bad = v.cases.filter(function (c) { return c.s === 'fail' || c.s === 'flaky'; });
+      var nv = bad.filter(function (c) { return c.never; });
+      if (!bad.length) ok.push(v.title); else if (nv.length === bad.length) fresh.push(v.title + ' (' + nv.length + ')'); else worse.push(v.title + ' (' + (bad.length - nv.length) + ')'); });
+    var h = [];
+    if (ok.length) h.push('<span style="color:var(--good)">✓</span> <b>Passing:</b> ' + esc(ok.join(', ')) + '.');
+    if (worse.length) h.push('<span style="color:var(--bad)">✕</span> <b>Cases that passed before and fail now:</b> ' + esc(worse.join(', ')) + '. Look at these first.');
+    if (fresh.length) h.push('<span style="color:var(--warn)">!</span> <b>Cases that have never passed yet:</b> ' + esc(fresh.join(', ')) +
+      '. Nothing got worse here; these are new or still unsolved, and "Every case" says whether the model or the test setup is the likely cause.');
+    $('headline').innerHTML = h.length ? h.join('<br>') : '<span class="muted">No saved runs yet.</span>';
+  }
   function renderSummary() {
+    renderHeadline();
     var S = R.suites || {}, names = Object.keys(S);
     if (!names.length) { $('summary-box').innerHTML = '<p class="empty">No saved runs yet. Start with:</p>' + cmd('python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'); return; }
     $('summary-box').innerHTML = names.map(function (n) {
       var v = S[n], r = v.rows[v.rows.length - 1], p = v.prev != null ? v.rows[v.prev] : null;
       var fails = v.cases.filter(function (c) { return c.s === 'fail'; }).length, flaky = v.cases.filter(function (c) { return c.s === 'flaky'; }).length;
       var skips = v.cases.filter(function (c) { return c.s === 'skip'; }).length;
-      var tone = r.regressions.length && v.kind === 'tool' ? 'bad' : fails || flaky ? 'warn' : skips ? 'skip' : 'good';
+      var never = v.cases.filter(function (c) { return c.never; }).length, worse = fails + flaky - never;
+      var tone = r.regressions.length && v.kind === 'tool' ? 'bad' : worse ? 'bad' : never ? 'warn' : skips ? 'skip' : 'good';
       var status = r.regressions.length && v.kind === 'tool' ? r.regressions.length + ' regression(s)' :
-        fails || flaky ? (fails + flaky) + ' not passing' : skips ? skips + ' skipped' : 'all pass';
+        worse ? worse + ' not passing' + (never ? ', ' + never + ' never passed' : '') :
+        never ? never + ' never passed yet' : skips ? skips + ' skipped' : 'all pass';
       var delta = p && p.passed != null ? r.passed - p.passed : null;
       var extra = v.kind === 'tool' ? (r.tokens != null ? r.tokens + ' tokens' : '') :
         (r.seconds != null ? dur(r.seconds) : '') + (r.repeat ? ' · ' + r.repeat + ' repeats' : '');
@@ -421,8 +441,10 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
         if (d.missing) said += '<div class="said">Missing: ' + esc(d.missing.join(', ')) + '</div>';
         if (d.guessed) said += '<div class="said">Guessed: ' + esc(d.guessed.join(', ')) + '</div>';
         var res = c.s === 'skip' ? 'skipped' : model && c.p != null ? c.p + ' of ' + last.repeat + ' repeats' : WORD[c.s];
+        if (c.hint) said = '<div class="said" style="color:var(--ink)"><b>' + esc(c.hint) + '</b></div>' + said;
         return '<tr><td>' + esc(c.name) + (c.tier || c.kind ? '<div class="small muted">' + esc([c.kind, c.tier].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
-          '<td><span class="cell ' + c.s + '">' + esc(res) + '</span></td><td><span class="hist">' + c.hist.map(function (h) {
+          '<td><span class="cell ' + c.s + '">' + esc(res) + '</span>' + (c.never ? '<div class="small muted nowrap">never passed yet' +
+            (c.since ? ', in suite since ' + esc(c.since) : '') + '</div>' : '') + '</td><td><span class="hist">' + c.hist.map(function (h) {
             var r = v.rows[h.i]; return '<i class="' + h.s + '" title="' + esc(r.date + (r.model ? ' · ' + short(r.model) : '') + ' · ' + WORD[h.s]) + '"></i>'; }).join('') + '</span></td>' +
           '<td class="num">' + (model ? (c.sec != null ? dur(c.sec) : '') : (c.t != null ? c.t : '')) + '</td>' + (model ? '<td>' + said + '</td>' : '') + '</tr>';
       }).join('') + '</tbody></table>';
@@ -432,6 +454,22 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
     $('advice-box').innerHTML = A.length ? A.map(function (a) {
       return '<li><b>' + esc(a.title) + '</b><div class="small muted">' + esc(a.because) + '</div>' + cmd(a.command) + '</li>'; }).join('') :
       '<li><b>Nothing to change right now.</b><div class="small muted">Every suite ran recently and passed.</div></li>';
+  }
+  function renderSetups() {
+    var G = R.setups || [];
+    if (!G.length) { $('setups-box').innerHTML = '<p class="empty" style="padding:12px">No saved runs yet.</p>'; return; }
+    var suites = Object.keys(R.suites || {});
+    $('setups-box').innerHTML = '<table><thead><tr><th>Setup</th><th>Dates</th><th>Models per job</th>' + suites.map(function (n) {
+      return '<th class="hide-sm">' + esc(R.suites[n].title) + '</th>'; }).join('') + '</tr></thead><tbody>' + G.map(function (g) {
+      var picks = g.picks ? Object.keys(g.picks).filter(function (k) { return g.picks[k]; }).map(function (k) {
+        return esc(k) + ': <b>' + esc(short(g.picks[k])) + '</b>'; }).join('<br>') : '<span class="muted">not stamped (runs before versioning)</span>';
+      var tested = g.models.length ? '<div class="small muted">tested: ' + g.models.map(function (m) { return esc(short(m)); }).join(', ') + '</div>' : '';
+      return '<tr><td><b>' + esc(g.name || (g.id === 'before-versions' ? 'Before versioning' : 'setup ' + g.id)) + '</b>' +
+        (g.id !== 'before-versions' ? '<div class="mono small muted">' + esc(g.id) + (g.roster ? ' · roster ' + esc(g.roster) : '') + '</div>' : '') + '</td>' +
+        '<td class="small nowrap">' + esc(g.first) + (g.last !== g.first ? ' to ' + esc(g.last) : '') + '<div class="muted">' + g.runs + ' runs</div></td>' +
+        '<td class="small">' + picks + tested + '</td>' + suites.map(function (n) { var x = g.suites[n];
+          return '<td class="hide-sm">' + (x ? '<b>' + esc(x.passed) + ' / ' + esc(x.total) + '</b><div class="small muted">' + esc(x.date) + '</div>' : '<span class="muted">–</span>') + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</tbody></table>';
   }
   function renderMachine() {
     var hw = R.machine || {}, sw = R.software || {}, about = sw.about || {};
@@ -452,12 +490,13 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
     var all = [], S = R.suites || {};
     Object.keys(S).forEach(function (n) { S[n].rows.forEach(function (r) { all.push({n: n, r: r}); }); });
     all.sort(function (a, b) { return (b.r.date || '').localeCompare(a.r.date || '') || b.r.i - a.r.i; });
-    $('history-box').innerHTML = all.length ? '<table><thead><tr><th>Date</th><th>Suite</th><th>Model</th><th>Result</th><th class="num">Tokens / time</th><th class="hide-sm">Notes</th></tr></thead><tbody>' +
+    $('history-box').innerHTML = all.length ? '<table><thead><tr><th>Date</th><th>Suite</th><th>Model</th><th>Result</th><th class="num">Tokens / time</th><th class="hide-sm">Setup</th><th class="hide-sm">Notes</th></tr></thead><tbody>' +
       all.slice(0, 60).map(function (x) { var r = x.r;
         return '<tr><td class="nowrap">' + esc(r.date) + '</td><td>' + esc((S[x.n] || {}).title || x.n) + '</td><td class="small">' + esc(short(r.model) || 'tools at ' + (r.commit || '')) +
           (r.base ? '<div class="muted">base ' + esc(r.base) + '</div>' : '') + '</td><td style="min-width:120px"><b>' + esc(r.passed) + ' / ' + esc(r.total) + '</b>' +
           (r.regressions.length ? ' ' + chip(r.regressions.length + ' regression', x.n === 'traps' || x.n === 'efficiency' ? 'bad' : 'warn') : '') + resultBar(r) + '</td>' +
-          '<td class="num">' + (r.tokens != null ? r.tokens + ' tok' : '') + (r.seconds != null ? ' ' + dur(r.seconds) : '') + '</td><td class="small muted hide-sm">' + esc(r.notes) + '</td></tr>';
+          '<td class="num">' + (r.tokens != null ? r.tokens + ' tok' : '') + (r.seconds != null ? ' ' + dur(r.seconds) : '') + '</td><td class="small mono muted hide-sm">' +
+          esc(r.setup ? (r.setup.name || r.setup.id) : '') + '</td><td class="small muted hide-sm">' + esc(r.notes) + '</td></tr>';
       }).join('') + '</tbody></table>' + (all.length > 60 ? '<p class="small muted" style="padding:0 12px">Showing the newest 60 of ' + all.length + ' runs.</p>' : '') :
       '<p class="empty" style="padding:12px">No saved runs yet.</p>';
   }
@@ -467,7 +506,7 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
       'Updated ' + when(R.written) + ' on commit <code>' + esc(R.commit) + '</code>. Every number comes from <code>temp/benchmarks/*.jsonl</code> on this machine; nothing here leaves it.';
     $('footer').innerHTML = 'Rerun any suite and this page updates itself. <code>python3 benchmarks/record.py show</code> lists the raw runs; <code>python3 benchmarks/report.py</code> rewrites this page. ' +
       'This page names no person, host or home folder.';
-    renderMachine(); renderLive(); renderSummary(); renderRoles(); renderModels(); renderPromote(); renderCases(); renderAdvice(); renderHistory();
+    renderMachine(); renderLive(); renderSummary(); renderRoles(); renderModels(); renderPromote(); renderCases(); renderAdvice(); renderSetups(); renderHistory();
   }
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-copy],[data-tab],[data-filter],[data-suite]'); if (!t) return;
