@@ -103,7 +103,8 @@ class UISuiteTests(unittest.TestCase):
     def test_default_run_leaves_vscode_out_and_reports_model_time(self):
         self.assertEqual({t['driver'] for t in ui.load(drivers=['web', 'mac'])}, {'web', 'mac'})
         out = self.dir / 'r.json'
-        env = {**os.environ, 'AGENT_BROWSER': str(self.dir / 'no-such-browser')}
+        # No browser and no cua-driver on PATH: both groups are skipped, so the run stays offline and fast.
+        env = {**os.environ, 'AGENT_BROWSER': str(self.dir / 'no-such-browser'), 'PATH': '/usr/bin:/bin'}
         subprocess.run([sys.executable, str(ROOT / 'benchmarks/ui/run.py'), '--json-out', str(out)],
                        capture_output=True, text=True, env=env, timeout=60)
         data = json.loads(out.read_text())
