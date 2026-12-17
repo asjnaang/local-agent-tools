@@ -139,9 +139,9 @@ class AdvicePageTests(unittest.TestCase):
                     self.assertNotIn(private, json.dumps(data))
 
 
-def model_row(model, seconds, cases, prompt='p1', suite_hash='s1', repeat=2):
+def model_row(model, seconds, cases, prompt='p1', suite_hash='s1', repeat=2, runtime='rt'):
     return {'suite': 'ask', 'date': '2026-01-02', 'commit': 'abc', 'model': model, 'repeat': repeat,
-            'suite_hash': suite_hash, 'config': {'prompt_hash': prompt, 'suite_hash': suite_hash, 'runtime': 'rt'},
+            'suite_hash': suite_hash, 'config': {'prompt_hash': prompt, 'suite_hash': suite_hash, 'runtime': runtime},
             'passed': sum(cases.values()), 'total': len(cases), 'seconds': seconds, 'regressions': [],
             'cases': {n: {'ok': ok, 'passes': repeat if ok else 0, 'seconds': 1} for n, ok in cases.items()}}
 
@@ -180,6 +180,25 @@ class PromotionTests(unittest.TestCase):
         v = self.verdict([model_row('D', 100, {'a': True}), model_row('D', 100, {'a': True}),
                           model_row('C', 50, {'a': True}, prompt='p2'), model_row('C', 50, {'a': True}, prompt='p2')])
         self.assertEqual(v['verdict'], 'not comparable', v)
+
+    def test_a_speed_gain_inside_the_noise_holds(self):  # 20 % faster, but the default's own runs differ by 40 s
+        both = {'a': True}
+        v = self.verdict([model_row('D', 80, both), model_row('D', 120, both),
+                          model_row('C', 80, both), model_row('C', 82, both)])
+        self.assertEqual(v['verdict'], 'hold', v)
+
+    def test_one_saved_row_a_side_shows_no_spread_so_no_speed_win(self):
+        both = {'a': True}
+        v = self.verdict([model_row('D', 100, both, repeat=4), model_row('C', 50, both, repeat=4)])
+        self.assertEqual(v['verdict'], 'hold', v)
+
+    def test_only_the_latest_config_of_a_model_counts(self):  # an old slow runtime must not flatter the candidate
+        both = {'a': True}
+        v = self.verdict([model_row('D', 300, both, runtime='old'), model_row('D', 300, both, runtime='old'),
+                          model_row('D', 100, both, runtime='new'), model_row('D', 101, both, runtime='new'),
+                          model_row('C', 98, both), model_row('C', 99, both)])
+        self.assertEqual(v['verdict'], 'hold', v)
+        self.assertEqual(v['default']['seconds'], 101, v)
 
     def test_page_loads_nothing_from_the_network(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
