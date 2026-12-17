@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Benchmark run</title>
+<!-- The full report (../report.html) shows the live run with every result; this page sends you there and keeps a
+     small live panel in case the report has not been written yet. -->
+<script>
+  (function () { var r = new XMLHttpRequest(); try { r.open('HEAD', '../report.html', false); r.send(); } catch (e) {}
+    if (location.protocol === 'file:' || r.status === 200) location.replace('../report.html#live'); })();
+</script>
 <style>
   body { margin: 0; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; background: Canvas; color: CanvasText; }
   main { max-width: 64rem; margin: 0 auto; padding: 1.25rem; }
@@ -11,7 +17,8 @@
 </style>
 </head>
 <body>
-<main><div id="bench-live"><p>Waiting for a benchmark run. Start one with <code>python3 benchmarks/record.py ...</code>; this page updates by itself.</p></div></main>
+<main><p><a href="../report.html#live">Open the full benchmark report</a></p>
+<div id="bench-live"><p>Waiting for a benchmark run. Start one with <code>python3 benchmarks/record.py ...</code>; this page updates by itself.</p></div></main>
 <script src="panel.js" data-bench-live></script>
 </body>
 </html>

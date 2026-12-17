@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI setup: benchmark report</title>
+<!-- Written by benchmarks/report.py. The facts are in report-data.js beside this file; a run in progress is in
+     live/live.js. Both are plain script files so the page works from file:// with no server. -->
+<style>
+:root { color-scheme: light dark;
+  --bg:#f5f6f8; --card:#fff; --ink:#18202b; --muted:#5b6574; --line:#dde1e7; --soft:#eef1f5;
+  --good:#16794a; --good-bg:#e3f5ea; --bad:#b42318; --bad-bg:#fde8e6; --warn:#a15c07; --warn-bg:#fdf1dc;
+  --skip:#6b7280; --skip-bg:#eceef1; --run:#2463c9; --run-bg:#e3edfb; --accent:#2463c9; }
+@media (prefers-color-scheme: dark) { :root {
+  --bg:#0f1318; --card:#171c23; --ink:#e6e9ee; --muted:#98a2b1; --line:#2a313b; --soft:#1e252e;
+  --good:#5bd08f; --good-bg:#133022; --bad:#ff8a7a; --bad-bg:#3a1a17; --warn:#f2b45a; --warn-bg:#36290f;
+  --skip:#9aa3b0; --skip-bg:#232a33; --run:#79a8ff; --run-bg:#172742; --accent:#79a8ff; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1180px; margin:0 auto; padding:24px 20px 64px; }
+h1 { font-size:clamp(24px,3.4vw,32px); margin:0 0 4px; letter-spacing:-.01em; }
+h2 { font-size:20px; margin:36px 0 6px; scroll-margin-top:64px; }
+h3 { font-size:16px; margin:0 0 6px; }
+p { margin:.3rem 0 .8rem; } .lead { color:var(--muted); max-width:78ch; }
+code, .mono { font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:var(--soft); padding:1px 5px; border-radius:5px; }
+.muted { color:var(--muted); } .small { font-size:13px; } .nowrap { white-space:nowrap; }
+.top { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line); }
+.top nav { max-width:1180px; margin:0 auto; padding:8px 20px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.top nav a { color:var(--ink); text-decoration:none; font-size:13px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); }
+.top nav a:hover { border-color:var(--accent); }
+.top nav .state { margin-left:auto; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
+.chip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:12.5px; font-weight:600;
+  background:var(--soft); color:var(--muted); white-space:nowrap; }
+.chip.good { background:var(--good-bg); color:var(--good); } .chip.bad { background:var(--bad-bg); color:var(--bad); }
+.chip.warn { background:var(--warn-bg); color:var(--warn); } .chip.run { background:var(--run-bg); color:var(--run); }
+.chip.skip { background:var(--skip-bg); color:var(--skip); }
+.dot { width:8px; height:8px; border-radius:50%; background:currentColor; display:inline-block; }
+.chip.run .dot { animation:pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity:.25; } }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+.grid { display:grid; gap:12px; }
+.g2 { grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); }
+.g3 { grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
+.g4 { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); }
+table { width:100%; border-collapse:collapse; font-size:13.5px; }
+th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+tr:last-child td { border-bottom:0; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+.bar { height:8px; border-radius:99px; background:var(--soft); overflow:hidden; display:flex; }
+.bar > span { display:block; height:100%; }
+.bar .g { background:var(--good); } .bar .b { background:var(--bad); } .bar .w { background:var(--warn); }
+.bar .s { background:var(--skip); opacity:.5; } .bar .r { background:var(--run); animation:pulse 1.2s infinite; }
+.big { font-size:30px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; line-height:1.1; }
+.big small { font-size:15px; color:var(--muted); font-weight:500; }
+/* live */
+.live-head { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; }
+.live-nums { display:grid; grid-template-columns:repeat(4,minmax(80px,1fr)); gap:10px; margin:12px 0; }
+.live-nums div { background:var(--soft); border-radius:10px; padding:8px 10px; }
+.live-nums b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+.live-nums span { font-size:12px; color:var(--muted); }
+.now { border-left:4px solid var(--run); background:var(--run-bg); border-radius:10px; padding:10px 14px; margin:10px 0; }
+.now.done { border-color:var(--good); background:var(--good-bg); } .now.stopped { border-color:var(--bad); background:var(--bad-bg); }
+.phases { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); margin-top:10px; }
+.items { list-style:none; margin:6px 0 0; padding:0; max-height:420px; overflow:auto; }
+.items li { display:grid; grid-template-columns:22px 1fr auto; gap:6px; padding:5px 2px; border-bottom:1px solid var(--line); font-size:13.5px; }
+.items li:last-child { border-bottom:0; }
+.items li .d { grid-column:2 / 4; color:var(--muted); font-size:12.5px; margin-top:-2px; overflow-wrap:anywhere; }
+.ic { width:18px; height:18px; border-radius:50%; display:inline-grid; place-items:center; font-size:11px; font-weight:700; color:#fff; margin-top:2px; }
+.ic.pass { background:var(--good); } .ic.fail, .ic.error, .ic.stopped { background:var(--bad); } .ic.skip, .ic.not-run { background:var(--skip); }
+.ic.running { background:var(--run); animation:pulse 1.2s infinite; } .ic.queued { background:transparent; border:2px solid var(--line); }
+.ic.flaky { background:var(--warn); }
+/* summary */
+.suite .row { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.spark { width:100%; height:38px; display:block; margin-top:6px; }
+.delta.up { color:var(--good); } .delta.down { color:var(--bad); }
+/* roles */
+.role .model { font-size:17px; font-weight:700; overflow-wrap:anywhere; }
+.ev { list-style:none; padding:0; margin:8px 0 0; font-size:13.5px; }
+.ev li { display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-top:1px dashed var(--line); }
+/* matrix */
+.cell { display:inline-block; min-width:38px; text-align:center; padding:1px 6px; border-radius:6px; font-weight:600; font-size:12.5px; }
+.cell.pass { background:var(--good-bg); color:var(--good); } .cell.fail { background:var(--bad-bg); color:var(--bad); }
+.cell.flaky { background:var(--warn-bg); color:var(--warn); } .cell.skip { background:var(--skip-bg); color:var(--skip); }
+.cell.none { color:var(--muted); }
+/* promotion */
+.rules { counter-reset:r; list-style:none; padding:0; margin:8px 0 0; display:grid; gap:6px; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); }
+.rules li { counter-increment:r; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px 8px 36px; position:relative; font-size:13.5px; }
+.rules li::before { content:counter(r); position:absolute; left:10px; top:8px; width:18px; height:18px; border-radius:50%; background:var(--soft); text-align:center; font-size:12px; font-weight:700; line-height:18px; }
+.checks { list-style:none; padding:0; margin:6px 0 0; font-size:13.5px; }
+.checks li { display:grid; grid-template-columns:20px 1fr; gap:6px; padding:3px 0; }
+.checks .y { color:var(--good); font-weight:700; } .checks .n { color:var(--bad); font-weight:700; }
+.verdict { font-size:20px; font-weight:700; }
+.verdict.good { color:var(--good); } .verdict.bad { color:var(--bad); } .verdict.warn { color:var(--warn); }
+/* cases */
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+.tabs button, .filters button { font:inherit; font-size:13px; padding:4px 11px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+.tabs button[aria-pressed=true], .filters button[aria-pressed=true] { background:var(--ink); color:var(--card); border-color:var(--ink); }
+.filters { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
+.hist { display:flex; gap:3px; align-items:center; }
+.hist i { width:9px; height:14px; border-radius:3px; display:inline-block; background:var(--soft); }
+.hist i.pass { background:var(--good); } .hist i.fail { background:var(--bad); } .hist i.flaky { background:var(--warn); } .hist i.skip { background:var(--skip); opacity:.5; }
+.said { font-size:12.5px; color:var(--muted); overflow-wrap:anywhere; max-width:520px; }
+/* advice */
+.advice { list-style:none; padding:0; margin:0; display:grid; gap:10px; counter-reset:a; }
+.advice li { counter-increment:a; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px 12px 46px; position:relative; }
+.advice li::before { content:counter(a); position:absolute; left:14px; top:12px; width:22px; height:22px; border-radius:50%; background:var(--accent); color:var(--card); text-align:center; font-weight:700; font-size:13px; line-height:22px; }
+.cmd { display:flex; gap:6px; align-items:center; margin-top:6px; }
+.cmd code { flex:1; padding:6px 8px; overflow-x:auto; white-space:pre; display:block; }
+.cmd button { font:inherit; font-size:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; cursor:pointer; }
+details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+.empty { color:var(--muted); font-style:italic; }
+footer { margin-top:40px; color:var(--muted); font-size:13px; }
+@media (max-width:640px) { .live-nums { grid-template-columns:repeat(2,1fr); } .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<div class="top"><nav>
+  <a href="#live">Live run</a><a href="#summary">Where it stands</a><a href="#roles">Model per job</a>
+  <a href="#models">Model results</a><a href="#promote">Promote?</a><a href="#cases">Every case</a>
+  <a href="#advice">What to change</a><a href="#machine">This machine</a><a href="#history">History</a>
+  <span class="state" id="state"></span>
+</nav></div>
+<main>
+  <h1>Local AI setup: benchmark report</h1>
+  <p class="lead" id="intro">Loading…</p>
+  <div class="chips" id="machine-chips"></div>
+
+  <h2 id="live">Live run</h2>
+  <div id="live-box" class="card"><p class="empty">No run information yet.</p></div>
+
+  <h2 id="summary">Where the setup stands</h2>
+  <p class="lead">The latest saved run of each suite. A case counts as passed only when every repeat passed. The line under each card is the pass rate over its saved runs.</p>
+  <div id="summary-box" class="grid g4"></div>
+
+  <h2 id="roles">Which model does which job</h2>
+  <p class="lead">The model the roster picks for this machine's memory, whether a local server has it loaded now, and the suites that measured it.</p>
+  <div id="roles-box" class="grid g2"></div>
+
+  <h2 id="models">How each model did</h2>
+  <p class="lead">Runs compare only when they share the suite version and the prompt version. Each row is one model with one setup. <span class="chip good">default</span> marks the roster pick.</p>
+  <div id="models-box"></div>
+
+  <h2 id="promote">Can a measured model replace the default?</h2>
+  <p class="lead">A candidate replaces the default only when it passes all five checks on every model suite where both ran:</p>
+  <ol class="rules">
+    <li>Two or more runs of each side, on the same suite and prompt version.</li>
+    <li>It keeps every case the default passes.</li>
+    <li>It passes at least as many cases.</li>
+    <li>It is at most <b id="slow">1.25×</b> slower.</li>
+    <li>It is better at something: a case the default fails, or at least <b id="fast">15 %</b> faster.</li>
+  </ol>
+  <div id="promote-box" class="grid g2" style="margin-top:12px"></div>
+
+  <h2 id="cases">Every case</h2>
+  <p class="lead">Each square in the history is one saved run, oldest on the left. For model suites the row shows what the model said or did when it missed.</p>
+  <div class="tabs" id="case-tabs"></div>
+  <div class="filters" id="case-filters"></div>
+  <div class="tablewrap" id="cases-box"></div>
+
+  <h2 id="advice">What to change next</h2>
+  <p class="lead">Ranked. Each suggestion names the result or fact behind it and the command that acts on it.</p>
+  <ol class="advice" id="advice-box"></ol>
+
+  <h2 id="machine">This machine</h2>
+  <div id="machine-box" class="grid g3"></div>
+
+  <h2 id="history">Run history</h2>
+  <div class="tablewrap" id="history-box"></div>
+
+  <footer id="footer"></footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  var R = null, L = null, caseSuite = null, caseFilter = 'attention', lastLiveStatus = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+  function short(m) { return m ? String(m).split('/').pop() : ''; }
+  function when(iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return esc(iso);
+    return d.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); }
+  function clock(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' :
+    d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'}); }
+  function dur(s) { if (s == null || isNaN(s)) return ''; s = Math.max(0, Math.round(s));
+    if (s < 60) return s + ' s'; var m = Math.floor(s / 60); if (m < 60) return m + ' min ' + (s % 60) + ' s';
+    return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+  function since(iso) { return iso ? (Date.now() - new Date(iso).getTime()) / 1000 : null; }
+  function chip(text, tone, dot) { return '<span class="chip ' + (tone || '') + '">' + (dot ? '<i class="dot"></i>' : '') + esc(text) + '</span>'; }
+  var ICON = {pass: '✓', fail: '✕', error: '!', stopped: '■', skip: '–', 'not run': '–', running: '', queued: '', flaky: '½', unknown: '?'};
+  function icon(s) { var k = String(s || 'queued').replace(' ', '-'); return '<span class="ic ' + esc(k) + '">' + (ICON[s] || '') + '</span>'; }
+  var WORD = {pass: 'passed', fail: 'failed', flaky: 'passed some repeats', skip: 'skipped', error: 'error'};
+
+  function load(src, done) { var s = document.createElement('script'); s.src = src + '?t=' + Date.now();
+    s.onload = function () { s.remove(); done && done(true); }; s.onerror = function () { s.remove(); done && done(false); };
+    document.head.appendChild(s); }
+
+  /* ---------- live ---------- */
+  function liveState() {
+    var st = window.BENCH_LIVE || null; if (!st || !st.started) return null;
+    var stale = st.status === 'running' && since(st.beat) > (st.beat_seconds || 5) * 4 + 15;
+    return {st: st, status: stale ? 'stopped' : st.status, stale: stale};
+  }
+  function expected(suite, name, fallback) {
+    var cs = R && R.suites && R.suites[suite] && R.suites[suite].case_seconds;
+    return cs && cs[name] != null ? cs[name] : fallback;
+  }
+  function renderLive() {
+    var box = $('live-box'), info = liveState(), stateEl = $('state');
+    if (!info) { box.innerHTML = '<p class="empty">No run has written progress here yet. Start one, and this section fills in as it goes:</p>' +
+      cmd('python3 benchmarks/record.py efficiency') ; stateEl.innerHTML = chip('idle', 'skip'); return; }
+    var st = info.st, status = info.status, items = [], phases = st.phases || [];
+    phases.forEach(function (p) { (p.items || []).forEach(function (it) { items.push({p: p, it: it}); }); });
+    var count = function (f) { return items.filter(function (x) { return f(x.it.status); }).length; };
+    var done = count(function (s) { return ['pass', 'fail', 'skip', 'error', 'flaky', 'stopped', 'unknown'].indexOf(s) >= 0; });
+    var failed = count(function (s) { return s === 'fail' || s === 'error'; });
+    var passed = count(function (s) { return s === 'pass'; });
+    var skipped = count(function (s) { return s === 'skip'; });
+    var left = count(function (s) { return s === 'queued' || s === 'running'; });
+    var total = items.length;
+    var running = items.filter(function (x) { return x.it.status === 'running'; })[0];
+    var tone = status === 'running' ? 'run' : status === 'done' ? (failed ? 'warn' : 'good') : 'bad';
+    var label = status === 'running' ? 'running' : status === 'done' ? 'finished' : info.stale ?
+      'stopped: no update since ' + clock(st.beat) : 'stopped before it finished';
+    stateEl.innerHTML = chip(status === 'running' ? 'run in progress' : 'last run ' + (status === 'done' ? 'finished' : 'stopped'), tone, status === 'running');
+    // time left: history medians per case, else the average of finished items in this run
+    var fin = items.filter(function (x) { return x.it.seconds != null; });
+    var avg = fin.length ? fin.reduce(function (a, x) { return a + x.it.seconds; }, 0) / fin.length : null;
+    var eta = 0, known = 0;
+    items.forEach(function (x) { if (x.it.status !== 'queued' && x.it.status !== 'running') return;
+      var e = expected(x.p.suite, x.it.name, avg); if (e == null) return; known++;
+      eta += x.it.status === 'running' ? Math.max(e - (since(x.it.started) || 0), 0) : e; });
+    var meta = st.meta || {}, m = [];
+    if (meta.model) m.push('<b>Model</b> ' + esc(short(meta.model)) + ' <span class="muted mono">' + esc(meta.model) + '</span>');
+    if (meta.runtime) m.push('<b>Runtime</b> ' + esc(meta.runtime));
+    if (meta.repeat && meta.repeat > 1) m.push('<b>Repeats</b> ' + esc(meta.repeat));
+    if (meta.base) m.push('<b>Compared with</b> ' + esc(meta.base));
+    if (meta.against) m.push('<b>Against</b> ' + esc(short(meta.against)));
+    var elapsed = (st.ended && status !== 'running') ? (new Date(st.ended) - new Date(st.started)) / 1000 : since(st.started);
+    var h = '<div class="live-head"><div><h3 style="font-size:19px">' + esc(st.title) + '</h3>' +
+      '<div class="small muted">Started ' + when(st.started) + ' · ' + (status === 'running' ? 'running for ' : 'took ') + dur(elapsed) +
+      (status === 'running' && known ? ' · about <b>' + dur(eta) + '</b> left' : '') + '</div>' +
+      (m.length ? '<div class="small" style="margin-top:4px">' + m.join(' &nbsp;·&nbsp; ') + '</div>' : '') +
+      '</div>' + chip(label, tone, status === 'running') + '</div>';
+    h += '<div class="bar" style="height:12px;margin-top:12px">' + seg(passed, total, 'g') + seg(failed, total, 'b') +
+      seg(skipped + count(function (s) { return s === 'stopped' || s === 'not run'; }), total, 's') + seg(running ? 1 : 0, total, 'r') + '</div>';
+    h += '<div class="live-nums"><div><b>' + done + ' / ' + total + '</b><span>finished</span></div><div><b>' + left +
+      '</b><span>left</span></div><div><b style="color:var(--good)">' + passed + '</b><span>passed</span></div><div><b style="color:' +
+      (failed ? 'var(--bad)' : 'inherit') + '">' + failed + '</b><span>failed' + (skipped ? ' · ' + skipped + ' skipped' : '') + '</span></div></div>';
+    if (status === 'running' && running) {
+      var e = expected(running.p.suite, running.it.name, null);
+      h += '<div class="now"><b>Now:</b> ' + esc(running.p.label) + ' · <b>' + esc(running.it.name) + '</b> · ' +
+        dur(since(running.it.started)) + (e ? ' <span class="muted">(usually about ' + dur(e) + ')</span>' : '') + '</div>';
+    } else if (status === 'running') {
+      h += '<div class="now">Preparing the next step…</div>';
+    } else {
+      h += '<div class="now ' + (status === 'done' ? 'done' : 'stopped') + '"><b>' + (status === 'done' ? 'Result:' : 'Stopped:') + '</b> ' +
+        esc(st.result || (info.stale ? 'the run stopped sending updates; it was probably closed or crashed' : 'the run ended early')) + '</div>';
+    }
+    if (st.command) h += '<div class="small muted">Command: <code>' + esc(st.command) + '</code></div>';
+    h += '<div class="phases">' + phases.map(function (p) {
+      var its = p.items || [], ok = its.filter(function (i) { return i.status === 'pass'; }).length;
+      return '<div class="card" style="padding:10px 12px"><div class="row" style="display:flex;justify-content:space-between;gap:6px">' +
+        '<h3>' + esc(p.label) + ' <span class="muted small">' + esc(p.suite) + '</span></h3>' + chip(p.status, toneOf(p.status)) + '</div>' +
+        '<div class="small muted">' + (p.summary ? esc(p.summary) : ok + ' of ' + its.length + ' passed so far') + '</div>' +
+        '<ul class="items">' + its.map(function (i) {
+          var right = i.status === 'running' ? dur(since(i.started)) : i.seconds != null ? dur(i.seconds) : '';
+          var fin = i.ended && ['queued', 'running'].indexOf(i.status) < 0 ? clock(i.ended) : '';
+          return '<li>' + icon(i.status) + '<span>' + esc(i.name) + '</span><span class="small muted nowrap">' + esc(right) +
+            (fin ? ' · ' + esc(fin) : '') + '</span>' + (i.detail ? '<span class="d">' + esc(i.detail) + '</span>' : '') + '</li>';
+        }).join('') + '</ul></div>';
+    }).join('') + '</div>';
+    var prev = st.previous || [];
+    if (prev.length) h += '<details style="margin-top:10px"><summary>Earlier runs on this machine (' + prev.length + ')</summary><ul class="small">' +
+      prev.map(function (p) { return '<li>' + when(p.started) + ': ' + esc(p.title) + ' · ' + esc(p.status === 'running' ? 'stopped before it finished' : p.status) +
+        (p.result ? ' · ' + esc(p.result) : '') + '</li>'; }).join('') + '</ul></details>';
+    box.innerHTML = h;
+  }
+  function seg(n, t, cls) { return n && t ? '<span class="' + cls + '" style="width:' + (100 * n / t) + '%"></span>' : ''; }
+  function toneOf(s) { return s === 'running' ? 'run' : s === 'done' ? 'good' : s === 'queued' ? 'skip' : 'bad'; }
+
+  /* ---------- report ---------- */
+  function cmd(text) { if (!text) return '';
+    return '<div class="cmd"><code>' + esc(text) + '</code><button type="button" data-copy="' + esc(text) + '">Copy</button></div>'; }
+  function spark(rows) {
+    var pts = rows.slice(-24).map(function (r) { return r.total ? r.passed / r.total : null; }).filter(function (v) { return v != null; });
+    if (pts.length < 2) return '';
+    var w = 200, h = 34, step = w / (pts.length - 1);
+    var d = pts.map(function (v, i) { return (i ? 'L' : 'M') + (i * step).toFixed(1) + ' ' + (h - 3 - v * (h - 6)).toFixed(1); }).join(' ');
+    var last = pts[pts.length - 1];
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+      '<circle cx="' + w + '" cy="' + (h - 3 - last * (h - 6)) + '" r="3" fill="var(--accent)"/></svg>';
+  }
+  function resultBar(r) {
+    var cs = Object.keys(r.cases || {}).map(function (k) { return r.cases[k].s; }), n = cs.length || 1;
+    var c = function (s) { return cs.filter(function (x) { return x === s; }).length; };
+    return '<div class="bar">' + seg(c('pass'), n, 'g') + seg(c('flaky'), n, 'w') + seg(c('fail'), n, 'b') + seg(c('skip'), n, 's') + '</div>';
+  }
+  function renderSummary() {
+    var S = R.suites || {}, names = Object.keys(S);
+    if (!names.length) { $('summary-box').innerHTML = '<p class="empty">No saved runs yet. Start with:</p>' + cmd('python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'); return; }
+    $('summary-box').innerHTML = names.map(function (n) {
+      var v = S[n], r = v.rows[v.rows.length - 1], p = v.prev != null ? v.rows[v.prev] : null;
+      var fails = v.cases.filter(function (c) { return c.s === 'fail'; }).length, flaky = v.cases.filter(function (c) { return c.s === 'flaky'; }).length;
+      var skips = v.cases.filter(function (c) { return c.s === 'skip'; }).length;
+      var tone = r.regressions.length && v.kind === 'tool' ? 'bad' : fails || flaky ? 'warn' : skips ? 'skip' : 'good';
+      var status = r.regressions.length && v.kind === 'tool' ? r.regressions.length + ' regression(s)' :
+        fails || flaky ? (fails + flaky) + ' not passing' : skips ? skips + ' skipped' : 'all pass';
+      var delta = p && p.passed != null ? r.passed - p.passed : null;
+      var extra = v.kind === 'tool' ? (r.tokens != null ? r.tokens + ' tokens' : '') :
+        (r.seconds != null ? dur(r.seconds) : '') + (r.repeat ? ' · ' + r.repeat + ' repeats' : '');
+      return '<a class="card suite" href="#cases" data-suite="' + esc(n) + '" style="text-decoration:none;color:inherit">' +
+        '<div class="row"><h3>' + esc(v.title) + '</h3>' + chip(status, tone) + '</div>' +
+        '<div class="big">' + esc(r.passed) + '<small> / ' + esc(r.total) + '</small>' +
+        (delta ? ' <span class="small delta ' + (delta > 0 ? 'up' : 'down') + '">' + (delta > 0 ? '+' : '') + delta + '</span>' : '') + '</div>' +
+        resultBar(r) + spark(v.rows) +
+        '<div class="small muted">' + esc(r.date) + (r.model ? ' · ' + esc(short(r.model)) : '') + (extra ? ' · ' + esc(extra) : '') + '</div></a>';
+    }).join('');
+  }
+  function renderRoles() {
+    var roles = R.roles || [];
+    if (!roles.length) { $('roles-box').innerHTML = '<p class="empty">The model roster could not be read on this machine.</p>'; return; }
+    $('roles-box').innerHTML = roles.map(function (r) {
+      var ev = (r.evidence || []).map(function (e) {
+        var res = e.passed == null ? '<span class="muted">not measured with this model yet</span>' :
+          '<b>' + e.passed + ' / ' + e.total + '</b> <span class="muted">· ' + e.repeat + ' repeats · ' + esc(e.date) + '</span>';
+        var others = e.others && e.others.length ? '<div class="small muted">also measured: ' + e.others.map(function (o) { return esc(short(o)); }).join(', ') + '</div>' : '';
+        var t = (R.suites[e.suite] || {}).title || e.suite;
+        return '<li><span>' + esc(t) + others + '</span><span class="nowrap">' + res + '</span></li>';
+      }).join('') || '<li><span class="muted">No suite measures this job yet; its choice rests on the roster note.</span></li>';
+      return '<div class="card role"><div class="small muted">' + esc(r.job) + '</div>' +
+        '<div class="model">' + (r.model ? esc(short(r.model)) : '<span class="muted">none for this memory size</span>') + '</div>' +
+        (r.model ? '<div class="mono muted">' + esc(r.model) + '</div>' : '') +
+        '<div class="chips">' + (r.model ? chip(r.served ? 'loaded on a local server now' : 'not loaded now', r.served ? 'good' : 'skip', r.served) : '') +
+        (r.min_ram_gb ? chip('needs ' + r.min_ram_gb + ' GB') : '') + (r.disk_gb ? chip(r.disk_gb + ' GB on disk') : '') +
+        (r.licence ? chip(r.licence, /NC/.test(r.licence) ? 'warn' : '') : '') + (r.runtime ? chip(r.runtime) : '') + '</div>' +
+        (r.note ? '<p class="small muted" style="margin:6px 0 0">' + esc(r.note) + '</p>' : '') +
+        '<div class="small" style="margin-top:6px">Used by <code>' + esc(r.commands) + '</code></div>' +
+        (r.optional ? '<div class="small muted">Optional larger model on this machine: ' + esc(short(r.optional)) + '</div>' : '') +
+        '<ul class="ev">' + ev + '</ul></div>';
+    }).join('');
+  }
+  function renderModels() {
+    var S = R.suites || {}, out = [];
+    Object.keys(S).forEach(function (n) {
+      var v = S[n]; if (v.kind !== 'model' || !v.groups.length) return;
+      var groups = v.groups;
+      var t = '<div class="card" style="margin-bottom:14px"><h3>' + esc(v.title) + '</h3><p class="small muted">' + esc(v.what) + '</p>' +
+        '<div style="overflow-x:auto"><table><thead><tr><th>Model</th><th>Setup</th><th class="num">Runs</th><th>Result (latest)</th><th class="num">Time</th><th class="hide-sm">Versions</th><th>Last</th></tr></thead><tbody>' +
+        groups.map(function (g) {
+          var last = v.rows[g.rows[g.rows.length - 1]], isDef = g.model === R.default_agent;
+          var range = g.best !== g.worst ? ' <span class="muted small">(' + g.worst + '–' + g.best + ' over runs)</span>' : '';
+          return '<tr><td><b>' + esc(short(g.model)) + '</b> ' + (isDef ? chip('default', 'good') : '') + '</td>' +
+            '<td class="small">' + esc(g.runtime || '') + (g.notes ? '<div class="muted">' + esc(g.notes) + '</div>' : '') + '</td>' +
+            '<td class="num">' + g.runs + '</td><td style="min-width:150px"><b>' + g.passed + ' / ' + g.total + '</b>' + range + resultBar(last) + '</td>' +
+            '<td class="num">' + (g.median_seconds != null ? dur(g.median_seconds) : '') + (g.spread_seconds ? '<div class="small muted">± ' + dur(g.spread_seconds / 2) + '</div>' : '') + '</td>' +
+            '<td class="hide-sm mono small muted">suite ' + esc(g.suite_hash || '–') + '<br>prompt ' + esc(g.prompt || '–') + '</td><td class="small nowrap">' + esc(g.last) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+      // case matrix on the newest suite version: which model passes which case
+      var hash = groups[0].suite_hash, cols = groups.filter(function (g) { return g.suite_hash === hash; }).slice(0, 6);
+      if (cols.length > 1 || (cols[0] && cols[0].rows.length)) {
+        var lastRows = cols.map(function (g) { return v.rows[g.rows[g.rows.length - 1]]; });
+        var names = Object.keys(lastRows[0].cases);
+        t += '<details' + (cols.length > 1 ? ' open' : '') + '><summary>Case by case on suite version ' + esc(hash) + '</summary><div style="overflow-x:auto"><table><thead><tr><th>Case</th>' +
+          cols.map(function (g) { return '<th>' + esc(short(g.model)) + '<div class="small muted" style="text-transform:none">' + esc((g.notes || g.runtime || '').slice(0, 40)) + '</div></th>'; }).join('') +
+          '</tr></thead><tbody>' + names.map(function (cn) {
+            return '<tr><td>' + esc(cn) + '</td>' + lastRows.map(function (r) {
+              var c = r.cases[cn]; if (!c) return '<td><span class="cell none">–</span></td>';
+              var txt = c.s === 'skip' ? 'skip' : (c.p != null ? c.p + '/' + r.repeat : WORD[c.s]);
+              return '<td><span class="cell ' + c.s + '">' + esc(txt) + '</span>' + (c.sec != null ? ' <span class="small muted">' + dur(c.sec) + '</span>' : '') + '</td>';
+            }).join('') + '</tr>'; }).join('') + '</tbody></table></div></details>';
+      }
+      out.push(t + '</div>');
+    });
+    $('models-box').innerHTML = out.join('') || '<p class="empty">No model suite has a saved run yet. With a model server running:</p>' +
+      cmd('python3 benchmarks/record.py ask --model <served id> --repeat 2 --runtime "<engine and flags>"');
+  }
+  function renderPromote() {
+    $('slow').textContent = '1.25×';
+    var P = R.promotions || [];
+    if (!P.length) { $('promote-box').innerHTML = '<div class="card"><p class="empty">Only the default ' +
+      esc(short(R.default_agent) || 'model') + ' has been measured, so there is nothing to compare. Measure a candidate on the same suites:</p>' +
+      cmd('python3 benchmarks/record.py ask --model <candidate id> --repeat 2 --runtime "<flags>" --against ' + (R.default_agent || '<default id>')) + '</div>'; return; }
+    $('promote-box').innerHTML = P.map(function (p) {
+      return '<div class="card"><div class="small muted">' + esc(short(p.candidate)) + ' in place of ' + esc(short(p.default)) + '</div>' +
+        '<div class="verdict ' + p.tone + '">' + esc(p.overall) + '</div>' + p.suites.map(function (s) {
+          var t = (R.suites[s.suite] || {}).title || s.suite;
+          return '<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(t) + '</b>' +
+            chip(s.verdict, s.tone === 'good' ? 'good' : s.tone === 'bad' ? 'bad' : s.tone === 'warn' ? 'warn' : 'skip') + '</div>' +
+            '<div class="small muted">' + esc(s.why) + '</div>' +
+            (s.checks.length ? '<ul class="checks">' + s.checks.map(function (c) {
+              return '<li><span class="' + (c.ok ? 'y' : 'n') + '">' + (c.ok ? '✓' : '✕') + '</span><span>' + esc(c.label) + ' <span class="muted">· ' + esc(c.detail) + '</span></span></li>'; }).join('') + '</ul>' : '') +
+            (s.next ? cmd(s.next) : '') + '</div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+  var FILTERS = [['attention', 'Not passing'], ['all', 'All'], ['fail', 'Failed'], ['flaky', 'Some repeats'], ['skip', 'Skipped'], ['pass', 'Passed']];
+  function renderCases() {
+    var S = R.suites || {}, names = Object.keys(S);
+    if (!names.length) { $('cases-box').innerHTML = '<p class="empty" style="padding:12px">No saved runs yet.</p>'; return; }
+    if (!caseSuite || !S[caseSuite]) caseSuite = names.filter(function (n) { return S[n].cases.some(function (c) { return c.s !== 'pass'; }); })[0] || names[0];
+    $('case-tabs').innerHTML = names.map(function (n) {
+      var bad = S[n].cases.filter(function (c) { return c.s === 'fail' || c.s === 'flaky'; }).length;
+      return '<button type="button" data-tab="' + esc(n) + '" aria-pressed="' + (n === caseSuite) + '">' + esc(S[n].title) + (bad ? ' · ' + bad : '') + '</button>'; }).join('');
+    $('case-filters').innerHTML = FILTERS.map(function (f) {
+      return '<button type="button" data-filter="' + f[0] + '" aria-pressed="' + (f[0] === caseFilter) + '">' + f[1] + '</button>'; }).join('');
+    var v = S[caseSuite], last = v.rows[v.rows.length - 1], model = v.kind === 'model';
+    var cases = v.cases.filter(function (c) { return caseFilter === 'all' || (caseFilter === 'attention' ? c.s !== 'pass' : c.s === caseFilter); });
+    var head = '<div style="padding:10px 12px" class="small muted">' + esc(v.what) + ' Latest run ' + esc(last.date) + ' on commit ' + esc(last.commit || '') +
+      (last.model ? ' with ' + esc(short(last.model)) + (last.runtime ? ' (' + esc(last.runtime) + ')' : '') : '') + '.</div>';
+    if (!cases.length) { $('cases-box').innerHTML = head + '<p class="empty" style="padding:0 12px 12px">' + (caseFilter === 'attention' ? 'Every case passed.' : 'No case matches.') + '</p>'; return; }
+    $('cases-box').innerHTML = head + '<table><thead><tr><th>Case</th><th>Latest</th><th>History</th><th class="num">' + (model ? 'Time' : 'Tokens') + '</th>' +
+      (model ? '<th>What happened</th>' : '') + '</tr></thead><tbody>' + cases.map(function (c) {
+        var d = c.detail || {}, said = '';
+        if (d.said) said += '<div class="said">' + (d.steps != null ? '<b>' + d.steps + ' steps.</b> ' : '') + esc(d.said) + '</div>';
+        if (d.missing) said += '<div class="said">Missing: ' + esc(d.missing.join(', ')) + '</div>';
+        if (d.guessed) said += '<div class="said">Guessed: ' + esc(d.guessed.join(', ')) + '</div>';
+        var res = c.s === 'skip' ? 'skipped' : model && c.p != null ? c.p + ' of ' + last.repeat + ' repeats' : WORD[c.s];
+        return '<tr><td>' + esc(c.name) + (c.tier || c.kind ? '<div class="small muted">' + esc([c.kind, c.tier].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
+          '<td><span class="cell ' + c.s + '">' + esc(res) + '</span></td><td><span class="hist">' + c.hist.map(function (h) {
+            var r = v.rows[h.i]; return '<i class="' + h.s + '" title="' + esc(r.date + (r.model ? ' · ' + short(r.model) : '') + ' · ' + WORD[h.s]) + '"></i>'; }).join('') + '</span></td>' +
+          '<td class="num">' + (model ? (c.sec != null ? dur(c.sec) : '') : (c.t != null ? c.t : '')) + '</td>' + (model ? '<td>' + said + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function renderAdvice() {
+    var A = R.suggestions || [];
+    $('advice-box').innerHTML = A.length ? A.map(function (a) {
+      return '<li><b>' + esc(a.title) + '</b><div class="small muted">' + esc(a.because) + '</div>' + cmd(a.command) + '</li>'; }).join('') :
+      '<li><b>Nothing to change right now.</b><div class="small muted">Every suite ran recently and passed.</div></li>';
+  }
+  function renderMachine() {
+    var hw = R.machine || {}, sw = R.software || {}, about = sw.about || {};
+    $('machine-chips').innerHTML = [hw.chip, hw.ram_gb ? hw.ram_gb + ' GB memory' : '', hw.os, hw.free_disk_gb != null ? hw.free_disk_gb + ' GB free disk' : '']
+      .filter(Boolean).map(function (x) { return chip(x); }).join('');
+    var servers = (sw.servers || []).map(function (s) { return '<li>' + esc(s.label) + ' on port ' + esc(s.port) + ': ' +
+      (s.models || []).map(function (m) { return '<b>' + esc(short(m)) + '</b>'; }).join(', ') + '</li>'; }).join('') || '<li class="muted">No model server answers on this machine now.</li>';
+    var drivers = Object.keys(sw.drivers || {}).map(function (n) { var ok = sw.drivers[n];
+      return '<li>' + (ok ? '<span style="color:var(--good)">✓</span>' : '<span class="muted">–</span>') + ' <code>' + esc(n) + '</code> <span class="muted small">' + esc(about[n] || '') + '</span></li>'; }).join('');
+    var picks = R.models_for_this_memory || {};
+    $('machine-box').innerHTML = '<div class="card"><h3>Hardware</h3><ul class="small"><li>' + esc(hw.chip) + ' · ' + esc(hw.arch) + ' · ' + esc(hw.cores) + ' cores</li><li>' +
+      esc(hw.ram_gb) + ' GB memory</li><li>' + esc(hw.free_disk_gb) + ' GB free disk</li><li>' + esc(hw.os) + ' · Python ' + esc(hw.python) + '</li></ul></div>' +
+      '<div class="card"><h3>Model servers now</h3><ul class="small">' + servers + '</ul><h3>Roster picks for this memory</h3><ul class="small">' +
+      Object.keys(picks).map(function (k) { return '<li>' + esc(k) + ': ' + (picks[k] ? '<b>' + esc(short(picks[k])) + '</b>' : '<span class="muted">none</span>') + '</li>'; }).join('') + '</ul></div>' +
+      '<div class="card"><h3>Tools the suites use</h3><ul class="small" style="list-style:none;padding:0">' + drivers + '</ul></div>';
+  }
+  function renderHistory() {
+    var all = [], S = R.suites || {};
+    Object.keys(S).forEach(function (n) { S[n].rows.forEach(function (r) { all.push({n: n, r: r}); }); });
+    all.sort(function (a, b) { return (b.r.date || '').localeCompare(a.r.date || '') || b.r.i - a.r.i; });
+    $('history-box').innerHTML = all.length ? '<table><thead><tr><th>Date</th><th>Suite</th><th>Model</th><th>Result</th><th class="num">Tokens / time</th><th class="hide-sm">Notes</th></tr></thead><tbody>' +
+      all.slice(0, 60).map(function (x) { var r = x.r;
+        return '<tr><td class="nowrap">' + esc(r.date) + '</td><td>' + esc((S[x.n] || {}).title || x.n) + '</td><td class="small">' + esc(short(r.model) || 'tools at ' + (r.commit || '')) +
+          (r.base ? '<div class="muted">base ' + esc(r.base) + '</div>' : '') + '</td><td style="min-width:120px"><b>' + esc(r.passed) + ' / ' + esc(r.total) + '</b>' +
+          (r.regressions.length ? ' ' + chip(r.regressions.length + ' regression', x.n === 'traps' || x.n === 'efficiency' ? 'bad' : 'warn') : '') + resultBar(r) + '</td>' +
+          '<td class="num">' + (r.tokens != null ? r.tokens + ' tok' : '') + (r.seconds != null ? ' ' + dur(r.seconds) : '') + '</td><td class="small muted hide-sm">' + esc(r.notes) + '</td></tr>';
+      }).join('') + '</tbody></table>' + (all.length > 60 ? '<p class="small muted" style="padding:0 12px">Showing the newest 60 of ' + all.length + ' runs.</p>' : '') :
+      '<p class="empty" style="padding:12px">No saved runs yet.</p>';
+  }
+  function renderAll() {
+    if (!R) { $('intro').textContent = 'No report data yet. Run python3 benchmarks/report.py, or any benchmark, to write it.'; renderLive(); return; }
+    $('intro').innerHTML = 'Benchmarks of the local tools and local models on this machine: what each job uses, what passed, which model does better, and what to change next. ' +
+      'Updated ' + when(R.written) + ' on commit <code>' + esc(R.commit) + '</code>. Every number comes from <code>temp/benchmarks/*.jsonl</code> on this machine; nothing here leaves it.';
+    $('footer').innerHTML = 'Rerun any suite and this page updates itself. <code>python3 benchmarks/record.py show</code> lists the raw runs; <code>python3 benchmarks/report.py</code> rewrites this page. ' +
+      'This page names no person, host or home folder.';
+    renderMachine(); renderLive(); renderSummary(); renderRoles(); renderModels(); renderPromote(); renderCases(); renderAdvice(); renderHistory();
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-copy],[data-tab],[data-filter],[data-suite]'); if (!t) return;
+    if (t.dataset.copy != null) { (navigator.clipboard ? navigator.clipboard.writeText(t.dataset.copy) : Promise.reject()).then(function () { t.textContent = 'Copied'; setTimeout(function () { t.textContent = 'Copy'; }, 1200); }, function () {}); return; }
+    if (t.dataset.tab) { caseSuite = t.dataset.tab; renderCases(); return; }
+    if (t.dataset.filter) { caseFilter = t.dataset.filter; renderCases(); return; }
+    if (t.dataset.suite) { caseSuite = t.dataset.suite; caseFilter = 'all'; renderCases(); }
+  });
+  function tick() {
+    load('live/live.js', function () {
+      var info = liveState(), status = info ? info.status : null;
+      if (lastLiveStatus === 'running' && status !== 'running') load('report-data.js', function () { R = window.BENCH_REPORT || R; renderAll(); });
+      lastLiveStatus = status; renderLive();
+      setTimeout(tick, status === 'running' ? 2000 : 10000);
+    });
+  }
+  load('report-data.js', function () { R = window.BENCH_REPORT || null; renderAll(); tick();
+    setInterval(function () { load('report-data.js', function () { var n = window.BENCH_REPORT; if (n && (!R || n.written !== R.written)) { R = n; renderAll(); } }); }, 30000); });
+  setInterval(function () { if (lastLiveStatus === 'running') renderLive(); }, 1000);
+})();
+</script>
+</body>
+</html>

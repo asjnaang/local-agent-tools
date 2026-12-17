@@ -7,12 +7,13 @@
 record.py writes it after every run. It reads this machine's hardware (chip, memory, cores, free disk, OS),
 which local runtimes, model servers and UI drivers it has, and the latest saved run of each suite under
 temp/benchmarks/ (gitignored), then ranks suggestions; each names the measurement or fact behind it and the
-command to act on it. The page also shows the live panel of a run in progress. It names no user, host or home
-folder, so it can be shared. Nothing is installed, started or downloaded. Python 3.9 compatible.
+command to act on it. The page (benchmarks/report_page/report.html, copied beside report-data.js) also shows
+which model does which job, every model's results side by side, whether a measured model can replace the
+default, each case's history, and a run in progress live (live/live.js). It names no user, host or home folder,
+so it can be shared. Nothing is installed, started or downloaded. Python 3.9 compatible.
 """
 import argparse
 import datetime
-import html
 import json
 import os
 from pathlib import Path
@@ -113,9 +114,16 @@ def suggest(hw, sw, latest, picks, commit):
                     'No benchmark has been saved on this machine yet.',
                     'python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'))
     for suite, row in latest.items():
-        if row.get('regressions'):
-            out.append((1, f'{suite}: {len(row["regressions"])} regression(s) in the last run',
-                        '; '.join(row['regressions'][:3]), f'python3 benchmarks/record.py show --suite {suite}'))
+        regs = row.get('regressions') or []
+        if regs:
+            name = SUITE_INFO.get(suite, (suite,))[0]
+            first = all('no earlier pass' in r for r in regs)
+            title = (f'{name}: {len(regs)} case(s) fail with nothing earlier to compare' if first else
+                     f'{name}: {len(regs)} case(s) got worse in the last run')
+            out.append((1, title, '; '.join(r.split(':  ')[0] for r in regs[:4]) + ('…' if len(regs) > 4 else '') +
+                        ('. The "Every case" section shows what the model did on each.' if SUITE_INFO.get(suite, ('', '', ''))[2] == 'model' else ''),
+                        f'python3 benchmarks/ui/run.py --only "<task name>"' if suite == 'ui' else
+                        f'python3 benchmarks/record.py show --suite {suite}'))
     for suite in ('efficiency', 'traps'):
         if suite not in latest and latest:
             out.append((2, f'Run the {suite} suite', 'It has no saved run here, so its tools are unmeasured.',
@@ -161,8 +169,9 @@ def suggest(hw, sw, latest, picks, commit):
                         'The last UI run used one repeat; one run cannot tell a flaky task from a broken one.',
                         f"python3 benchmarks/record.py ui --model {ui.get('model', '<id>')} --repeat 2 --runtime \"{cfg.get('runtime', '<flags>')}\""))
         bad = failing(ui)
-        if bad:
-            out.append((4, f'{len(bad)} UI task(s) fail', ', '.join(bad[:5]), 'python3 benchmarks/ui/run.py --only "<task name>"'))
+        if bad and not ui.get('regressions'):  # a regression line already names them
+            out.append((4, f'{len(bad)} UI task(s) fail', ', '.join(bad[:5]) + '. The "Every case" section shows the '
+                        'steps and what the agent said on each.', 'python3 benchmarks/ui/run.py --only "<task name>"'))
     for name, what in DRIVERS.items():
         if not sw['drivers'][name] and name in ('agent-browser', 'ffmpeg') and hw['apple_silicon']:
             out.append((6, f'Install {name} for {what}', f'{name} is not found on this machine.',
@@ -184,63 +193,297 @@ def suggest(hw, sw, latest, picks, commit):
     return [{'title': t, 'because': b, 'command': c} for _, t, b, c in out]
 
 
+SUITE_INFO = {  # name: (title, what it measures, kind)
+    'efficiency': ('Tool output size', 'Tokens our tools hand an agent on fixed fixtures, with every required fact '
+                   'kept. Lower is better; a fact lost is a fail.', 'tool'),
+    'traps': ('Tool traps', 'Files built to fool a tool: Word, PDF, images, video, logs, code, web pages. The '
+              'tool must return the real fact, not the decoy.', 'tool'),
+    'ask': ('Local model: cited answers', 'The local model answers real repo questions through ask-local; '
+            'scored on required facts and citations.', 'model'),
+    'traps-model': ('Local model: traps', 'The local model on direct and trap tasks in text, images and video.',
+                    'model'),
+    'ui': ('UI agent', 'The local UI agents on web and Mac app tasks, scored on the state the app saved, '
+           'never on the model\'s claim.', 'model'),
+    'ui-vscode': ('UI agent: VS Code', 'VS Code tasks in VS Code\'s own web server and a headless browser.',
+                  'model'),
+    'ui-eyes': ('UI agent with eyes', 'The UI suite with the vision model checking each step.', 'model'),
+}
+ROLES = (  # job, roster task, commands, suites that measure it
+    ('UI agents and cited answers', 'agent', 'agentic-web-agent, agentic-ui-agent, agentic-ask',
+     ('ui', 'ui-vscode', 'ask', 'traps-model')),
+    ('Eyes: screenshot checks and click targets', 'vision', 'agentic-llm eyes, agentic-media look', ('ui-eyes',)),
+    ('Watching a video clip', 'video', 'agentic-media watch', ()),
+    ('Compact, extract, classify, rewrite', 'compact', 'agentic-llm generate, local-llm MCP', ()),
+)
+SLOWDOWN = 1.25  # record.py --max-slowdown default: a candidate may be at most this much slower
+FASTER = 0.85    # and must be at least 15 % faster to count as faster when its facts only match
+
+
+def rows_of(suite):
+    try:
+        return [json.loads(line) for line in (HISTORY / f'{suite}.jsonl').read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def short(model):
+    return (model or '').split('/')[-1]
+
+
+def case_state(c, repeat):
+    if c.get('skipped'):
+        return 'skip'
+    if c.get('ok'):
+        return 'pass'
+    return 'flaky' if c.get('passes') else 'fail'
+
+
+def norm_row(i, r):
+    cfg = r.get('config') or {}
+    repeat = r.get('repeat') or 1
+    cases = {}
+    for name, c in (r.get('cases') or {}).items():
+        cases[name] = {'s': case_state(c, repeat), 'p': c.get('passes'), 't': c.get('tokens'),
+                       'sec': c.get('seconds'), 'tier': c.get('tier'), 'kind': c.get('kind')}
+    return {'i': i, 'date': r.get('date'), 'commit': r.get('commit'), 'model': r.get('model'),
+            'runtime': cfg.get('runtime'), 'prompt': cfg.get('prompt_hash'), 'suite_hash': r.get('suite_hash'),
+            'weights': cfg.get('weights'), 'repeat': repeat, 'passed': r.get('passed'), 'total': r.get('total'),
+            'seconds': r.get('seconds'), 'model_seconds': r.get('model_seconds'),
+            'tokens': r.get('score_tokens'), 'notes': r.get('notes') or '', 'base': r.get('base'),
+            'against': r.get('against'), 'regressions': r.get('regressions') or [], 'cases': cases,
+            'answers': os.path.basename(r.get('answers') or '')}
+
+
+def answer_details(row):
+    """Per failing or flaky case of a model row: what the model said or did (first run that missed)."""
+    name = row.get('answers')
+    if not name:
+        return {}
+    try:
+        runs = json.loads((HISTORY / 'answers' / name).read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for run in runs if isinstance(runs, list) else []:
+        for c in run.get('cases') or []:
+            if c.get('ok') or c.get('name') in out:
+                continue
+            text = c.get('evidence') or c.get('answer') or c.get('skipped') or ''
+            detail = {'said': str(text)[:400]}
+            for key in ('missing', 'guessed'):
+                if c.get(key):
+                    detail[key] = [str(x)[:80] for x in c[key]][:5]
+            if c.get('steps') is not None:
+                detail['steps'] = c['steps']
+            out[c['name']] = detail
+    return out
+
+
+def case_seconds(rows):
+    out = {}
+    for r in rows[-3:]:
+        for name, c in r['cases'].items():
+            if c.get('sec'):
+                out.setdefault(name, []).append(c['sec'])
+    return {n: sorted(v)[len(v) // 2] for n, v in out.items()}
+
+
+def groups(rows):
+    """Model rows grouped by what makes them comparable: model, prompt, suite and runtime."""
+    out = {}
+    for r in rows:
+        if not r['model']:
+            continue
+        # Old rows carry no prompt hash; their notes are then the only thing that tells two configs apart.
+        key = (r['model'], r['prompt'] or ('notes:' + r['notes']), r['suite_hash'] or '-', r['runtime'] or '-')
+        g = out.setdefault(key, {'model': r['model'], 'prompt': r['prompt'], 'suite_hash': r['suite_hash'],
+                                 'runtime': r['runtime'], 'rows': []})
+        g['rows'].append(r['i'])
+    res = []
+    for g in out.values():
+        mine = [rows[i] for i in g['rows']]
+        secs = sorted(x['seconds'] for x in mine if x['seconds'] is not None)
+        last = mine[-1]
+        res.append({**g, 'runs': sum(x['repeat'] for x in mine), 'passed': last['passed'], 'total': last['total'],
+                    'best': max((x['passed'] or 0) for x in mine), 'worst': min((x['passed'] or 0) for x in mine),
+                    'median_seconds': secs[len(secs) // 2] if secs else None,
+                    'spread_seconds': (secs[-1] - secs[0]) if len(secs) > 1 else None,
+                    'first': mine[0]['date'], 'last': last['date'], 'notes': last['notes']})
+    res.sort(key=lambda g: (g['last'] or '', g['rows'][-1]), reverse=True)
+    return res
+
+
+def verdict(suite, rows, default, candidate):
+    """Can candidate replace default on this suite? Only runs on the same suite and prompt compare."""
+    keys = {}
+    for r in rows:
+        if r['model'] in (default, candidate):
+            keys.setdefault((r['suite_hash'], r['prompt']), {}).setdefault(r['model'], []).append(r)
+    matched = [(k, v) for k, v in keys.items() if default in v and candidate in v]
+    if not matched:
+        return {'suite': suite, 'verdict': 'not comparable', 'tone': 'muted',
+                'why': 'No run of both models on the same suite and prompt version.',
+                'checks': [], 'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 '
+                                      f'--runtime "<flags>" --against {default}'}
+    (sh, ph), side = max(matched, key=lambda kv: max(r['i'] for r in kv[1][default] + kv[1][candidate]))
+    d, c = side[default], side[candidate]
+    dl, cl = d[-1], c[-1]
+    druns, cruns = sum(r['repeat'] for r in d), sum(r['repeat'] for r in c)
+    dsec = sorted(r['seconds'] for r in d if r['seconds'] is not None)
+    csec = sorted(r['seconds'] for r in c if r['seconds'] is not None)
+    dmed = dsec[len(dsec) // 2] if dsec else None
+    cmed = csec[len(csec) // 2] if csec else None
+    lost = [n for n, x in dl['cases'].items() if x['s'] == 'pass' and cl['cases'].get(n, {}).get('s') != 'pass']
+    gained = [n for n, x in cl['cases'].items() if x['s'] == 'pass' and dl['cases'].get(n, {}).get('s') != 'pass']
+    ratio = (cmed / dmed) if (cmed and dmed) else None
+    checks = [
+        {'ok': druns >= 2 and cruns >= 2, 'label': 'Two or more runs of each side',
+         'detail': f'{short(default)}: {druns}, {short(candidate)}: {cruns}'},
+        {'ok': not lost, 'label': 'Keeps every case the default passes',
+         'detail': ('loses: ' + ', '.join(lost[:4])) if lost else 'none lost'},
+        {'ok': (cl['passed'] or 0) >= (dl['passed'] or 0), 'label': 'Passes at least as many cases',
+         'detail': f"{cl['passed']}/{cl['total']} beside {dl['passed']}/{dl['total']}"},
+        {'ok': ratio is None or ratio <= SLOWDOWN, 'label': f'At most {SLOWDOWN:g}× slower',
+         'detail': f'{cmed} s beside {dmed} s' + (f' ({ratio:.2f}×)' if ratio else '')},
+    ]
+    better = bool(gained) or (ratio is not None and ratio <= FASTER)
+    checks.append({'ok': better, 'label': 'Better on something that counts',
+                   'detail': ('passes ' + ', '.join(gained[:3])) if gained else
+                   (f'{(1 - ratio) * 100:.0f} % faster' if ratio and ratio < 1 else 'same facts, not faster')
+                   + ('' if better or ratio is None or ratio >= 1 else f' (needs {int((1 - FASTER) * 100)} %)')})
+    base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
+            'default': {'passed': dl['passed'], 'total': dl['total'], 'seconds': dmed, 'runs': druns},
+            'candidate': {'passed': cl['passed'], 'total': cl['total'], 'seconds': cmed, 'runs': cruns}}
+    if not checks[0]['ok']:
+        return {**base, 'verdict': 'needs runs', 'tone': 'warn', 'why': 'A verdict needs two runs of each side.',
+                'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 --runtime "<flags>"'}
+    if not (checks[1]['ok'] and checks[2]['ok']):
+        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'The candidate misses cases the '
+                'default passes.', 'next': ''}
+    if not checks[3]['ok']:
+        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'Same facts, but too slow.', 'next': ''}
+    if not better:
+        return {**base, 'verdict': 'hold', 'tone': 'warn', 'why': 'Matches the default; nothing it does better '
+                'is outside run-to-run noise.', 'next': ''}
+    return {**base, 'verdict': 'promote', 'tone': 'good', 'why': 'Keeps every pass, is not slower, and does '
+            'better on something.', 'next': ''}
+
+
+def promotions(suites, default):
+    """Every measured model against the roster default, per model suite, and an overall call."""
+    if not default:
+        return []
+    names = []
+    for suite, v in suites.items():
+        if v['kind'] == 'model':
+            for r in v['rows']:
+                if r['model'] and r['model'] != default and r['model'] not in names:
+                    names.append(r['model'])
+    out = []
+    for cand in names:
+        per = [verdict(s, v['rows'], default, cand) for s, v in suites.items()
+               if v['kind'] == 'model' and any(r['model'] == cand for r in v['rows'])]
+        calls = [p['verdict'] for p in per]
+        if 'keep default' in calls:
+            overall, tone = 'Keep the default', 'bad'
+        elif calls and all(c == 'promote' for c in calls):
+            overall, tone = 'Promote', 'good'
+        elif 'needs runs' in calls or 'not comparable' in calls:
+            overall, tone = 'Not decided: more runs needed', 'warn'
+        else:
+            overall, tone = 'Hold: no clear win', 'warn'
+        out.append({'candidate': cand, 'default': default, 'overall': overall, 'tone': tone, 'suites': per})
+    return out
+
+
+def roles(hw, sw, suites):
+    served = [m for s in sw['servers'] for m in s['models']]
+    try:
+        import llm_roster
+        roster = llm_roster.load_roster()
+    except Exception:  # noqa: BLE001
+        return []
+    info = {m['hf_id']: m for m in roster['models']}
+    out = []
+    for job, task, commands, measured_by in ROLES:
+        try:
+            pick = llm_roster.recommend(hw['ram_gb'] or 0, task, roster)
+        except Exception:  # noqa: BLE001
+            pick = {}
+        model = pick.get('recommended')
+        evidence = []
+        for suite in measured_by:
+            v = suites.get(suite)
+            mine = [r for r in (v['rows'] if v else []) if r['model'] == model]
+            others = sorted({r['model'] for r in (v['rows'] if v else []) if r['model'] and r['model'] != model})
+            if mine:
+                r = mine[-1]
+                evidence.append({'suite': suite, 'passed': r['passed'], 'total': r['total'], 'date': r['date'],
+                                 'repeat': r['repeat'], 'seconds': r['seconds'], 'others': others})
+            else:
+                evidence.append({'suite': suite, 'passed': None, 'others': others})
+        m = info.get(model) or {}
+        out.append({'job': job, 'task': task, 'commands': commands, 'model': model,
+                    'served': bool(model) and any(short(model).lower() in x.lower() for x in served),
+                    'licence': m.get('license'), 'note': pick.get('note') or m.get('note'),
+                    'min_ram_gb': m.get('min_ram_gb'), 'disk_gb': m.get('disk_gb'),
+                    'runtime': m.get('mtp_runtime'), 'optional': pick.get('optional_quality'),
+                    'evidence': evidence})
+    return out
+
+
+def suite_views():
+    out = {}
+    for suite in SUITE_ORDER:
+        raw = rows_of(suite)
+        if not raw:
+            continue
+        title, what, kind = SUITE_INFO.get(suite, (suite, '', 'tool'))
+        rows = [norm_row(i, r) for i, r in enumerate(raw)]
+        last = rows[-1]
+        order = list(last['cases'])
+        details = answer_details(last) if kind == 'model' else {}
+        cases = []
+        for name in order:
+            hist = [{'s': r['cases'][name]['s'], 'i': r['i']} for r in rows[-16:] if name in r['cases']]
+            c = last['cases'][name]
+            cases.append({'name': name, **c, 'hist': hist, 'detail': details.get(name)})
+        prev = next((r for r in reversed(rows[:-1]) if r['model'] == last['model']
+                     and r['suite_hash'] == last['suite_hash']), None)
+        out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases,
+                      'prev': prev['i'] if prev else None, 'case_seconds': case_seconds(rows),
+                      'groups': groups(rows) if kind == 'model' else []}
+    return out
+
+
 def collect():
     hw, sw, latest = hardware(), software(), history()
     picks, commit = roster_picks(hw['ram_gb']), head()
+    suites = suite_views()
+    default = (picks.get('agent') or {}).get('recommended')
     return {'written': datetime.datetime.now().astimezone().isoformat(timespec='seconds'), 'commit': commit,
-            'machine': hw, 'software': sw, 'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
-            'results': {s: {k: r.get(k) for k in ('date', 'commit', 'passed', 'total', 'score_tokens', 'seconds',
-                                                   'model_seconds', 'model', 'repeat', 'regressions')}
-                        for s, r in latest.items()},
+            'machine': hw, 'software': {**sw, 'about': DRIVERS},
+            'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
+            'default_agent': default, 'roles': roles(hw, sw, suites), 'suites': suites,
+            'promotions': promotions(suites, default),
             'failing': {s: failing(r) for s, r in latest.items()},
             'suggestions': suggest(hw, sw, latest, picks, commit)}
 
 
-def page(data):
-    e = html.escape
-    hw, sw = data['machine'], data['software']
-    rows = ''.join(
-        f"<tr><td>{e(s)}</td><td>{e(str(r.get('passed')))} / {e(str(r.get('total')))}</td>"
-        f"<td>{e(str(r.get('score_tokens') or ''))}</td><td>{e(str(r.get('seconds') or ''))}</td>"
-        f"<td>{e(str(r.get('model') or ''))}</td><td>{e(str(r.get('date')))} · {e(str(r.get('commit')))}</td>"
-        f"<td>{e(', '.join(data['failing'].get(s, [])[:4]))}</td></tr>" for s, r in data['results'].items())
-    tips = ''.join(f"<li><b>{e(t['title'])}</b><br><span class='why'>{e(t['because'])}</span>"
-                   + (f"<pre>{e(t['command'])}</pre>" if t['command'] else '') + '</li>' for t in data['suggestions'])
-    drivers = ''.join(f"<li>{'✓' if ok else '–'} {e(n)}: {e(DRIVERS[n])}</li>" for n, ok in sw['drivers'].items())
-    servers = ''.join(f"<li>{e(s['label'])} on port {e(s['port'])}: {e(', '.join(s['models'][:4]))}</li>"
-                      for s in sw['servers']) or '<li>none answering</li>'
-    picks = ''.join(f"<li>{e(k)}: {e(str(v))}</li>" for k, v in data['models_for_this_memory'].items())
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local setup report</title>
-<style>
-:root{{color-scheme:light dark}}body{{margin:0;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;background:Canvas;color:CanvasText}}
-main{{max-width:64rem;margin:0 auto;padding:1.25rem}}h1{{font-size:1.5rem;margin:.5rem 0}}h2{{font-size:1.15rem;margin:1.6rem 0 .4rem}}
-table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:.3rem .5rem;border-bottom:1px solid rgba(127,127,127,.3);vertical-align:top}}
-th{{font-size:12px;opacity:.7}}.why{{opacity:.8}}pre{{background:rgba(127,127,127,.12);padding:.4rem .6rem;border-radius:6px;white-space:pre-wrap;margin:.3rem 0 0}}
-ol li{{margin:.6rem 0}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}}.muted{{opacity:.7}}
-</style></head><body><main>
-<h1>Local setup report</h1>
-<p class="muted">Written {e(data['written'])} on commit {e(data['commit'])}. Rerun any suite and this page updates; a run in progress shows below.</p>
-<div id="bench-live"></div>
-<h2>What to change next</h2><ol>{tips or '<li>Nothing to suggest: every suite ran recently and passed.</li>'}</ol>
-<h2>Where the setup stands</h2>
-<table><tr><th>Suite</th><th>Passed</th><th>Tokens</th><th>Seconds</th><th>Model</th><th>Run</th><th>Failing</th></tr>{rows or '<tr><td colspan=7>No saved runs yet.</td></tr>'}</table>
-<h2>This machine</h2><div class="grid">
-<div><b>Hardware</b><ul><li>{e(hw['chip'])} ({e(hw['arch'])}, {e(str(hw['cores']))} cores)</li><li>{e(str(hw['ram_gb']))} GB memory</li>
-<li>{e(str(hw['free_disk_gb']))} GB free disk</li><li>{e(hw['os'])}, Python {e(hw['python'])}</li></ul></div>
-<div><b>Models this memory suits</b><ul>{picks}</ul><b>Model servers</b><ul>{servers}</ul></div>
-<div><b>UI drivers and tools</b><ul>{drivers}</ul></div></div>
-</main><script src="live/panel.js" data-bench-live></script></body></html>
-"""
+PAGE = HERE / 'report_page'
 
 
 def write(data=None):
+    """report.html (the page, copied each time so code updates reach it) beside report-data.js (the facts)."""
     data = data or collect()
     HISTORY.mkdir(parents=True, exist_ok=True)
-    (HISTORY / 'report.json').write_text(json.dumps(data, indent=1))
+    text = json.dumps(data, indent=1)
+    (HISTORY / 'report.json').write_text(text)
+    tmp = HISTORY / f'report-data.js.{os.getpid()}.tmp'
+    tmp.write_text('window.BENCH_REPORT = ' + json.dumps(data) + ';\n')
+    os.replace(tmp, HISTORY / 'report-data.js')
     out = HISTORY / 'report.html'
-    out.write_text(page(data))
+    out.write_text((PAGE / 'report.html').read_text())
     return out, data
 
 

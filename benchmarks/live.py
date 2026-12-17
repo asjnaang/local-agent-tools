@@ -1,6 +1,6 @@
 """Live progress for benchmark runs, written under temp/ (gitignored) while a run goes.
 
-    open temp/benchmarks/live/index.html      # any browser, straight from disk, no server
+    open temp/benchmarks/report.html          # any browser, straight from disk, no server (live/index.html sends you there)
 
 record.py opens a session (one per command) and plans its phases (base run, this tree, run 1 of 2, ...); each
 suite script reports its items as they start and finish. The page reloads the data file every two seconds and
@@ -37,7 +37,7 @@ def enabled():
 
 
 def folder():
-    return Path(os.environ.get('BENCH_LIVE_DIR') or ROOT / 'temp/benchmarks/live')
+    return Path(os.environ.get('BENCH_LIVE_DIR') or Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks') / 'live')
 
 
 def now():
@@ -143,22 +143,44 @@ def _close_phase(p, status, summary=None):
             item['status'] = 'not run'
 
 
-def _new_session(state, title, command):
-    old = {k: state.get(k) for k in ('title', 'status', 'started', 'ended', 'result')} if state.get('started') else None
+def shown_command(argv):
+    """The command as a reader can rerun it from the repo: no home folder, no temp file paths."""
+    out, skip = [], False
+    root, home = str(ROOT) + os.sep, os.path.expanduser('~')
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        if arg in ('--json-out', '--out'):
+            skip = True
+            continue
+        if arg == sys.executable or os.path.basename(arg).startswith('python'):
+            arg = 'python3'
+        arg = arg.replace(root, '')
+        if home and len(home) > 1:
+            arg = arg.replace(home, '~')
+        out.append(arg)
+    return ' '.join(out)
+
+
+def _new_session(state, title, command, meta=None):
+    old = ({k: state.get(k) for k in ('title', 'status', 'started', 'ended', 'result', 'meta')}
+           if state.get('started') else None)
     previous = ([old] if old else []) + state.get('previous', [])
     state.clear()
     state.update(id=f'{int(time.time())}-{os.getpid()}', title=title, command=command, status='running',
                  started=now(), ended=None, pid=os.getpid(), beat_seconds=BEAT_SECONDS, phases=[], result=None,
-                 previous=previous[:KEEP_PREVIOUS])
+                 meta=meta or {}, previous=previous[:KEEP_PREVIOUS])
 
 
-def session_start(title, phases=(), command=None):
-    """record.py: one session per command, with its planned phases as {label, suite, items}."""
+def session_start(title, phases=(), command=None, meta=None):
+    """record.py: one session per command, with its planned phases as {label, suite, items}; meta names the
+    suite, model, runtime and repeat so the page can say what is being measured."""
     if not enabled():
         return
     install_page()
     def start(state):
-        _new_session(state, title, command or ' '.join(sys.argv))
+        _new_session(state, title, command or shown_command(sys.argv), meta)
         for ph in phases:
             state['phases'].append(_queued_phase(ph['label'], ph['suite'], ph.get('items') or []))
     _update(start)
@@ -197,7 +219,7 @@ def phase_start(suite, names=None, auto_next=False):
         install_page()
     def start(state):
         if standalone or state.get('status') != 'running':
-            _new_session(state, f'{suite} (run directly)', ' '.join(sys.argv))
+            _new_session(state, f'{suite} (run directly)', shown_command(sys.argv), {'suite': suite})
         p = _phase(state, label)
         if p is None:
             p = _queued_phase(label, suite, [])
@@ -297,6 +319,20 @@ def planned_names(history_rows):
 HOOK = '<script src="{src}" data-bench-live></script>'
 
 
+def _install_report(bench):
+    """The full report page (benchmarks/report_page/report.html) shows this run live. Copy it fresh each run so
+    code updates reach it; write its facts once when none exist yet (record.py rewrites them after each run)."""
+    try:
+        here = Path(__file__).resolve().parent
+        (bench / 'report.html').write_text((here / 'report_page' / 'report.html').read_text())
+        if not (bench / 'report-data.js').is_file():
+            sys.path.insert(0, str(here))
+            import report
+            report.write()
+    except Exception as error:  # noqa: BLE001  progress must never stop a benchmark
+        print(f'benchmark report page: {error}', file=sys.stderr)
+
+
 def install_page():
     """Write the page and its script (each run, so code updates reach it); add the panel to the report page."""
     if not enabled():
@@ -307,6 +343,8 @@ def install_page():
         here = Path(__file__).resolve().parent / 'live_page'
         for name in ('panel.js', 'index.html'):
             (d / name).write_text((here / name).read_text())
+        if not os.environ.get('BENCH_LIVE_DIR'):  # a custom live folder has no report beside it
+            _install_report(d.parent)
         report = Path(os.environ.get('BENCH_REPORT_HTML') or ROOT / 'temp/report.html')
         if report.is_file():
             text = report.read_text()
