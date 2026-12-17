@@ -360,6 +360,13 @@ def groups(rows):
     return res
 
 
+def latest_config(rows):
+    """Only the rows of the model's most recent exact configuration (runtime, weights, named setup)."""
+    cfg = lambda r: (r['runtime'], r['weights'], (r.get('setup') or {}).get('name'))
+    last = cfg(max(rows, key=lambda r: r['i']))
+    return sorted((r for r in rows if cfg(r) == last), key=lambda r: r['i'])
+
+
 def verdict(suite, rows, default, candidate):
     """Can candidate replace default on this suite? Only runs on the same suite and prompt compare."""
     keys = {}
@@ -373,7 +380,7 @@ def verdict(suite, rows, default, candidate):
                 'checks': [], 'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 '
                                       f'--runtime "<flags>" --against {default}'}
     (sh, ph), side = max(matched, key=lambda kv: max(r['i'] for r in kv[1][default] + kv[1][candidate]))
-    d, c = side[default], side[candidate]
+    d, c = latest_config(side[default]), latest_config(side[candidate])
     dl, cl = d[-1], c[-1]
     druns, cruns = sum(r['repeat'] for r in d), sum(r['repeat'] for r in c)
     dsec = sorted(r['seconds'] for r in d if r['seconds'] is not None)
@@ -393,11 +400,17 @@ def verdict(suite, rows, default, candidate):
         {'ok': ratio is None or ratio <= SLOWDOWN, 'label': f'At most {SLOWDOWN:g}× slower',
          'detail': f'{cmed} s beside {dmed} s' + (f' ({ratio:.2f}×)' if ratio else '')},
     ]
-    better = bool(gained) or (ratio is not None and ratio <= FASTER)
+    # A speed win must beat the noise: the gain has to exceed the larger best-to-worst spread of either side,
+    # which needs two saved rows per side. One row (its repeats collapsed to a median) shows no spread: no win.
+    spread = max(dsec[-1] - dsec[0], csec[-1] - csec[0]) if len(dsec) > 1 and len(csec) > 1 else None
+    faster = ratio is not None and ratio <= FASTER and spread is not None and dmed - cmed > spread
+    better = bool(gained) or faster
     checks.append({'ok': better, 'label': 'Better on something that counts',
                    'detail': ('passes ' + ', '.join(gained[:3])) if gained else
                    (f'{(1 - ratio) * 100:.0f} % faster' if ratio and ratio < 1 else 'same facts, not faster')
-                   + ('' if better or ratio is None or ratio >= 1 else f' (needs {int((1 - FASTER) * 100)} %)')})
+                   + ('' if better or ratio is None or ratio >= 1 else
+                      f' (needs {int((1 - FASTER) * 100)} % and more than the {spread:g} s spread)' if spread is not None
+                      else ' (needs two saved runs per side to measure the spread)')})
     base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
             'default': {'passed': dl['passed'], 'total': dl['total'], 'seconds': dmed, 'runs': druns},
             'candidate': {'passed': cl['passed'], 'total': cl['total'], 'seconds': cmed, 'runs': cruns}}
