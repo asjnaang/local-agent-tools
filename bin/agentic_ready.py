@@ -192,6 +192,18 @@ def owns_agent_plist(plist):
         return False
 
 
+def checkup_tip():
+    """One line nudging a checkup when none ran in the last 30 days, else ''."""
+    source = repo()
+    if not source:
+        return ''
+    report = Path(os.environ.get('AGENTIC_BENCH_DIR') or source / 'temp/benchmarks') / 'report.html'
+    if report.exists() and time.time() - report.stat().st_mtime < 30 * 86400:
+        return ''
+    return ('tip: see where this setup stands and what to improve for its hardware: agentic-checkup '
+            '(about a minute; the report stays on this machine)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', nargs='?', choices=['install-agent'])
@@ -235,6 +247,9 @@ def main():
         print('agentic-ready: local tools degraded; run `agentic-ready --repair` or tell the user.')
     for action in actions if not args.quiet else []:
         print('repair: ' + action)
+    tip = '' if args.quiet else checkup_tip()
+    if tip:
+        print(tip)
     if bad and args.notify:
         sh(['osascript', '-e', f'display notification "{len(bad)} problem(s); run agentic-ready" '
             'with title "local-agent-tools"'])

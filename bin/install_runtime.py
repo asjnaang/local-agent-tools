@@ -215,6 +215,15 @@ def main():
                                     + 'os.execv(sys.executable, [sys.executable, '
                                     + repr(str(runtime / 'bin' / module)) + '] + sys.argv[1:])\n').encode()
         context_launchers.append(context_launcher)
+    # The checkup runs the benchmarks, which live in this checkout (fixtures included), and writes its
+    # report to the checkout's gitignored temp/benchmarks/: the launcher points back here.
+    checkup = bindir / 'agentic-checkup'
+    assets[checkup] = ('#!/usr/bin/env python3\nimport os, sys\n'
+                       + 'script = ' + repr(str(ROOT / 'benchmarks/checkup.py')) + '\n'
+                       + 'if not os.path.isfile(script):\n'
+                       + '    sys.exit("agentic-checkup: the local-agent-tools checkout moved; run ./install.sh from it again")\n'
+                       + 'os.execv(sys.executable, [sys.executable, script] + sys.argv[1:])\n').encode()
+    context_launchers.append(checkup)
     assets[runtime / 'bin/harnesses.py'] = (ROOT / 'bin/harnesses.py').read_bytes()  # agent-setup check
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
     # agent-setup init reads templates relative to its runtime copy (runtime/templates/project).
