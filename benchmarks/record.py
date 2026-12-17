@@ -107,6 +107,34 @@ def machine():
             'ram_gb': int(mem) // 2**30 if mem.isdigit() else None}
 
 
+ROSTER = ROOT / 'skills/local-agent-tools/references/llm-roster.json'
+JOBS = ('agent', 'vision', 'video', 'compact')
+
+
+def setup_stamp(name=None, ram_gb=None, tested=None, runtime=None):
+    """The benchmark version a run belongs to: the roster's version, its pick per job for this memory, and the
+    NAME given with --setup or BENCH_SETUP (e.g. "2026-12 candidates"). Runs with the same id ran against the
+    same model setup; a roster change, a new pick or a new name starts a new version. The model under test and
+    its runtime are kept beside the id, not in it, so one candidate round stays one version."""
+    picks = {}
+    try:
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import llm_roster
+        roster = llm_roster.load_roster()
+        ram = ram_gb or llm_roster.detect_ram_gb() or 0
+        for job in JOBS:
+            try:
+                picks[job] = (llm_roster.recommend(ram, job, roster) or {}).get('recommended')
+            except Exception:  # noqa: BLE001  an unknown job in an older roster
+                picks[job] = None
+    except Exception:  # noqa: BLE001  a stamp must never stop a run
+        pass
+    roster_hash = hashlib.sha256(ROSTER.read_bytes()).hexdigest()[:10] if ROSTER.is_file() else None
+    key = json.dumps({'roster': roster_hash, 'picks': picks, 'name': name}, sort_keys=True)
+    return {'id': hashlib.sha256(key.encode()).hexdigest()[:8], 'name': name, 'roster': roster_hash,
+            'picks': picks, 'tested': tested, 'runtime': runtime}
+
+
 def run_suite(suite, root=ROOT, env=None, phase=None):
     script, extra, _ = SUITES[suite]
     with tempfile.TemporaryDirectory() as tmp:
@@ -356,6 +384,8 @@ def main():
     p.add_argument('--max-slowdown', type=float, default=1.25)
     p.add_argument('--runtime', help='model suites: engine, quant and server flags (part of the comparison key)')
     p.add_argument('--notes', help='free text')
+    p.add_argument('--setup', default=os.environ.get('BENCH_SETUP'),
+                   help='name for the model setup this run belongs to (benchmark version), e.g. "2026-12 candidates"')
     p.add_argument('--accept', metavar='REASON', help='record an intended regression with its reason')
     p.add_argument('--suite', dest='only', help='filter for show')
     p.add_argument('--no-save', action='store_true', help='compare only; do not append')
@@ -411,6 +441,8 @@ def main():
     record = {'suite': a.suite, 'date': datetime.date.today().isoformat(),
               'commit': git('rev-parse', '--short', 'HEAD').decode().strip(), 'tree': tree_fingerprint(),
               'suite_hash': suite_hash(a.suite), **result}
+    record['setup'] = setup_stamp(a.setup, result.get('ram_gb'), a.model if kind == 'model' else None,
+                                  a.runtime if kind == 'model' else None)
     if a.base:
         record['base'] = prev['commit']
     record['regressions'] = bad
@@ -437,8 +469,11 @@ def main():
             print(f'skipped (tool missing on this machine): {name}')
     for b in bad:
         print(('ACCEPTED ' if a.accept else 'REGRESSION ') + b, file=sys.stderr)
+    new = [b for b in bad if 'no earlier pass' in b]
+    worse = len(bad) - len(new)
+    said = ([f'{worse} got worse'] if worse else []) + ([f'{len(new)} never passed yet'] if new else [])
     live.session_end(f"passed {result['passed']} of {result['total']}; " +
-                     (f'{len(bad)} regression(s)' + (' accepted' if a.accept else '') if bad else 'no regressions') +
+                     ((', '.join(said) + (' (accepted)' if a.accept else '')) if bad else 'no regressions') +
                      ('' if a.no_save else f'; saved to {shown(path)}'))
     if not a.no_save and not os.environ.get('BENCH_NO_REPORT'):
         try:

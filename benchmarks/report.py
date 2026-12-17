@@ -251,7 +251,8 @@ def norm_row(i, r):
             'seconds': r.get('seconds'), 'model_seconds': r.get('model_seconds'),
             'tokens': r.get('score_tokens'), 'notes': r.get('notes') or '', 'base': r.get('base'),
             'against': r.get('against'), 'regressions': r.get('regressions') or [], 'cases': cases,
-            'answers': os.path.basename(r.get('answers') or '')}
+            'answers': os.path.basename(r.get('answers') or ''),
+            'setup': {k: (r.get('setup') or {}).get(k) for k in ('id', 'name')} if r.get('setup') else None}
 
 
 def answer_details(row):
@@ -277,6 +278,52 @@ def answer_details(row):
                 detail['steps'] = c['steps']
             out[c['name']] = detail
     return out
+
+
+UI_MAX_STEPS = 12
+
+
+def case_hint(suite, case, detail):
+    """A plain reading of a miss, from the facts saved with it; None when they say nothing more."""
+    if case['s'] not in ('fail', 'flaky') or not detail:
+        return None
+    said = detail.get('said') or ''
+    if suite.startswith('ui') and (detail.get('steps') or 0) >= UI_MAX_STEPS:
+        if 'done claimed' in said:
+            return 'The agent said it was done, but the app did not show the expected result.'
+        if 'checks not met' in said:
+            return 'The agent used all its steps and the app saved nothing; check the task setup before blaming the model.'
+        return 'The agent used all its steps without reaching the goal.'
+    if detail.get('missing'):
+        return 'The answer left out a required fact.'
+    return None
+
+
+def setups(suites):
+    """Benchmark versions: runs grouped by the model setup stamped on them (record.py --setup)."""
+    out = {}
+    for suite, v in suites.items():
+        for r in v['rows']:
+            sid = (r.get('setup') or {}).get('id') or 'before-versions'
+            g = out.setdefault(sid, {'id': sid, 'name': (r.get('setup') or {}).get('name'), 'first': r['date'],
+                                     'last': r['date'], 'runs': 0, 'suites': {}, 'models': set()})
+            g['runs'] += 1
+            g['first'], g['last'] = min(g['first'] or '', r['date'] or ''), max(g['last'] or '', r['date'] or '')
+            if r['model']:
+                g['models'].add(r['model'])
+            g['suites'][suite] = {'passed': r['passed'], 'total': r['total'], 'date': r['date'], 'model': r['model']}
+    picks = {}
+    for suite in SUITE_ORDER:
+        for r in rows_of(suite):
+            st = r.get('setup')
+            if st and st.get('id') in out:
+                picks[st['id']] = {'picks': st.get('picks'), 'roster': st.get('roster')}
+    result = []
+    for g in out.values():
+        g['models'] = sorted(g['models'])
+        g.update(picks.get(g['id'], {'picks': None, 'roster': None}))
+        result.append(g)
+    return sorted(result, key=lambda g: g['last'] or '', reverse=True)
 
 
 def case_seconds(rows):
@@ -447,7 +494,11 @@ def suite_views():
         for name in order:
             hist = [{'s': r['cases'][name]['s'], 'i': r['i']} for r in rows[-16:] if name in r['cases']]
             c = last['cases'][name]
-            cases.append({'name': name, **c, 'hist': hist, 'detail': details.get(name)})
+            ever = any(r['cases'].get(name, {}).get('s') == 'pass' for r in rows)
+            first = min((r['date'] for r in rows if name in r['cases'] and r['date']), default=None)
+            cases.append({'name': name, **c, 'hist': hist, 'detail': details.get(name),
+                          'never': c['s'] in ('fail', 'flaky') and not ever, 'since': first,
+                          'hint': case_hint(suite, c, details.get(name))})
         prev = next((r for r in reversed(rows[:-1]) if r['model'] == last['model']
                      and r['suite_hash'] == last['suite_hash']), None)
         out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases,
@@ -465,9 +516,28 @@ def collect():
             'machine': hw, 'software': {**sw, 'about': DRIVERS},
             'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
             'default_agent': default, 'roles': roles(hw, sw, suites), 'suites': suites,
-            'promotions': promotions(suites, default),
+            'promotions': promotions(suites, default), 'setups': setups(suites),
             'failing': {s: failing(r) for s, r in latest.items()},
-            'suggestions': suggest(hw, sw, latest, picks, commit)}
+            'suggestions': suggest(hw, sw, latest, picks, commit) + saturated(suites, default)}
+
+
+def saturated(suites, default):
+    """A model suite the default passes in full cannot rank a better model on accuracy, only on speed."""
+    out = []
+    for suite, v in suites.items():
+        if v['kind'] != 'model':
+            continue
+        mine = [r for r in v['rows'] if r['model'] == default]
+        if not mine:
+            continue
+        last = mine[-1]
+        run = [c for c in last['cases'].values() if c['s'] != 'skip']
+        if run and all(c['s'] == 'pass' for c in run) and len(run) == last['total']:
+            out.append({'title': f"{v['title']}: too easy to tell models apart",
+                        'because': f"The default passes all {len(run)} cases, so a better model can only show up as "
+                                   'faster here. Add harder cases before trusting this suite to pick a model.',
+                        'command': f'python3 benchmarks/record.py show --suite {suite}'})
+    return out
 
 
 PAGE = HERE / 'report_page'
