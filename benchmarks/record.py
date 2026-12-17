@@ -378,7 +378,10 @@ def main():
     os.environ['BENCH_LIVE_DIR'] = str(live.folder())  # a --base worktree writes to this tree's temp/
     live.session_start(a.suite + (f' · {a.model}' if a.model and kind == 'model' else ''),
                        [{'label': ph, 'suite': a.suite, 'items': plan} for ph in phases],
-                       command='record.py ' + ' '.join(sys.argv[1:]))
+                       command='python3 benchmarks/record.py ' + ' '.join(sys.argv[1:]),
+                       meta={'suite': a.suite, 'kind': kind, 'model': a.model if kind == 'model' else None,
+                             'runtime': a.runtime if kind == 'model' else None,
+                             'repeat': a.repeat if kind == 'model' else 1, 'base': a.base, 'against': a.against})
     if kind == 'model':
         if not a.model:
             p.error(f'{a.suite} needs --model')

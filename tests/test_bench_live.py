@@ -122,6 +122,12 @@ class AdvicePageTests(unittest.TestCase):
                 else:
                     os.environ['AGENTIC_BENCH_DIR'] = old
             self.assertTrue((Path(d) / 'report.json').is_file())
+            js = (Path(d) / 'report-data.js').read_text()
+            self.assertTrue(js.startswith('window.BENCH_REPORT = '))
+            self.assertEqual(text, (ROOT / 'benchmarks/report_page/report.html').read_text())
+            self.assertIn('traps', data['suites'])
+            self.assertEqual({c['name']: c['s'] for c in data['suites']['traps']['cases']},
+                             {'a': 'pass', 'b': 'fail', 'c': 'skip'})
             titles = [s['title'] for s in data['suggestions']]
             self.assertTrue(any('still fail' in t for t in titles), titles)
             self.assertTrue(any('skipped' in t for t in titles), titles)
@@ -131,6 +137,55 @@ class AdvicePageTests(unittest.TestCase):
                 if len(private) > 3:
                     self.assertNotIn(private, text)
                     self.assertNotIn(private, json.dumps(data))
+
+
+def model_row(model, seconds, cases, prompt='p1', suite_hash='s1', repeat=2):
+    return {'suite': 'ask', 'date': '2026-01-02', 'commit': 'abc', 'model': model, 'repeat': repeat,
+            'suite_hash': suite_hash, 'config': {'prompt_hash': prompt, 'suite_hash': suite_hash, 'runtime': 'rt'},
+            'passed': sum(cases.values()), 'total': len(cases), 'seconds': seconds, 'regressions': [],
+            'cases': {n: {'ok': ok, 'passes': repeat if ok else 0, 'seconds': 1} for n, ok in cases.items()}}
+
+
+class PromotionTests(unittest.TestCase):
+    """The rule on the report page: same suite and prompt, two runs a side, keep every pass, at most 1.25x
+    slower, and better at something."""
+
+    def verdict(self, rows):
+        report = load('report_promote', 'benchmarks/report.py')
+        norm = [report.norm_row(i, r) for i, r in enumerate(rows)]
+        return report.verdict('ask', norm, 'D', 'C')
+
+    def test_faster_with_same_facts_promotes(self):
+        both = {'a': True, 'b': True}
+        v = self.verdict([model_row('D', 100, both), model_row('D', 100, both),
+                          model_row('C', 70, both), model_row('C', 72, both)])
+        self.assertEqual(v['verdict'], 'promote', v)
+
+    def test_twelve_percent_faster_holds(self):
+        both = {'a': True}
+        v = self.verdict([model_row('D', 100, both), model_row('D', 100, both),
+                          model_row('C', 88, both), model_row('C', 88, both)])
+        self.assertEqual(v['verdict'], 'hold', v)
+
+    def test_losing_a_case_keeps_default(self):
+        v = self.verdict([model_row('D', 100, {'a': True, 'b': True}), model_row('D', 100, {'a': True, 'b': True}),
+                          model_row('C', 50, {'a': True, 'b': False}), model_row('C', 50, {'a': True, 'b': False})])
+        self.assertEqual(v['verdict'], 'keep default', v)
+
+    def test_one_run_a_side_needs_runs(self):  # a row with --repeat 2 counts as two runs
+        v = self.verdict([model_row('D', 100, {'a': True}, repeat=1), model_row('C', 50, {'a': True}, repeat=1)])
+        self.assertEqual(v['verdict'], 'needs runs', v)
+
+    def test_different_prompt_is_not_comparable(self):
+        v = self.verdict([model_row('D', 100, {'a': True}), model_row('D', 100, {'a': True}),
+                          model_row('C', 50, {'a': True}, prompt='p2'), model_row('C', 50, {'a': True}, prompt='p2')])
+        self.assertEqual(v['verdict'], 'not comparable', v)
+
+    def test_page_loads_nothing_from_the_network(self):
+        page = (ROOT / 'benchmarks/report_page/report.html').read_text()
+        self.assertNotRegex(page, r'(src|href)="(https?:)?//')
+        self.assertIn("load('report-data.js'", page)
+        self.assertIn("load('live/live.js'", page)
 
 
 if __name__ == '__main__':

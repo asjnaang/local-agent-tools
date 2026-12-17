@@ -27,14 +27,31 @@ python3 benchmarks/ui/run.py --driver web   # quick look, one run, no history; n
 AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat 2 --runtime "ENGINE FLAGS"
 python3 benchmarks/record.py show                             # history on this machine
 ```
-While a suite runs, open `temp/benchmarks/live/index.html` (no server needed, plain file): it lists
-every planned item, the one running now, how many are left and each finished item's result, time and
-seconds, and refreshes itself. A run that stops early shows as stopped. If a `temp/report.html` exists,
-the same panel is added to it. After each saved run, `temp/benchmarks/report.html` gives advice for this
-machine: chip, memory, served models and tools, with each suggestion tied to a measured result (or run
-`python3 benchmarks/report.py` any time). `BENCH_LIVE=0` turns the live page off; `BENCH_NO_REPORT=1`
-skips the advice page. Everything stays in gitignored `temp/`; the page leaves out names, home paths
-and hostnames.
+Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
+benchmarks on their own machine:
+
+- **Live run:** the suite, model, runtime and repeats being measured, every planned case with its result,
+  time and what went wrong, the case running now with its usual time, how many are left and about how long.
+  A run that is killed or crashes shows as stopped.
+- **Where the setup stands:** the latest result per suite, the change since the run before and a pass-rate
+  line over time.
+- **Which model does which job:** the roster's pick for this machine's memory per job (UI agents and cited
+  answers, eyes, video, compact), whether a local server has it loaded, its licence and size, and the
+  suites that measured it.
+- **How each model did:** per model suite, every model and setup with runs, pass count, median time and
+  spread, and a case-by-case table across models on the same suite version.
+- **Can a model replace the default:** each measured model against the default on five checks (same suite
+  and prompt, two runs a side, keeps every pass, at most 1.25x slower, better at something), with the
+  command that would settle a missing check.
+- **Every case:** filters for failed, flaky and skipped, the history of each case, and for model suites
+  the steps and what the model said when it missed.
+- **What to change next,** this machine's hardware and tools, and the run history.
+
+The page reloads its data by itself while a run goes and after it ends. `python3 benchmarks/report.py`
+rewrites it any time. `BENCH_LIVE=0` turns live progress off; `BENCH_NO_REPORT=1` skips rewriting the
+report. Everything stays in gitignored `temp/benchmarks/`; the page names no person, home folder or
+hostname and loads nothing from the network. If a `temp/report.html` exists, a small live panel is added
+to it too.
 
 Exit 1 means a regression; the message names the case. Exit 2 means the suite, server or reference
 could not run.
