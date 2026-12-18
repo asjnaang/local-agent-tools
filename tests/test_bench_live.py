@@ -223,6 +223,24 @@ class PromotionTests(unittest.TestCase):
         item = re.search(r'\.advice li \{([^}]*)\}', page).group(1)  # a grid item sizes to its content the same way
         self.assertIn('min-width:0', item)
 
+    def test_symbols_on_colored_chips_stay_readable_in_both_themes(self):
+        # White on the bright dark-mode greens and reds was ~2:1; chips use --on, dark text in dark mode.
+        page = (ROOT / 'benchmarks/report_page/report.html').read_text()
+
+        def lum(hexc):
+            c = [int(hexc[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        for theme in (page.split('@media (prefers-color-scheme: dark)')[0], page.split('@media (prefers-color-scheme: dark)')[1]):
+            var = dict(re.findall(r'--([\w-]+):(#[0-9a-fA-F]{6})', theme.split('}')[0] if theme is not page else theme))
+            on = lum(var['on'])
+            for tone in ('good', 'bad', 'warn', 'run', 'skip', 'accent'):
+                if tone in var:
+                    a, b = sorted((on, lum(var[tone])))
+                    self.assertGreaterEqual((b + 0.05) / (a + 0.05), 4.5, f'--on on --{tone}')
+        for rule in ('.ic {', '.badge.bad {', '.advice li::before {'):
+            self.assertIn('color:var(--on)', page[page.index(rule):].split('}')[0])
+
     def test_page_loads_nothing_from_the_network(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
         self.assertNotRegex(page, r'(src|href)="(https?:)?//')
