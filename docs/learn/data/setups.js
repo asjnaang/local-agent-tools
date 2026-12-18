@@ -32,7 +32,7 @@ window.LEARN_SETUPS = {
      "picks": {"hardware": ["amd-gpu"], "backend": ["rocm", "vulkan"], "framework": ["pytorch", "ggml"], "weights": ["safetensors", "gguf"],
                "engine": ["vllm", "sglang", "llama-cpp", "exllama"], "server": ["openai-api", "llama-server"], "app": ["open-webui"], "agent": ["coding-agents"]},
      "start": ["llama.cpp with HIP (ROCm), or Vulkan when ROCm does not support the card.", "vLLM or SGLang on supported Instinct GPUs."],
-     "pitfalls": ["Check that ROCm supports your exact GPU before planning around it.", "TensorRT-LLM is NVIDIA only."]},
+     "pitfalls": ["Check that ROCm supports your exact GPU before planning around it.", "ExLlamaV3 runs on Radeon (RDNA) cards, not on Instinct.", "TensorRT-LLM is NVIDIA only."]},
     {"id": "nvidia-box", "name": "NVIDIA AI box (DGX Spark and similar)", "short": "NVIDIA box",
      "fit": "A desk-side CUDA machine for larger models than a gaming card holds.",
      "picks": {"hardware": ["nvidia-box"], "backend": ["cuda"], "framework": ["pytorch", "ggml", "tensorrt"], "weights": ["safetensors", "fp8", "gguf"],
