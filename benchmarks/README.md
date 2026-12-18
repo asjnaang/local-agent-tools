@@ -27,7 +27,13 @@ AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat
 python3 benchmarks/record.py show                             # history on this machine
 ```
 Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
-benchmarks on their own machine:
+benchmarks on their own machine, split into tabs so nothing needs long scrolling. The tabs people check
+most come first (Live run, Overview, Promote?, What to change, Model per job); the deeper tables sit
+after "Details" (Model results, Every case, Setups, This machine, History). Badges show what waits in each
+tab (a run in progress, failing cases, candidates, suggestions). The page opens on Live run while a suite
+runs and otherwise on the tab you read last; `report.html#cases` links straight to a tab, and the arrow
+keys move along the tab bar. The Overview answers four questions first: is the default model still the
+best, what needs a look, what to do next, and is anything running, each linking to its tab.
 
 - **Live run:** the suite, model, runtime and repeats being measured, every planned case with its result,
   time and what went wrong, the case running now with its usual time, how many are left and about how long.

@@ -27,10 +27,34 @@ code { background:var(--soft); padding:1px 5px; border-radius:5px; }
 .muted { color:var(--muted); } .small { font-size:13px; } .nowrap { white-space:nowrap; }
 .top { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(8px);
   border-bottom:1px solid var(--line); }
-.top nav { max-width:1180px; margin:0 auto; padding:8px 20px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-.top nav a { color:var(--ink); text-decoration:none; font-size:13px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); }
-.top nav a:hover { border-color:var(--accent); }
-.top nav .state { margin-left:auto; }
+.top nav { max-width:1180px; margin:0 auto; padding:8px 20px; display:flex; gap:10px; align-items:center; }
+/* section tabs: hot sections first, deeper detail after the "Details" divider */
+.tabbar { display:flex; gap:4px; align-items:center; overflow-x:auto; scrollbar-width:thin; flex:1; min-width:0; padding:2px 0; }
+.tabbar button { font:inherit; font-size:13.5px; font-weight:600; white-space:nowrap; padding:6px 12px; border-radius:999px; cursor:pointer;
+  border:1px solid var(--line); background:var(--card); color:var(--ink); display:inline-flex; align-items:center; gap:6px; min-height:34px; }
+.tabbar button.deep { font-weight:500; color:var(--muted); background:transparent; }
+.tabbar button:hover { border-color:var(--accent); color:var(--ink); }
+.tabbar button[aria-selected=true] { background:var(--ink); color:var(--card); border-color:var(--ink); }
+.tabbar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.tabsep { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:0 4px 0 10px; margin-left:4px;
+  border-left:1px solid var(--line); white-space:nowrap; }
+.badge:empty { display:none; }
+.badge { font-size:11.5px; font-weight:700; min-width:18px; padding:0 6px; border-radius:999px; line-height:18px; text-align:center;
+  background:var(--soft); color:var(--muted); font-variant-numeric:tabular-nums; }
+.badge.bad { background:var(--bad-bg); color:var(--bad); } .badge.good { background:var(--good-bg); color:var(--good); }
+.badge.warn { background:var(--warn-bg); color:var(--warn); } .badge.run { background:var(--run-bg); color:var(--run); }
+.tabbar button[aria-selected=true] .badge { background:var(--card); }
+.top nav .state { flex:none; }
+.panel[hidden] { display:none; }
+.glance .card { display:flex; flex-direction:column; gap:6px; text-align:left; font:inherit; color:inherit; cursor:pointer; border-left-width:4px; }
+.glance .card:hover { border-color:var(--accent); }
+.glance .q { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
+.glance .a { font-size:18px; font-weight:700; line-height:1.25; overflow-wrap:anywhere; }
+.glance .card.good { border-left-color:var(--good); } .glance .card.bad { border-left-color:var(--bad); }
+.glance .card.warn { border-left-color:var(--warn); } .glance .card.run { border-left-color:var(--run); } .glance .card.skip { border-left-color:var(--skip); }
+.glance .go { margin-top:auto; font-size:12.5px; color:var(--accent); }
+.panel:focus { outline:none; }
+.panel > h2:first-child { margin-top:22px; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
 .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:12.5px; font-weight:600;
   background:var(--soft); color:var(--muted); white-space:nowrap; }
@@ -115,14 +139,24 @@ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-spac
 details summary { cursor:pointer; color:var(--muted); font-size:13px; }
 .empty { color:var(--muted); font-style:italic; }
 footer { margin-top:40px; color:var(--muted); font-size:13px; }
-@media (max-width:640px) { .live-nums { grid-template-columns:repeat(2,1fr); } .hide-sm { display:none; } }
+@media (max-width:640px) { .top nav { flex-wrap:wrap; } .tabbar { order:2; flex-basis:100%; } .live-nums { grid-template-columns:repeat(2,1fr); } .hide-sm { display:none; } }
 </style>
 </head>
 <body>
-<div class="top"><nav>
-  <a href="#live">Live run</a><a href="#summary">Where it stands</a><a href="#roles">Model per job</a>
-  <a href="#models">Model results</a><a href="#promote">Promote?</a><a href="#cases">Every case</a>
-  <a href="#advice">What to change</a><a href="#setups">Setups</a><a href="#machine">This machine</a><a href="#history">History</a>
+<div class="top"><nav aria-label="Report sections">
+  <div class="tabbar" role="tablist" id="tabbar">
+    <button type="button" role="tab" id="t-live" data-panel="live" aria-controls="p-live" aria-selected="false" tabindex="-1" class="hot">Live run<span class="badge" id="b-live"></span></button>
+    <button type="button" role="tab" id="t-summary" data-panel="summary" aria-controls="p-summary" aria-selected="false" tabindex="-1" class="hot">Overview<span class="badge" id="b-summary"></span></button>
+    <button type="button" role="tab" id="t-promote" data-panel="promote" aria-controls="p-promote" aria-selected="false" tabindex="-1" class="hot">Promote?<span class="badge" id="b-promote"></span></button>
+    <button type="button" role="tab" id="t-advice" data-panel="advice" aria-controls="p-advice" aria-selected="false" tabindex="-1" class="hot">What to change<span class="badge" id="b-advice"></span></button>
+    <button type="button" role="tab" id="t-roles" data-panel="roles" aria-controls="p-roles" aria-selected="false" tabindex="-1" class="hot">Model per job<span class="badge" id="b-roles"></span></button>
+    <span class="tabsep" aria-hidden="true">Details</span>
+    <button type="button" role="tab" id="t-models" data-panel="models" aria-controls="p-models" aria-selected="false" tabindex="-1" class="deep">Model results<span class="badge" id="b-models"></span></button>
+    <button type="button" role="tab" id="t-cases" data-panel="cases" aria-controls="p-cases" aria-selected="false" tabindex="-1" class="deep">Every case<span class="badge" id="b-cases"></span></button>
+    <button type="button" role="tab" id="t-setups" data-panel="setups" aria-controls="p-setups" aria-selected="false" tabindex="-1" class="deep">Setups<span class="badge" id="b-setups"></span></button>
+    <button type="button" role="tab" id="t-machine" data-panel="machine" aria-controls="p-machine" aria-selected="false" tabindex="-1" class="deep">This machine<span class="badge" id="b-machine"></span></button>
+    <button type="button" role="tab" id="t-history" data-panel="history" aria-controls="p-history" aria-selected="false" tabindex="-1" class="deep">History<span class="badge" id="b-history"></span></button>
+  </div>
   <span class="state" id="state"></span>
 </nav></div>
 <main>
@@ -130,22 +164,22 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
   <p class="lead" id="intro">Loading…</p>
   <div class="chips" id="machine-chips"></div>
 
+  <section class="panel" id="p-live" role="tabpanel" aria-labelledby="t-live" data-panel="live" tabindex="0">
   <h2 id="live">Live run</h2>
   <div id="live-box" class="card"><p class="empty">No run information yet.</p></div>
+  </section>
 
-  <h2 id="summary">Where the setup stands</h2>
+  <section class="panel" id="p-summary" role="tabpanel" aria-labelledby="t-summary" data-panel="summary" tabindex="0">
+  <h2 id="summary">Overview</h2>
+  <p class="lead">The four questions people open this page with. Each answer links to the tab with the detail.</p>
+  <div id="glance" class="grid g4 glance" style="margin-bottom:14px"></div>
+  <h3 style="margin-top:18px">Where each suite stands</h3>
   <p class="lead">The latest saved run of each suite. A case counts as passed only when every repeat passed. The line under each card is the pass rate over its saved runs.</p>
   <div id="headline" class="card" style="margin-bottom:12px;font-size:16px"></div>
   <div id="summary-box" class="grid g4"></div>
+  </section>
 
-  <h2 id="roles">Which model does which job</h2>
-  <p class="lead">The model the roster picks for this machine's memory, whether a local server has it loaded now, and the suites that measured it.</p>
-  <div id="roles-box" class="grid g2"></div>
-
-  <h2 id="models">How each model did</h2>
-  <p class="lead">Runs compare only when they share the suite version and the prompt version. Each row is one model with one setup. <span class="chip good">default</span> marks the roster pick.</p>
-  <div id="models-box"></div>
-
+  <section class="panel" id="p-promote" role="tabpanel" aria-labelledby="t-promote" data-panel="promote" tabindex="0">
   <h2 id="promote">Can a measured model replace the default?</h2>
   <p class="lead">A candidate replaces the default only when it passes all five checks on every model suite where both ran:</p>
   <ol class="rules">
@@ -156,26 +190,49 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
     <li>It is better at something: a case the default fails, or at least <b id="fast">15 %</b> faster.</li>
   </ol>
   <div id="promote-box" class="grid g2" style="margin-top:12px"></div>
+  </section>
 
+  <section class="panel" id="p-advice" role="tabpanel" aria-labelledby="t-advice" data-panel="advice" tabindex="0">
+  <h2 id="advice">What to change next</h2>
+  <p class="lead">Ranked. Each suggestion names the result or fact behind it and the command that acts on it.</p>
+  <ol class="advice" id="advice-box"></ol>
+  </section>
+
+  <section class="panel" id="p-roles" role="tabpanel" aria-labelledby="t-roles" data-panel="roles" tabindex="0">
+  <h2 id="roles">Which model does which job</h2>
+  <p class="lead">The model the roster picks for this machine's memory, whether a local server has it loaded now, and the suites that measured it.</p>
+  <div id="roles-box" class="grid g2"></div>
+  </section>
+
+  <section class="panel" id="p-models" role="tabpanel" aria-labelledby="t-models" data-panel="models" tabindex="0">
+  <h2 id="models">How each model did</h2>
+  <p class="lead">Runs compare only when they share the suite version and the prompt version. Each row is one model with one setup. <span class="chip good">default</span> marks the roster pick.</p>
+  <div id="models-box"></div>
+  </section>
+
+  <section class="panel" id="p-cases" role="tabpanel" aria-labelledby="t-cases" data-panel="cases" tabindex="0">
   <h2 id="cases">Every case</h2>
   <p class="lead">Each square in the history is one saved run, oldest on the left. For model suites the row shows what the model said or did when it missed.</p>
   <div class="tabs" id="case-tabs"></div>
   <div class="filters" id="case-filters"></div>
   <div class="tablewrap" id="cases-box"></div>
+  </section>
 
-  <h2 id="advice">What to change next</h2>
-  <p class="lead">Ranked. Each suggestion names the result or fact behind it and the command that acts on it.</p>
-  <ol class="advice" id="advice-box"></ol>
-
+  <section class="panel" id="p-setups" role="tabpanel" aria-labelledby="t-setups" data-panel="setups" tabindex="0">
   <h2 id="setups">Benchmark versions: which model setup each run used</h2>
   <p class="lead">Every saved run is stamped with its model setup: the roster version, the model it picks for each job on this memory, and the model under test. Runs with the same setup compare directly; a new setup is a new benchmark version. Name one with <code>--setup "2026-12 candidates"</code>.</p>
   <div class="tablewrap" id="setups-box"></div>
+  </section>
 
+  <section class="panel" id="p-machine" role="tabpanel" aria-labelledby="t-machine" data-panel="machine" tabindex="0">
   <h2 id="machine">This machine</h2>
   <div id="machine-box" class="grid g3"></div>
+  </section>
 
+  <section class="panel" id="p-history" role="tabpanel" aria-labelledby="t-history" data-panel="history" tabindex="0">
   <h2 id="history">Run history</h2>
   <div class="tablewrap" id="history-box"></div>
+  </section>
 
   <footer id="footer"></footer>
 </main>
@@ -319,7 +376,35 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
       '. Nothing got worse here; these are new or still unsolved, and "Every case" says whether the model or the test setup is the likely cause.');
     $('headline').innerHTML = h.length ? h.join('<br>') : '<span class="muted">No saved runs yet.</span>';
   }
+  function tile(q, a, sub, tone, go, label) {
+    return '<button type="button" class="card ' + (tone || '') + '" data-goto="' + go + '"><span class="q">' + esc(q) + '</span>' +
+      '<span class="a">' + a + '</span>' + (sub ? '<span class="small muted">' + sub + '</span>' : '') + '<span class="go">' + esc(label) + ' →</span></button>';
+  }
+  function renderGlance() {  // answers first: is the default still best, what is broken, what next, is anything running
+    var S = R.suites || {}, P = R.promotions || [], A = R.suggestions || [], worse = 0, never = 0, skipped = 0;
+    Object.keys(S).forEach(function (n) { (S[n].cases || []).forEach(function (c) {
+      if (c.s === 'fail' || c.s === 'flaky') { if (c.never) never++; else worse++; } else if (c.s === 'skip') skipped++; }); });
+    var ready = P.filter(function (p) { return p.tone === 'good'; });
+    var def = short(R.default_agent) || 'not set';
+    var t1 = ready.length ? tile('Is the default model still the best?', 'No: ' + esc(short(ready[0].candidate)) + ' passes every check',
+        'It could replace ' + esc(def) + '. Changing the roster is your call.', 'good', 'promote', 'See the checks') :
+      P.length ? tile('Is the default model still the best?', 'Yes: ' + esc(def), P.length + ' candidate' + (P.length > 1 ? 's' : '') +
+        ' measured; none passes all five checks yet.', 'good', 'promote', 'See why') :
+      tile('Is the default model still the best?', esc(def), 'No other model measured on the same suites yet.', 'skip', 'promote', 'How to compare one');
+    var t2 = worse ? tile('What needs a look?', worse + ' case' + (worse > 1 ? 's' : '') + ' got worse', (never ? never + ' more never passed yet. ' : '') +
+        'Start with the ones that passed before.', 'bad', 'cases', 'Open the failing cases') :
+      never ? tile('What needs a look?', never + ' case' + (never > 1 ? 's' : '') + ' never passed yet', 'Nothing got worse. Each row says whether the test, the setup or the model is the likely cause.', 'warn', 'cases', 'Open them') :
+      tile('What needs a look?', 'Nothing failing', skipped ? skipped + ' skipped (this machine could not run them).' : 'Every saved case passed.', 'good', 'cases', 'Every case');
+    var t3 = A.length ? tile('What should I do next?', esc(A[0].title), A.length > 1 ? (A.length - 1) + ' more suggestion' + (A.length > 2 ? 's' : '') + ', ranked.' : '', 'warn', 'advice', 'Commands to run') :
+      tile('What should I do next?', 'Nothing right now', 'Every suite ran recently and passed.', 'good', 'advice', 'What to change');
+    var info = liveState(), last = null;
+    Object.keys(S).forEach(function (n) { var r = S[n].rows[S[n].rows.length - 1]; if (r && (!last || String(r.date) > String(last.date))) last = r; });
+    var t4 = info && info.status === 'running' ? tile('Is anything running?', 'Yes: ' + esc(info.st.title || 'a suite'), 'Progress updates every few seconds.', 'run', 'live', 'Watch it') :
+      tile('Is anything running?', 'No', last ? 'Latest saved run: ' + esc(last.date) + (last.model ? ' with ' + esc(short(last.model)) : '') + '.' : 'No saved runs yet.', 'skip', 'live', info ? 'Last run' : 'How to start one');
+    $('glance').innerHTML = t1 + t2 + t3 + t4;
+  }
   function renderSummary() {
+    renderGlance();
     renderHeadline();
     var S = R.suites || {}, names = Object.keys(S);
     if (!names.length) { $('summary-box').innerHTML = '<p class="empty">No saved runs yet. Start with:</p>' + cmd('python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'); return; }
@@ -502,30 +587,83 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
       }).join('') + '</tbody></table>' + (all.length > 60 ? '<p class="small muted" style="padding:0 12px">Showing the newest 60 of ' + all.length + ' runs.</p>' : '') :
       '<p class="empty" style="padding:12px">No saved runs yet.</p>';
   }
+  /* ---------- section tabs ---------- */
+  var current = null, picked = false;
+  function tabs() { return Array.prototype.slice.call(document.querySelectorAll('#tabbar [role=tab]')); }
+  function show(name, focus) {
+    var tab = $('t-' + name); if (!tab) return;
+    current = name;
+    tabs().forEach(function (t) { var on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+    Array.prototype.forEach.call(document.querySelectorAll('.panel'), function (p) { p.hidden = p.dataset.panel !== name; });
+    if (focus) tab.focus();
+    tab.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    try { localStorage.setItem('bench-report-tab', name); } catch (e) {}
+  }
+  function openFromHash() {
+    var id = decodeURIComponent(location.hash.slice(1)); if (!id) return false;
+    var el = $(id), panel = el && (el.classList.contains('panel') ? el : el.closest('.panel'));
+    if (!panel) return false;
+    picked = true; show(panel.dataset.panel); window.scrollTo(0, 0); return true;
+  }
+  function firstTab() {  // a running suite opens on Live run; otherwise the tab last read, else the overview
+    if (openFromHash()) return;
+    var info = liveState(), saved = null;
+    try { saved = localStorage.getItem('bench-report-tab'); } catch (e) {}
+    show(info && info.status === 'running' ? 'live' : saved && $('t-' + saved) ? saved : 'summary');
+  }
+  function badge(name, text, tone) { var b = $('b-' + name); if (!b) return; b.textContent = text == null ? '' : text; b.className = 'badge' + (tone ? ' ' + tone : ''); }
+  function renderBadges() {
+    var info = liveState();
+    badge('live', info ? (info.status === 'running' ? 'now' : info.status === 'done' ? 'done' : 'stopped') : '',
+      info ? (info.status === 'running' ? 'run' : info.status === 'done' ? 'good' : 'bad') : '');
+    if (!R) return;
+    var S = R.suites || {}, bad = 0;
+    Object.keys(S).forEach(function (n) { bad += (S[n].cases || []).filter(function (c) { return c.s === 'fail' || c.s === 'flaky'; }).length; });
+    badge('cases', bad || '', bad ? 'bad' : '');
+    var P = R.promotions || [], ready = P.filter(function (p) { return p.tone === 'good'; }).length;
+    badge('promote', P.length ? (ready ? ready + ' ready' : P.length) : '', ready ? 'good' : '');
+    badge('advice', (R.suggestions || []).length || '', (R.suggestions || []).length ? 'warn' : '');
+  }
+  document.addEventListener('keydown', function (e) {  // arrow keys move along the tab bar
+    var t = e.target; if (!t || t.getAttribute('role') !== 'tab') return;
+    var all = tabs(), i = all.indexOf(t), j = null;
+    if (e.key === 'ArrowRight') j = (i + 1) % all.length; else if (e.key === 'ArrowLeft') j = (i - 1 + all.length) % all.length;
+    else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = all.length - 1;
+    if (j == null) return; e.preventDefault(); picked = true; show(all[j].dataset.panel, true);
+  });
+  window.addEventListener('hashchange', openFromHash);
+
   function renderAll() {
-    if (!R) { $('intro').textContent = 'No report data yet. Run python3 benchmarks/report.py, or any benchmark, to write it.'; renderLive(); return; }
+    if (!R) { $('intro').textContent = 'No report data yet. Run python3 benchmarks/report.py, or any benchmark, to write it.'; renderLive(); renderBadges(); return; }
     $('intro').innerHTML = 'Benchmarks of the local tools and local models on this machine: what each job uses, what passed, which model does better, and what to change next. ' +
       'Updated ' + when(R.written) + ' on commit <code>' + esc(R.commit) + '</code>. Every number comes from <code>temp/benchmarks/*.jsonl</code> on this machine; nothing here leaves it.';
     $('footer').innerHTML = 'Rerun any suite and this page updates itself. <code>python3 benchmarks/record.py show</code> lists the raw runs; <code>python3 benchmarks/report.py</code> rewrites this page. ' +
       'This page names no person, host or home folder.';
     renderMachine(); renderLive(); renderSummary(); renderRoles(); renderModels(); renderPromote(); renderCases(); renderAdvice(); renderSetups(); renderHistory();
+    renderBadges();
   }
   document.addEventListener('click', function (e) {
+    var go = e.target.closest('[data-goto]');
+    if (go) { picked = true; show(go.dataset.goto); window.scrollTo(0, 0); return; }
+    var tab = e.target.closest('#tabbar [role=tab]');
+    if (tab) { picked = true; show(tab.dataset.panel); if (location.hash) history.replaceState(null, '', location.pathname + location.search); return; }
     var t = e.target.closest('[data-copy],[data-tab],[data-filter],[data-suite]'); if (!t) return;
     if (t.dataset.copy != null) { (navigator.clipboard ? navigator.clipboard.writeText(t.dataset.copy) : Promise.reject()).then(function () { t.textContent = 'Copied'; setTimeout(function () { t.textContent = 'Copy'; }, 1200); }, function () {}); return; }
     if (t.dataset.tab) { caseSuite = t.dataset.tab; renderCases(); return; }
     if (t.dataset.filter) { caseFilter = t.dataset.filter; renderCases(); return; }
-    if (t.dataset.suite) { caseSuite = t.dataset.suite; caseFilter = 'all'; renderCases(); }
+    if (t.dataset.suite) { e.preventDefault(); caseSuite = t.dataset.suite; caseFilter = 'all'; renderCases(); picked = true; show('cases'); window.scrollTo(0, 0); }
   });
   function tick() {
     load('live/live.js', function () {
       var info = liveState(), status = info ? info.status : null;
       if (lastLiveStatus === 'running' && status !== 'running') load('report-data.js', function () { R = window.BENCH_REPORT || R; renderAll(); });
-      lastLiveStatus = status; renderLive();
+      if (status === 'running' && lastLiveStatus !== 'running' && !picked) show('live');
+      if (status !== lastLiveStatus && R) renderGlance();
+      lastLiveStatus = status; renderLive(); renderBadges();
       setTimeout(tick, status === 'running' ? 2000 : 10000);
     });
   }
-  load('report-data.js', function () { R = window.BENCH_REPORT || null; renderAll(); tick();
+  load('report-data.js', function () { R = window.BENCH_REPORT || null; renderAll(); firstTab(); tick();
     setInterval(function () { load('report-data.js', function () { var n = window.BENCH_REPORT; if (n && (!R || n.written !== R.written)) { R = n; renderAll(); } }); }, 30000); });
   setInterval(function () { if (lastLiveStatus === 'running') renderLive(); }, 1000);
 })();
