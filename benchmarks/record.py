@@ -17,6 +17,13 @@ Model rows carry a config (prompt hash, suite hash, weights revision, --runtime,
 context when reported) and compare only with kept rows of the same config; --against needs the
 same prompt and suite.
 
+Each model runs with its own config file (benchmarks/models/*.json, or --recipe FILE): the card's
+sampling, thinking setting, token budget, required server flags and engine version, with sources.
+The run reads what really serves the model (the listening process's command line, engine and
+version, llama.cpp /props), logs every request the tools send, and marks the row verified only when
+the server, the flags and every request match the config. An unverified row is saved and shown, but
+gives no promotion verdict: with --against it exits 2.
+
 Reference: with --base REF (deterministic suites), the current benchmark also runs against the
 tools at REF in a temporary git worktree on this machine, so the comparison is paired and needs no
 shared history; CI uses this. Otherwise the last kept row (no regressions, or accepted) for the suite and model is used;
@@ -47,6 +54,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
+import recipe as recipes  # noqa: E402  each model's own config and what really serves it
 
 ROOT = Path(__file__).resolve().parents[1]
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
@@ -291,10 +299,10 @@ def served(model):
     return url
 
 
-def model_result(suite, model, repeat, url):
+def model_result(suite, model, repeat, url, env=None):
     runs = []
     for i in range(repeat):
-        data, proc = run_suite(suite, env={'ASK_MODEL': model}, phase=f'run {i + 1} of {repeat}')
+        data, proc = run_suite(suite, env={'ASK_MODEL': model, **(env or {})}, phase=f'run {i + 1} of {repeat}')
         if proc.returncode not in (0, 1):
             print(proc.stderr[-2000:], file=sys.stderr)
             sys.exit(2)
@@ -416,6 +424,8 @@ def main():
     p.add_argument('--against', help='reference model id with an earlier saved run (promotion check)')
     p.add_argument('--max-slowdown', type=float, default=1.25)
     p.add_argument('--runtime', help='model suites: engine, quant and server flags (part of the comparison key)')
+    p.add_argument('--recipe', metavar='FILE', help="model suites: the model's config file (default: the one in "
+                   'benchmarks/models whose ids include --model)')
     p.add_argument('--notes', help='free text')
     p.add_argument('--setup', default=os.environ.get('BENCH_SETUP'),
                    help='name for the model setup this run belongs to (benchmark version), e.g. "2026-12 candidates"')
@@ -451,7 +461,16 @@ def main():
         if not a.runtime:
             p.error(f'{a.suite} needs --runtime: engine, quant and flags, e.g. "llama.cpp -c 65536 --lazy-mode auto"')
         url = served(a.model)
+        try:
+            rpath, rec = ((a.recipe, recipes.load(a.recipe)) if a.recipe else recipes.find(a.model))
+        except ValueError as error:
+            p.error(str(error))
+        launch = recipes.probe(url)
         config = model_config(a.suite, a.model, url, a.runtime)
+        config.update({'recipe': (Path(rpath).name if rpath else None), 'recipe_hash': recipes.fingerprint(rec),
+                       'request': (rec or {}).get('request'), 'engine': launch['engine'],
+                       'engine_version': launch['version'], 'server_cmd': launch['cmdline'],
+                       'server_settings': launch['server_settings'], 'chat_template': launch['chat_template']})
         same = comparable(rows, a.model, config)
         refs = comparable(rows, a.against, config, against=True) if a.against else []
         if a.against and not refs:
@@ -459,8 +478,15 @@ def main():
                   file=sys.stderr)
             return 2
         prev = same[-1] if same else None
-        result, runs = model_result(a.suite, a.model, a.repeat, url)
+        log = Path(tempfile.mkdtemp(prefix='bench-requests-')) / 'requests.jsonl'
+        result, runs = model_result(a.suite, a.model, a.repeat, url, recipes.request_env(rec, log))
+        sent = recipes.sent(log)
+        shutil.rmtree(log.parent, ignore_errors=True)
+        why = recipes.verify(rec, launch, a.model) + (recipes.request_faults(rec, sent) if rec else [])
         result['config'] = config
+        result['sent'] = sent  # every distinct request setting the tools sent, beside the config it should match
+        result['verified'] = not why
+        result['unverified'] = why
         bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown)
         if a.notes:
             result['notes'] = a.notes
@@ -514,6 +540,11 @@ def main():
             print(report.guidance(*report.write()))
         except Exception as error:  # the advice page must never fail a benchmark run
             print(f'report: not written ({error})', file=sys.stderr)
+    if kind == 'model' and not record.get('verified'):
+        print('UNVERIFIED config, no promotion verdict:\n  ' + '\n  '.join(record.get('unverified') or []),
+              file=sys.stderr)
+        if a.against:
+            return 2
     return 0 if not bad or a.accept else 1
 
 

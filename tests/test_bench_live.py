@@ -152,8 +152,9 @@ class PromotionTests(unittest.TestCase):
     slower, and better at something."""
 
     def verdict(self, rows):
+        # These rules apply to runs whose setup was checked; unchecked runs get no verdict (test_bench_recipe).
         report = load('report_promote', 'benchmarks/report.py')
-        norm = [report.norm_row(i, r) for i, r in enumerate(rows)]
+        norm = [report.norm_row(i, {'verified': True, **r}) for i, r in enumerate(rows)]
         return report.verdict('ask', norm, 'D', 'C')
 
     def test_faster_with_same_facts_promotes(self):

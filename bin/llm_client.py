@@ -134,6 +134,24 @@ def _request(url, body=None, timeout=300, key=None):
         return json.load(response)
 
 
+def with_recipe(body):
+    """Benchmarks only: a model's own request settings (LOCAL_LLM_REQUEST, set by benchmarks/record.py from
+    the model's config file) replace the tool's, so each model runs as its card says. Unset, nothing changes.
+    LOCAL_LLM_REQUEST_LOG names a file that gets one line per request with what was sent (not the prompt)."""
+    extra = os.environ.get('LOCAL_LLM_REQUEST')
+    if extra:
+        extra = json.loads(extra)
+        kwargs = {**body.get('chat_template_kwargs', {}), **extra.get('chat_template_kwargs', {})}
+        body = {**body, **extra, 'chat_template_kwargs': kwargs}
+    log = os.environ.get('LOCAL_LLM_REQUEST_LOG')
+    if log:
+        sent = {k: v for k, v in body.items() if k != 'messages'}
+        sent['messages'] = len(body.get('messages') or [])
+        with open(log, 'a') as f:
+            f.write(json.dumps(sent, sort_keys=True) + '\n')
+    return body
+
+
 def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, timeout=300,
          allow_remote=None):
     """One chat completion. Returns {'text', 'finish_reason', 'usage', 'url', 'model'}."""
@@ -141,6 +159,7 @@ def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, 
     check_endpoint(url, allow_remote)
     body = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature,
                 chat_template_kwargs={'enable_thinking': bool(think)})
+    body = with_recipe(body)
     reply = _request(url + '/chat/completions', body, timeout)
     choice = reply['choices'][0]
     return {'text': choice['message'].get('content') or '', 'finish_reason': choice.get('finish_reason'),
