@@ -306,20 +306,19 @@ window.LEARN_QUIZ = {
    "layer": "engine",
    "terms": [
     "vllm",
-    "sglang",
     "continuous-batching"
    ],
    "q": "You must serve 50 concurrent users from one Linux NVIDIA server. Which fits best?",
    "options": [
-    "vLLM or SGLang",
-    "Ollama with its defaults",
-    "LM Studio's desktop app",
-    "Open WebUI by itself"
+    "vLLM",
+    "Ollama",
+    "LM Studio",
+    "Open WebUI"
    ],
    "answer": [
     0
    ],
-   "why": "vLLM and SGLang are built for many users, with continuous batching and careful KV-cache management. Ollama's defaults target one machine, LM Studio is a desktop app, and Open WebUI is only a front end."
+   "why": "vLLM is built for many users, with continuous batching and paged KV-cache management. Ollama targets one machine, LM Studio is a desktop app, and Open WebUI is only a front end that needs a server."
   },
   {
    "id": "m6",
@@ -411,14 +410,14 @@ window.LEARN_QUIZ = {
    "q": "Same GGUF file, same sampling settings sent in every request, two different servers, and only one handles tool calls well. What do you check first?",
    "options": [
     "The chat template each applies",
-    "The GPU brand in each machine",
-    "The model file's download date",
-    "The network latency to each"
+    "How many layers each puts on the GPU",
+    "The quantization inside the GGUF",
+    "The GPU brand in each machine"
    ],
    "answer": [
     0
    ],
-   "why": "The template turns messages and tools into the model's expected text. A different or missing template breaks tool calls with identical weights."
+   "why": "The template turns messages and tools into the model's expected text, and servers can apply different ones to the same file. The quantization is the same because the file is the same, and GPU layers or brand change speed, not the text the model sees."
   },
   {
    "id": "h1",
@@ -428,14 +427,14 @@ window.LEARN_QUIZ = {
     "optiq",
     "lm-studio",
     "ollama",
-    "open-webui"
+    "paged-attention"
    ],
    "q": "Which names cover more than one layer of the stack? Select all.",
    "options": [
     "OptiQ (mlx-optiq)",
     "LM Studio",
     "Ollama",
-    "Open WebUI",
+    "PagedAttention",
     "Metal",
     "GGUF"
    ],
@@ -444,7 +443,7 @@ window.LEARN_QUIZ = {
     1,
     2
    ],
-   "why": "OptiQ quantizes, serves and launches agents; LM Studio and Ollama are apps with a server and engines inside. Open WebUI is only a chat app that needs a server behind it, Metal only a backend and GGUF only a format."
+   "why": "OptiQ quantizes, serves and launches agents; LM Studio and Ollama are apps with a server and engines inside. PagedAttention is one engine technique, Metal only a backend and GGUF only a format."
   },
   {
    "id": "h2",
@@ -484,25 +483,27 @@ window.LEARN_QUIZ = {
     "metal",
     "mlx-lm",
     "llama-cpp",
-    "sglang"
+    "ollama",
+    "lm-studio",
+    "tensorrt-llm",
+    "exllama"
    ],
    "q": "Which can use the GPU of an Apple Silicon Mac? Select all.",
    "options": [
     "mlx-lm",
-    "llama.cpp's Metal build",
-    "LM Studio running an MLX model",
-    "vLLM with the vllm-metal plugin",
-    "SGLang on its Metal/MLX path",
-    "TensorRT-LLM"
+    "llama.cpp",
+    "LM Studio",
+    "Ollama",
+    "TensorRT-LLM",
+    "ExLlamaV3"
    ],
    "answer": [
     0,
     1,
     2,
-    3,
-    4
+    3
    ],
-   "why": "All five reach the Mac GPU through MLX or Metal. TensorRT-LLM runs only on NVIDIA GPUs."
+   "why": "mlx-lm runs on MLX, and llama.cpp, LM Studio and Ollama use Metal or MLX on a Mac. TensorRT-LLM needs an NVIDIA GPU, and ExLlamaV3 runs on NVIDIA with CUDA or AMD Radeon with ROCm, neither on a Mac."
   },
   {
    "id": "h4",
@@ -513,12 +514,12 @@ window.LEARN_QUIZ = {
     "context-window",
     "continuous-batching"
    ],
-   "q": "With the same model weights, which raise the memory the KV cache needs? Select all.",
+   "q": "Which raise the memory the KV cache needs? Select all.",
    "options": [
     "A longer context window",
     "More requests running at the same time",
     "Keeping the KV cache at 16-bit instead of 8-bit",
-    "A model with more layers and KV heads",
+    "Choosing a model with more layers and KV heads",
     "Quantizing the weights from 8-bit to 4-bit",
     "Lowering the temperature"
    ],
@@ -544,7 +545,7 @@ window.LEARN_QUIZ = {
    "options": [
     "A wrong or missing chat template for the model",
     "A model not trained for tool calling",
-    "A context too small for the prompt and tool definitions",
+    "A context too small, so the requests fail with an error",
     "The model being in GGUF instead of safetensors",
     "MCP not being installed on the model server",
     "Running on a Mac instead of Linux"
@@ -554,7 +555,7 @@ window.LEARN_QUIZ = {
     1,
     2
    ],
-   "why": "Tool calls need a trained model, its template and enough context. GGUF is fine, the model server does not need MCP, and the OS is not the cause."
+   "why": "Tool calls need a trained model, its template and a context that holds the prompt and tool definitions; llama-server answers an over-long request with an error. GGUF is fine, the model server does not need MCP, and the OS is not the cause."
   },
   {
    "id": "h6",
@@ -596,12 +597,12 @@ window.LEARN_QUIZ = {
    ],
    "q": "Which statements about quantization are true? Select all.",
    "options": [
-    "4-bit weights take about a quarter of the space of 16-bit",
-    "A Q4_K_M GGUF and an MLX 4-bit model need not have equal quality",
-    "A 4-bit model needs a 4-bit KV cache",
-    "FP8 and Q8_0 are the same thing",
-    "GGUF is a quantization method",
-    "AWQ is a file format"
+    "4-bit weights take about a quarter of the space of 16-bit weights",
+    "A Q4_K_M GGUF and an MLX 4-bit model can differ in quality",
+    "A 4-bit model has to keep its KV cache at 4 bits as well",
+    "FP8 and Q8_0 are two names for the same 8-bit format",
+    "GGUF is a quantization method, like AWQ or GPTQ",
+    "AWQ is a file format that replaces GGUF on NVIDIA GPUs"
    ],
    "answer": [
     0,
@@ -671,22 +672,24 @@ window.LEARN_QUIZ = {
    "layer": "engine",
    "terms": [
     "sampling",
-    "quantization"
+    "quantization",
+    "chat-template"
    ],
-   "q": "Which differences make two benchmark runs of 'the same model' not comparable? Select all.",
+   "q": "Which differences make two accuracy benchmark runs of 'the same model' not comparable? Select all.",
    "options": [
     "Different quantization of the weights",
     "Different sampling settings sent in the requests",
-    "The server listening on a different port",
-    "Different names for the results files",
-    "Running the server from another folder",
-    "curl in one run and a Python script in the other, sending byte-identical requests"
+    "A different chat template applied by the server",
+    "A larger context setting than any test needs",
+    "The model file loaded from a faster disk",
+    "Identical requests sent by curl in one run and Python in the other"
    ],
    "answer": [
     0,
-    1
+    1,
+    2
    ],
-   "why": "Quantization and sampling change the answers. Port, file names, the working folder and a client that sends identical bytes do not."
+   "why": "Quantization, sampling and the chat template all change what the model sees or how it picks tokens. Extra unused context, a faster disk and a different client sending identical requests do not change the answers."
   }
  ]
 };

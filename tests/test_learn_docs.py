@@ -89,6 +89,13 @@ class LearnData(unittest.TestCase):
         longest = [q["id"] for q in single
                    if all(len(q["options"][q["answer"][0]]) > len(o) for i, o in enumerate(q["options"]) if i != q["answer"][0])]
         self.assertLessEqual(len(longest) / len(single), 0.4, f"right answer is the longest option in {longest}")
+        for q in questions:
+            if q["level"] != "hard":
+                continue
+            right = [len(o) for i, o in enumerate(q["options"]) if i in q["answer"]]
+            wrong = [len(o) for i, o in enumerate(q["options"]) if i not in q["answer"]]
+            ratio = (sum(right) / len(right)) / (sum(wrong) / len(wrong))
+            self.assertLessEqual(ratio, 1.5, f"{q['id']}: right options are {ratio:.1f}x as long as wrong ones")
 
     def test_reference_is_up_to_date(self):
         self.assertEqual(ref.main(["--check"]), 0)

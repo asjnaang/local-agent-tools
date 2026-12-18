@@ -74,6 +74,16 @@ module.exports = async function ({ load, ok }) {
             continue; // Enter on the picked radio moved on
           }
         }
+        if (i === 5 && many) {
+          // Select-all: Enter never ticks; Space (a click) does. Enter only moves on once something is ticked.
+          const box = u.opts().find((b) => b.getAttribute('aria-checked') !== 'true');
+          const before = u.checked().slice(); box.focus(); u.key('Enter', box);
+          ok(u.q().id !== q.id, `keyboard ${lv.id}: Enter on a box moves on and does not tick it`);
+          u.press(d.getElementById('back'));
+          ok(same(u.checked(), before), `keyboard ${lv.id}: the ticks are as they were`);
+          u.key('Enter');
+          continue;
+        }
         if (i === 7) {
           // Number keys do nothing while focus is in the page navigation.
           const nav = d.querySelector('nav a'); nav.focus(); u.key(String(u.pos(u.wrongOne(q))), nav);
@@ -141,7 +151,7 @@ module.exports = async function ({ load, ok }) {
       for (let i = 0; i < 10; i++) {
         const q = u.q(), bar = d.querySelector('[role="progressbar"]'), group = d.querySelector('.opts');
         ok(d.getElementById('qtext').tagName === 'H1' && d.activeElement === d.getElementById('qtext'), `reader ${lv.id} q${i + 1}: the question is a focused heading`);
-        ok(group.getAttribute('role') === (many ? 'group' : 'radiogroup') && group.getAttribute('aria-label'), `reader ${lv.id} q${i + 1}: options are a labelled group`);
+        ok(group.getAttribute('role') === (many ? 'group' : 'radiogroup') && group.getAttribute('aria-labelledby') === 'qtext', `reader ${lv.id} q${i + 1}: options are a labelled group`);
         ok(bar.getAttribute('aria-label') && bar.getAttribute('aria-valuetext') === i + ' of 10 answered or skipped', `reader ${lv.id} q${i + 1}: progress reads in words`);
         ok(u.opts().every((b) => b.getAttribute('role') === (many ? 'checkbox' : 'radio') && b.hasAttribute('aria-checked')), `reader ${lv.id} q${i + 1}: every option says its state`);
         ok(d.querySelector('.hint').textContent === (many ? 'Select all that apply.' : 'Choose one.'), `reader ${lv.id} q${i + 1}: the hint says how many to pick`);
