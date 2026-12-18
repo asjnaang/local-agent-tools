@@ -88,6 +88,9 @@ module.exports = async function ({ load, ok }) {
           // Number keys do nothing while focus is in the page navigation.
           const nav = d.querySelector('nav a'); nav.focus(); u.key(String(u.pos(u.wrongOne(q))), nav);
           ok(same(u.checked(), pick), `keyboard ${lv.id}: number keys are ignored in the navigation`);
+          const enter = new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+          nav.dispatchEvent(enter);
+          ok(!enter.defaultPrevented && u.q().id === q.id, `keyboard ${lv.id}: Enter on a navigation link follows the link, not the quiz`);
           d.getElementById('qtext').focus();
         }
         u.key('Enter');
