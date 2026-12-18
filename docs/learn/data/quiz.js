@@ -544,7 +544,7 @@ window.LEARN_QUIZ = {
    "options": [
     "A wrong or missing chat template for the model",
     "A model not trained for tool calling",
-    "A context so small that the tool definitions are cut",
+    "A context too small for the prompt and tool definitions",
     "The model being in GGUF instead of safetensors",
     "MCP not being installed on the model server",
     "Running on a Mac instead of Linux"
