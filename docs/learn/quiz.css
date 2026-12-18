@@ -20,7 +20,7 @@
 .opt[aria-checked="true"] { border-color: var(--accent); }
 .opt[aria-checked="true"] .box { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
-.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 8px 4px; font-size: 15px; }
+.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 8px 6px; min-height: 36px; font-size: 15px; }
 .linkbtn[disabled] { color: var(--ink2); opacity: .5; cursor: default; }
 .keys { font-size: 13px; color: var(--ink2); margin-top: 18px; }
 .score { display: grid; grid-template-columns: 160px 1fr; gap: 24px; align-items: center; }
@@ -29,7 +29,7 @@
 .ring .bg { stroke: var(--bg2); } .ring .fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
 .ring text { fill: var(--ink); font-size: 34px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
 .bars { display: grid; gap: 8px; }
-.bar { display: grid; grid-template-columns: 170px 1fr 44px; gap: 10px; align-items: center; font-size: 14px; }
+.bar { display: grid; grid-template-columns: 170px 1fr 56px; gap: 10px; align-items: center; font-size: 14px; }
 .bar .track { height: 8px; background: var(--bg2); border-radius: 980px; overflow: hidden; }
 .bar .track span { display: block; height: 100%; background: var(--lc); }
 .review { display: grid; gap: 14px; margin-top: 18px; }
@@ -44,5 +44,6 @@
 @media (max-width: 760px) {
   .quiz { padding-top: 34px; }
   .score { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-  .bar { grid-template-columns: 110px 1fr 40px; }
+  .bar { grid-template-columns: 110px 1fr 52px; }
 }
+@media (pointer: coarse) { .linkbtn { min-height: 44px; } }
