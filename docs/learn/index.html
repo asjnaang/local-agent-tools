@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local LLMs, layer by layer</title>
+<meta name="description" content="How local LLMs run: hardware, backends, model files, engines, servers, apps and agents, and which tool sits where.">
+<link rel="stylesheet" href="learn.css">
+</head>
+<body>
+<nav class="top" aria-label="Sections">
+  <div class="wrap">
+    <a class="brand" href="#top">Local LLMs</a>
+    <div class="links">
+      <a href="#stack">Stack</a><a href="#journey">One request</a><a href="#memory">Will it fit?</a>
+      <a href="#setups">Setups</a><a href="#glossary">Glossary</a><a href="#ask">Before you switch</a>
+    </div>
+    <a class="pill" href="quiz.html">Take the quiz</a>
+  </div>
+</nav>
+
+<main id="top">
+  <header class="hero wrap">
+    <p class="eyebrow">A field guide for developers</p>
+    <h1>Local LLMs,<br>layer by layer.</h1>
+    <p class="lead">llama.cpp, MLX, vLLM, SGLang, Ollama, LM Studio, OptiQ. Every name sits in a layer. Know the layer and you know what a tool replaces, what it needs, and which question to ask before you switch.</p>
+    <a class="pill" href="#stack">See the stack</a>&nbsp; <a class="pill ghost" href="quiz.html">Test yourself</a>
+  </header>
+
+  <section id="stack">
+    <div class="wrap">
+      <h2>The stack.</h2>
+      <p class="sub">Eight layers, from the agent you type into down to the chip. Tools in the same layer compete; tools in different layers stack. Tap any name.</p>
+      <div class="legend"><span><span class="chip">Name</span> lives in this layer</span><span><span class="chip also">Name</span> also reaches into it</span></div>
+      <div class="stack" id="stack-list"></div>
+    </div>
+  </section>
+
+  <section id="journey">
+    <div class="wrap">
+      <h2>One request, end to end.</h2>
+      <p class="sub">What happens between pressing Enter in an agent and the first word appearing. Each step names the layer doing the work.</p>
+      <ol class="journey" id="journey-list"></ol>
+    </div>
+  </section>
+
+  <section id="memory">
+    <div class="wrap">
+      <h2>Will it fit?</h2>
+      <p class="sub">Memory is weights plus KV cache plus everything else on the machine. This is an estimate for dense models with full attention; real files add some overhead, and models with sliding-window or linear attention need less KV.</p>
+      <div class="calc">
+        <div class="card">
+          <div class="fields" id="calc-fields"></div>
+          <p class="small muted" style="margin:14px 0 0">Preset: an 8B model with 32 layers, 8 KV heads and head size 128 (the shape of Llama 3.1 8B). Change any number. GB here means 10<sup>9</sup> bytes.</p>
+        </div>
+        <div class="card out" id="calc-out" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="setups">
+    <div class="wrap">
+      <h2>Your machine, your stack.</h2>
+      <p class="sub">What each kind of machine usually runs at each layer, where to start and what bites.</p>
+      <div class="seg" role="tablist" id="setup-tabs" aria-label="Setups"></div>
+      <div id="setup-panel" role="tabpanel"></div>
+    </div>
+  </section>
+
+  <section id="glossary">
+    <div class="wrap">
+      <h2>Glossary.</h2>
+      <p class="sub">Every term on this page, searchable, with what it is often confused with.</p>
+      <input class="search" id="search" type="search" placeholder="Search terms, for example KV cache or GGUF" aria-label="Search terms">
+      <div class="filters" id="filters"></div>
+      <div class="grid" id="glossary-grid"></div>
+      <p class="muted small" id="glossary-empty" hidden>No term matches. Try a shorter word.</p>
+    </div>
+  </section>
+
+  <section id="ask">
+    <div class="wrap">
+      <h2>Before you switch tools.</h2>
+      <p class="sub">Nine questions that save a day of reinstalling.</p>
+      <ol class="asklist" id="ask-list"></ol>
+      <p style="margin-top:34px"><a class="pill" href="quiz.html">Check what you know</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap" id="foot"></div>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden="true">
+  <button class="close" id="drawer-close" aria-label="Close">×</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<script src="data/stack.js"></script>
+<script src="data/setups.js"></script>
+<script src="learn.js"></script>
+</body>
+</html>
