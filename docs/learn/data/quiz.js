@@ -237,7 +237,7 @@ window.LEARN_QUIZ = {
    "answer": [
     0
    ],
-   "why": "Ollama serves 4096 tokens unless OLLAMA_CONTEXT_LENGTH says otherwise, and trims the oldest non-system messages to fit. Agent prompts with tool definitions often pass 4096 tokens on their own."
+   "why": "Ollama sets its default context from GPU memory (4k tokens below 24 GiB) unless OLLAMA_CONTEXT_LENGTH says otherwise, and trims the oldest non-system messages to fit. Agent prompts with tool definitions often pass 4k tokens on their own; its docs suggest at least 64000 for agents."
   },
   {
    "id": "m2",
@@ -349,7 +349,7 @@ window.LEARN_QUIZ = {
    ],
    "q": "A model is named 35B-A3B. What does that tell you?",
    "options": [
-    "35B to hold in memory, ~3B active per token",
+    "35B to hold in memory, 3B active per token",
     "3B to hold in memory, 35B kept on disk",
     "A 3-bit quantization of a 35B model",
     "35B parameters with 3 attention heads per layer"
@@ -627,8 +627,8 @@ window.LEARN_QUIZ = {
     "Authentication in front of the endpoint",
     "The tool-call parser set for the model family",
     "A context window larger than the agents' prompts",
-    "mlx-lm as the engine",
-    "Ollama's default 4096-token context"
+    "An open port with no login, so setup is quick",
+    "A 4096-token context window for each agent"
    ],
    "answer": [
     0,
@@ -636,7 +636,7 @@ window.LEARN_QUIZ = {
     2,
     3
    ],
-   "why": "Many users need a batching engine, a shared endpoint needs auth, agents need working tool calls and room for their prompts. mlx-lm is built around Apple Silicon, and 4096 tokens is too small for agent prompts."
+   "why": "Many users need a batching engine, a shared endpoint needs authentication, and agents need working tool calls and room for their prompts. An open port lets anyone on the network use the server, and 4096 tokens is too small for agent prompts with tool definitions."
   },
   {
    "id": "h9",
@@ -650,7 +650,7 @@ window.LEARN_QUIZ = {
     "gguf",
     "chat-template"
    ],
-   "q": "Which pairings of name and layer are correct? Select all.",
+   "q": "Which names sit in the layer shown? Select all.",
    "options": [
     "Metal: compute backend",
     "Anthropic Messages: server API dialect",
@@ -664,7 +664,7 @@ window.LEARN_QUIZ = {
     1,
     2
    ],
-   "why": "ggml is the tensor library under llama.cpp, not the engine; GGUF is a file format that holds many quantizations; the chat template ships with the model files and the server applies it."
+   "why": "Metal is a backend, Anthropic Messages a server API dialect, and PagedAttention a technique inside engines, so it sits in the engine layer. ggml is the tensor library under llama.cpp (the framework layer), GGUF is a file format that holds many quantizations, and the chat template ships with the model files and the server applies it."
   },
   {
    "id": "h10",

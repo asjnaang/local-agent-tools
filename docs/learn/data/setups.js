@@ -44,7 +44,7 @@ window.LEARN_SETUPS = {
      "picks": {"hardware": ["cloud-vps", "cpu-only"], "backend": ["cpu-blas"], "framework": ["ggml"], "weights": ["gguf", "k-quants"],
                "engine": ["llama-cpp"], "server": ["ollama", "llama-server"], "app": ["open-webui"], "agent": ["litellm"]},
      "start": ["Hostinger's Ollama VPS template installs Ollama, a Llama 3 model and Open WebUI.", "Or llama.cpp's CPU build with a small 4-bit GGUF."],
-     "pitfalls": ["Speed depends on CPU cores and RAM bandwidth; large models are impractically slow.", "Never expose the model port without authentication.", "Raise Ollama's default 4096-token context before connecting an agent."]},
+     "pitfalls": ["Speed depends on CPU cores and RAM bandwidth; large models are impractically slow.", "Never expose the model port without authentication.", "Raise Ollama's context before connecting an agent: without a GPU it defaults to 4k tokens."]},
     {"id": "cloud-gpu", "name": "Cloud GPU (rented by the hour)", "short": "GPU cloud",
      "fit": "Serving many users or models too large for your own machine.",
      "picks": {"hardware": ["cloud-gpu", "nvidia-gpu"], "backend": ["cuda"], "framework": ["pytorch"], "weights": ["safetensors", "fp8", "awq-gptq"],

@@ -117,7 +117,7 @@
     } else if (e.key === 'Enter') {
       // Enter on a radio it has not picked picks it. Otherwise Enter means Next, once something is picked.
       // Other buttons keep their own Enter.
-      if (onOpt || !(t && t.tagName === 'BUTTON')) {
+      if (inQuiz && (onOpt || !(t && /^(BUTTON|A)$/.test(t.tagName)))) {
         e.preventDefault();
         var here = onOpt ? Number(t.getAttribute('data-option')) : null;
         if (onOpt && !many && item.picked.indexOf(here) < 0) pick(here); // ticking is Space's job on select-all
