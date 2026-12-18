@@ -113,7 +113,8 @@ class InstallTests(unittest.TestCase):
                      'references/pipeline.md', 'examples/datasette/tour.cjs'):
             self.assertTrue((demo / part).is_file(), part)
         self.assertTrue((self.skills / 'leak-check' / 'SKILL.md').is_file())
-        for command in ('agentic-run', 'agentic-code', 'agentic-usage', 'agentic-leaks', 'agentic-rules-bench'):
+        for command in ('agentic-run', 'agentic-code', 'agentic-usage', 'agentic-leaks', 'agentic-rules-bench',
+                        'agentic-scout'):
             self.assertTrue(os.access(self.bin / command, os.X_OK), command)
             usage = subprocess.run([str(self.bin / command), '--help'], capture_output=True, text=True)
             self.assertEqual(usage.returncode, 0, usage.stderr)

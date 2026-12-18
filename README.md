@@ -176,6 +176,7 @@ and the task.
 | [token-retro](skills/token-retro/SKILL.md) | Review a recorded agent session for avoidable work |
 | [make-demo-video](skills/make-demo-video/SKILL.md) | Capture and verify a scripted UI walkthrough |
 | [leak-check](skills/leak-check/SKILL.md) | Keep personal and machine details out of git in any repository (`agentic-leaks`) |
+| [model-scout](skills/model-scout/SKILL.md) | Check the Hugging Face top models against this machine and skip what was already checked (`agentic-scout`) |
 
 </details>
 
