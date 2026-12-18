@@ -52,8 +52,10 @@ to), `q`, `options`, `answer` (0-based indexes) and `why`. Easy and medium have 
 hard has six options and two to five answers. Write the right answer anywhere in the list:
 the quiz shuffles options on every run. Keep ten questions per level. The tests fail if the
 answers can be guessed from their shape: one hard answer count on more than 4 of 10
-questions, or the right option being the longest in more than 40% of one-answer questions.
-Keep wrong options plausible: a near miss teaches more than an absurd one.
+questions, the right option being the longest in more than 40% of one-answer questions,
+or a hard question whose right options are on average more than 1.5 times as long as its
+wrong ones. Keep wrong options plausible and in the same shape and tone as the right ones
+(all bare names, or all full sentences): a near miss teaches more than an absurd one.
 
 ## Check it
 

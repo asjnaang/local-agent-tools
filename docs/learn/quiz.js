@@ -55,7 +55,7 @@
   }
   function ask() {
     var item = run.items[run.at], q = item.q, many = run.level.mode === 'many', n = run.items.length;
-    var opts = el('div', {'class': 'opts', role: many ? 'group' : 'radiogroup', 'aria-label': 'Answers'});
+    var opts = el('div', {'class': 'opts', role: many ? 'group' : 'radiogroup', 'aria-labelledby': 'qtext'});
     item.order.forEach(function (orig, pos) {
       opts.appendChild(el('button', {'class': 'opt ' + (many ? 'many' : 'one'), type: 'button', role: many ? 'checkbox' : 'radio', 'data-option': String(orig),
         'aria-checked': String(item.picked.indexOf(orig) >= 0), on: {click: guard(function () { pick(orig); })}},
@@ -115,12 +115,12 @@
     if (/^[1-9]$/.test(e.key)) {
       var pos = Number(e.key) - 1; if (inQuiz && pos < item.order.length) { pick(item.order[pos]); e.preventDefault(); }
     } else if (e.key === 'Enter') {
-      // Enter on an option it has not picked: picks it (a radio) or ticks it when nothing is ticked yet.
-      // Otherwise Enter means Next. Other buttons keep their own Enter.
+      // Enter on a radio it has not picked picks it. Otherwise Enter means Next, once something is picked.
+      // Other buttons keep their own Enter.
       if (onOpt || !(t && t.tagName === 'BUTTON')) {
         e.preventDefault();
         var here = onOpt ? Number(t.getAttribute('data-option')) : null;
-        if (onOpt && (many ? !item.picked.length : item.picked.indexOf(here) < 0)) pick(here);
+        if (onOpt && !many && item.picked.indexOf(here) < 0) pick(here); // ticking is Space's job on select-all
         else if (item.picked.length) forward();
       }
     } else if (onOpt && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {

@@ -31,10 +31,10 @@
     body.appendChild(el('p', {'class': 'one', text: t.one}));
     body.appendChild(el('p', {text: t.detail}));
     body.appendChild(el('div', {'class': 'confuse'}, [el('b', {text: 'Not to confuse'}), t.confuse]));
-    var mini = el('div', {'class': 'mini', 'aria-label': 'Layers this covers'});
+    var mini = el('div', {'class': 'mini', role: 'list', 'aria-label': 'Layers this covers'});
     S.layers.forEach(function (l) {
       var on = layers.indexOf(l.id) >= 0;
-      mini.appendChild(el('div', {'class': on ? 'on' : '', 'data-layer': l.id, text: l.n + '. ' + l.name + (on && l.id !== t.layer ? ' (also)' : '')}));
+      mini.appendChild(el('div', {'class': on ? 'on' : '', role: 'listitem', 'data-layer': l.id, text: l.n + '. ' + l.name + (on && l.id !== t.layer ? ' (also)' : '')}));
     });
     body.appendChild(el('p', {'class': 'small muted', text: layers.length > 1 ? 'Covers ' + layers.length + ' layers:' : 'Lives in one layer:'}));
     body.appendChild(mini);

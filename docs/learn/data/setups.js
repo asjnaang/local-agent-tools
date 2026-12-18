@@ -18,7 +18,7 @@ window.LEARN_SETUPS = {
     {"id": "windows-other", "name": "Windows without NVIDIA (AMD, Intel or CPU)", "short": "Windows, other GPU",
      "fit": "Laptops and AMD or Intel desktops.",
      "picks": {"hardware": ["amd-gpu", "cpu-only"], "backend": ["vulkan", "cpu-blas", "sycl"], "framework": ["ggml", "openvino"], "weights": ["gguf", "k-quants"],
-               "engine": ["llama-cpp"], "server": ["llama-server", "ollama", "lmstudio-server", "foundry-local"], "app": ["lm-studio", "jan", "koboldcpp"], "agent": ["coding-agents"]},
+               "engine": ["llama-cpp", "foundry-local"], "server": ["llama-server", "ollama", "lmstudio-server"], "app": ["lm-studio", "jan", "koboldcpp"], "agent": ["coding-agents"]},
      "start": ["LM Studio or Ollama to start.", "llama.cpp's Vulkan build for AMD and Intel GPUs; SYCL for Intel GPUs.", "Small models (a few billion parameters, 4-bit) on CPU only."],
      "pitfalls": ["CUDA-only engines will not run.", "Expect CPU-only decode to be limited by RAM bandwidth."]},
     {"id": "linux-nvidia", "name": "Linux with NVIDIA GPUs", "short": "Linux + NVIDIA",
