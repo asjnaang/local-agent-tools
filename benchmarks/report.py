@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +97,10 @@ def roster_picks(ram):
         return {}
 
 
+def plural(n, word):
+    return f'{n} {word}' + ('' if n == 1 else 's')
+
+
 def failing(row):
     cases = row.get('cases') or {}
     return sorted(n for n, c in cases.items() if not c.get('ok') and not c.get('skipped'))
@@ -105,7 +110,7 @@ def skipped(row):
     return sorted(n for n, c in (row.get('cases') or {}).items() if c.get('skipped'))
 
 
-def suggest(hw, sw, latest, picks, commit):
+def suggest(hw, sw, latest, picks, commit, views=None):
     """Ranked suggestions: (priority, title, because, command). Lower priority comes first."""
     out = []
     served = [m for s in sw['servers'] for m in s['models']]
@@ -115,15 +120,43 @@ def suggest(hw, sw, latest, picks, commit):
                     'python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'))
     for suite, row in latest.items():
         regs = row.get('regressions') or []
-        if regs:
-            name = SUITE_INFO.get(suite, (suite,))[0]
-            first = all('no earlier pass' in r for r in regs)
-            title = (f'{name}: {len(regs)} case(s) fail with nothing earlier to compare' if first else
-                     f'{name}: {len(regs)} case(s) got worse in the last run')
-            out.append((1, title, '; '.join(r.split(':  ')[0] for r in regs[:4]) + ('…' if len(regs) > 4 else '') +
-                        ('. The "Every case" section shows what the model did on each.' if SUITE_INFO.get(suite, ('', '', ''))[2] == 'model' else ''),
-                        f'python3 benchmarks/ui/run.py --only "<task name>"' if suite == 'ui' else
-                        f'python3 benchmarks/record.py show --suite {suite}'))
+        cases = (views or {}).get(suite, {}).get('cases')
+        if cases is not None:  # same three kinds the page shows: got worse, flaky, not passed yet
+            bad = [c for c in cases if c['s'] in ('fail', 'flaky')]
+            kinds = {'worse': [c for c in bad if not c['never']],
+                     'flaky': [c for c in bad if c['never'] and c['s'] == 'flaky'],
+                     'never': [c for c in bad if c['never'] and c['s'] != 'flaky']}
+        else:  # no case view: fall back to what record.py wrote on the row
+            names = [r.split(': fails')[0] for r in regs]
+            kinds = {'worse': [] if all('no earlier pass' in r for r in regs) else [{'name': n} for n in names],
+                     'flaky': [], 'never': [{'name': n} for n in names] if all('no earlier pass' in r for r in regs) else []}
+        if not any(kinds.values()):
+            continue
+        name = SUITE_INFO.get(suite, (suite,))[0]
+        kind = next(k for k in ('worse', 'flaky', 'never') if kinds[k])
+        group = kinds[kind]
+        names = ['\u201c' + c['name'] + '\u201d' for c in group]
+        listed = ', '.join(names[:3]) + (f' and {len(names) - 3} more' if len(names) > 3 else '')
+        n, them = len(group), ('it' if len(group) == 1 else 'them')
+        rest = sum(len(v) for k, v in kinds.items() if k != kind)
+        if kind == 'worse':
+            title = f'{name}: {plural(n, "case")} got worse in the last run'
+            reps = [c for c in group if c.get('s') == 'flaky']
+            because = f'Passed before, {"fail" if n > 1 else "fails"} now: {listed}.' + (
+                (' It still passed some repeats, so rerun it before you look closer.' if n == 1 else
+                 f' {plural(len(reps), "case")} still passed some repeats, so rerun first.') if reps else '')
+        elif kind == 'flaky':
+            title = f'{name}: {plural(n, "case")} passed only some repeats'
+            because = f'{listed} never fully passed with this model. Rerun {them} to see whether {them} settle.'
+        else:
+            title = f'{name}: {plural(n, "case")} not passed yet'
+            because = f'This model has not passed {listed} in any saved run.'
+        if rest:
+            because += f' {plural(rest, "other case")} also {"fails" if rest == 1 else "fail"}.'
+        out.append((1, title, because +
+                    (' The Cases tab shows what the model did on each.' if SUITE_INFO.get(suite, ('', '', ''))[2] == 'model' else ''),
+                    'python3 benchmarks/ui/run.py ' + ' '.join('--only "' + c['name'] + '"' for c in group[:3]) if suite == 'ui' else
+                    f'python3 benchmarks/record.py show --suite {suite}'))
     for suite in ('efficiency', 'traps'):
         if suite not in latest and latest:
             out.append((2, f'Run the {suite} suite', 'It has no saved run here, so its tools are unmeasured.',
@@ -133,19 +166,20 @@ def suggest(hw, sw, latest, picks, commit):
         miss = skipped(traps)
         if miss:
             web = any(n.startswith('web') for n in miss)
-            out.append((3, f'{len(miss)} trap case(s) skipped: a tool is missing on this machine',
+            out.append((3, f'{plural(len(miss), "trap case")} skipped: a tool is missing on this machine',
                         'Skipped: ' + ', '.join(miss[:6]) + ('…' if len(miss) > 6 else '') + '. A skipped case is not measured.',
                         'agentic-tools install --profile browser' if web else 'agentic-ready'))
         bad = failing(traps)
         if bad:
-            out.append((4, f'{len(bad)} trap case(s) still fail',
+            out.append((4, f'{plural(len(bad), "trap case")} still fail',
                         ', '.join(bad[:6]) + '. These are the next tool fixes to look at.',
                         'python3 benchmarks/traps/run.py --verbose'))
     agent = picks.get('agent', {}).get('recommended')
     if not sw['servers']:
-        out.append((2, 'Start a local model server to measure the model suites',
-                    'No model server answers on the usual ports (8080, 1234, 11434, 8888), so ask, '
-                    'traps-model and ui cannot run.', 'scripts/local-sidekick.sh setup  (or start LM Studio, Ollama or mlx_lm.server on loopback)'))
+        out.append((5, 'Start a local model server before the next model suite',
+                    'Nothing answered on the usual ports (8080, 1234, 11434, 8888) when this page was written. '
+                    'The model suites (cited answers, model traps, UI) need one running. LM Studio, Ollama or mlx_lm.server on loopback work too.',
+                    'scripts/local-sidekick.sh setup'))
     elif agent and not any(agent.split('/')[-1].lower() in m.lower() for m in served):
         out.append((5, f'Serve the model this memory size suits for UI agents: {agent}',
                     f'{hw["ram_gb"]} GB of memory fits it; the server now lists: ' + ', '.join(served[:3]),
@@ -170,8 +204,8 @@ def suggest(hw, sw, latest, picks, commit):
                         f"python3 benchmarks/record.py ui --model {ui.get('model', '<id>')} --repeat 2 --runtime \"{cfg.get('runtime', '<flags>')}\""))
         bad = failing(ui)
         if bad and not ui.get('regressions'):  # a regression line already names them
-            out.append((4, f'{len(bad)} UI task(s) fail', ', '.join(bad[:5]) + '. The "Every case" section shows the '
-                        'steps and what the agent said on each.', 'python3 benchmarks/ui/run.py --only "<task name>"'))
+            out.append((4, f'{plural(len(bad), "UI task")} fail', ', '.join(bad[:5]) + '. The Cases tab shows the '
+                        'steps and what the agent said on each.', 'python3 benchmarks/ui/run.py ' + ' '.join(f'--only "{b}"' for b in bad[:3])))
     for name, what in DRIVERS.items():
         if not sw['drivers'][name] and name in ('agent-browser', 'ffmpeg') and hw['apple_silicon']:
             out.append((6, f'Install {name} for {what}', f'{name} is not found on this machine.',
@@ -505,7 +539,17 @@ def roles(hw, sw, suites):
     return out
 
 
-def suite_views():
+def shown_row(rows, kind, default):
+    """The run a suite's status rests on. For a model suite that is the default model's latest run on the newest
+    suite version, because a candidate's run says how that candidate did, not where this setup stands."""
+    newest = rows[-1]
+    if kind != 'model' or not default:
+        return newest
+    mine = [r for r in rows if r['model'] == default and r['suite_hash'] == newest['suite_hash']]
+    return mine[-1] if mine else newest
+
+
+def suite_views(default=None):
     out = {}
     for suite in SUITE_ORDER:
         raw = rows_of(suite)
@@ -513,21 +557,23 @@ def suite_views():
             continue
         title, what, kind = SUITE_INFO.get(suite, (suite, '', 'tool'))
         rows = [norm_row(i, r) for i, r in enumerate(raw)]
-        last = rows[-1]
+        last = shown_row(rows, kind, default)
         order = list(last['cases'])
         details = answer_details(last) if kind == 'model' else {}
         cases = []
         for name in order:
-            hist = [{'s': r['cases'][name]['s'], 'i': r['i']} for r in rows[-16:] if name in r['cases']]
+            mine = [r for r in rows if kind != 'model' or r['model'] == last['model']]  # a model suite: this model's runs
+            hist = [{'s': r['cases'][name]['s'], 'i': r['i']} for r in mine[-16:] if name in r['cases']]
             c = last['cases'][name]
-            ever = any(r['cases'].get(name, {}).get('s') == 'pass' for r in rows)
+            ever = any(r['cases'].get(name, {}).get('s') == 'pass' for r in rows
+                       if kind != 'model' or r['model'] == last['model'])
             first = min((r['date'] for r in rows if name in r['cases'] and r['date']), default=None)
             cases.append({'name': name, **c, 'hist': hist, 'detail': details.get(name),
                           'never': c['s'] in ('fail', 'flaky') and not ever, 'since': first,
                           'hint': case_hint(suite, c, details.get(name))})
-        prev = next((r for r in reversed(rows[:-1]) if r['model'] == last['model']
+        prev = next((r for r in reversed(rows[:last['i']]) if r['model'] == last['model']
                      and r['suite_hash'] == last['suite_hash']), None)
-        out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases,
+        out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases, 'shown': last['i'],
                       'prev': prev['i'] if prev else None, 'case_seconds': case_seconds(rows),
                       'groups': groups(rows) if kind == 'model' else []}
     return out
@@ -536,15 +582,18 @@ def suite_views():
 def collect():
     hw, sw, latest = hardware(), software(), history()
     picks, commit = roster_picks(hw['ram_gb']), head()
-    suites = suite_views()
     default = (picks.get('agent') or {}).get('recommended')
+    suites = suite_views(default)
+    for suite, v in suites.items():  # advice on a model suite rests on the default's run; candidates go to promotions
+        if v['kind'] == 'model' and suite in latest:
+            latest[suite] = rows_of(suite)[v['shown']]
     return {'written': datetime.datetime.now().astimezone().isoformat(timespec='seconds'), 'commit': commit,
             'machine': hw, 'software': {**sw, 'about': DRIVERS},
             'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
             'default_agent': default, 'roles': roles(hw, sw, suites), 'suites': suites,
             'promotions': promotions(suites, default), 'setups': setups(suites),
-            'failing': {s: failing(r) for s, r in latest.items()},
-            'suggestions': suggest(hw, sw, latest, picks, commit) + saturated(suites, default)}
+            'failing': {s: failing(r) for s, r in latest.items()},  # model suites: the default's latest run
+            'suggestions': suggest(hw, sw, latest, picks, commit, suites) + saturated(suites, default)}
 
 
 def saturated(suites, default):
@@ -553,12 +602,13 @@ def saturated(suites, default):
     for suite, v in suites.items():
         if v['kind'] != 'model':
             continue
-        mine = [r for r in v['rows'] if r['model'] == default]
+        now = v['rows'][-1]
+        mine = [r for r in v['rows'] if r['model'] == default and r['suite_hash'] == now['suite_hash']]
         if not mine:
             continue
         last = mine[-1]
         run = [c for c in last['cases'].values() if c['s'] != 'skip']
-        if run and all(c['s'] == 'pass' for c in run) and len(run) == last['total']:
+        if run and all(c['s'] == 'pass' for c in run) and len(run) == len(now['cases']) == last['total']:
             out.append({'title': f"{v['title']}: too easy to tell models apart",
                         'because': f"The default passes all {len(run)} cases, so a better model can only show up as "
                                    'faster here. Add harder cases before trusting this suite to pick a model.',

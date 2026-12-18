@@ -27,36 +27,39 @@ AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat
 python3 benchmarks/record.py show                             # history on this machine
 ```
 Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
-benchmarks on their own machine, split into tabs so nothing needs long scrolling. The tabs people check
-most come first (Live run, Overview, Promote?, What to change, Model per job); the deeper tables sit
-after "Details" (Model results, Every case, Setups, This machine, History). Badges show what waits in each
-tab (a run in progress, failing cases, candidates, suggestions). The page opens on Live run while a suite
-runs and otherwise on the tab you read last; `report.html#cases` links straight to a tab, and the arrow
-keys move along the tab bar. The Overview answers four questions first: is the default model still the
-best, what needs a look, what to do next, and is anything running, each linking to its tab.
+benchmarks on their own machine, split into tabs so no tab needs long scrolling. The tabs people check
+most come first (Overview, Live run, Better model?, Next steps, Models by job); the deeper tables sit after
+a divider (Results, Cases, Setups, Machine, History). Badges show what waits in each tab. The page opens on
+Live run while a suite runs and otherwise on the tab you read last; `report.html#cases` links straight to a
+tab, and the arrow keys move along the tab bar. It follows the system's light or dark mode and fits a
+window down to about 600 px without scrolling sideways.
 
+- **Overview:** is the default model still the best (and on which suites other models win or lose), how
+  many cases need a look, how many suites pass in full, the last or running suite, the next step, and one
+  row per suite with its score, change and status. A model suite is judged by the default model's latest
+  run, never by the candidate that happened to run last.
 - **Live run:** the suite, model, runtime and repeats being measured, every planned case with its result,
-  time and what went wrong, the case running now with its usual time, how many are left and about how long.
-  A run that is killed or crashes shows as stopped.
-- **Where the setup stands:** the latest result per suite, the change since the run before and a pass-rate
-  line over time.
-- **Which model does which job:** the roster's pick for this machine's memory per job (UI agents and cited
-  answers, eyes, video, compact), whether a local server has it loaded, its licence and size, and the
-  suites that measured it.
-- **How each model did:** per model suite, every model and setup with runs, pass count, median time and
-  spread, and a case-by-case table across models on the same suite version.
-- **Can a model replace the default:** each measured model against the default on five checks (same suite
-  and prompt, two runs a side, keeps every pass, at most 1.25x slower, better at something), with the
-  command that would settle a missing check.
-- **Every case:** filters for failed, flaky and skipped, the history of each case, and for model suites
-  the steps and what the model said when it missed.
-- **Benchmark versions:** every saved run is stamped with its model setup (the roster version, its pick per job
-  for this memory, the model under test and its runtime). Name a round with `--setup "2026-12 candidates"`
+  time and what went wrong in plain words, the case running now with its usual time, how many are left and
+  about how long. A run that is killed or crashes shows as stopped.
+- **Better model?:** one row per measured model, one column per suite, each cell Better, Same, Worse,
+  Slower or Needs runs with the score and time beside the default's. Select a row for the five checks
+  behind it (same suite and prompt, two runs a side, keeps every pass, at most 1.25x slower, better at
+  something) and the command that would settle a missing one.
+- **Next steps:** ranked, each with its reason and a command to copy. A failing case is named as one of
+  three kinds, the same words the Overview uses: it got worse (it passed before for this model), it passed
+  only some repeats, or this model has not passed it yet. A model suite the default passes in full is
+  flagged as too easy to rank models on accuracy.
+- **Models by job:** the roster's pick for this machine's memory per job (UI agents and cited answers,
+  eyes, video, compact), whether a local server has it loaded, its licence and size, and its score per
+  suite with a link to how the other models did.
+- **Results:** pick a suite to see every model and setup on its newest version, best first, with runs,
+  passes and time, a case-by-case table, and older suite versions folded away.
+- **Cases:** filters for failing, flaky and skipped, each case's history for the shown model, and for
+  model suites what the model said or did when it missed.
+- **Setups:** every saved run is stamped with its model setup (the roster version, its pick per job for
+  this memory, the model under test and its runtime). Name a round with `--setup "2026-12 candidates"`
   (or `BENCH_SETUP`); runs with the same name and roster compare as one version.
-- A case that has never passed is marked "never passed yet" and kept apart from cases that got worse, with a
-  plain reading of the miss (used every step, claimed done but the app disagreed, left out a fact).
-- **What to change next** (including a model suite the default passes in full, which can no longer rank
-  models on accuracy), this machine's hardware and tools, and the run history.
+- **Machine** and **History:** hardware, served models and tools, and every saved run, newest first.
 
 The page reloads its data by itself while a run goes and after it ends. `python3 benchmarks/report.py`
 rewrites it any time. `BENCH_LIVE=0` turns live progress off; `BENCH_NO_REPORT=1` skips rewriting the

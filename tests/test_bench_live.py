@@ -208,7 +208,7 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual([t for t, _ in tabs], panels)  # one tab per section, same order
         kinds = [k for _, k in tabs]
         self.assertEqual(kinds, sorted(kinds, key=lambda k: k != 'hot'))  # hot tabs in front, details behind
-        self.assertEqual(tabs[:3], [('live', 'hot'), ('summary', 'hot'), ('promote', 'hot')])
+        self.assertEqual(tabs[:3], [('summary', 'hot'), ('live', 'hot'), ('promote', 'hot')])
         self.assertIn('Details</span>', page)
         self.assertEqual(page.count('<h2 id='), len(panels))  # no section left outside a tab
         for name in ('promote', 'cases', 'advice', 'live'):
@@ -240,6 +240,56 @@ class VersionTests(unittest.TestCase):
         self.assertNotEqual(a['id'], c['id'])
         self.assertEqual(a['tested'], 'a/model')
         self.assertIn('agent', a['picks'])
+
+    def views(self, rows, default='D'):
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get('AGENTIC_BENCH_DIR')
+            os.environ['AGENTIC_BENCH_DIR'] = d
+            try:
+                report = load('report_views', 'benchmarks/report.py')
+                (Path(d) / 'ask.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                return report, report.suite_views(default)
+            finally:
+                if old is None:
+                    os.environ.pop('AGENTIC_BENCH_DIR')
+                else:
+                    os.environ['AGENTIC_BENCH_DIR'] = old
+
+    def advice(self, report, suites):
+        latest = {s: v['rows'][v['shown']] for s, v in suites.items()}
+        raw = {s: {'regressions': [], 'cases': {}} for s in latest}
+        return [x['title'] for x in report.suggest({'ram_gb': 64, 'apple_silicon': False, 'free_disk_gb': 500}, {'servers': [], 'drivers': {k: True for k in report.DRIVERS}}, raw, {}, 'abc', suites)
+                if x['title'].startswith('Local model: cited answers')]
+
+    def test_a_model_suite_is_judged_by_the_default_not_the_newest_candidate(self):
+        # A candidate that ran last and failed must not make the default's suite look broken.
+        report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), model_row('C', 10, {'a': True, 'b': False})])
+        v = suites['ask']
+        self.assertEqual(v['rows'][v['shown']]['model'], 'D')
+        self.assertEqual({c['name']: c['s'] for c in v['cases']}, {'a': 'pass', 'b': 'pass'})
+        self.assertEqual(self.advice(report, suites), [])
+
+    def test_never_passed_counts_only_this_models_own_runs(self):
+        report, suites = self.views([model_row('C', 10, {'a': True, 'b': True}), model_row('D', 10, {'a': True, 'b': False})])
+        self.assertEqual({c['name']: c['never'] for c in suites['ask']['cases']}, {'a': False, 'b': True})
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case not passed yet'])
+
+    def test_advice_tells_a_flaky_case_from_one_that_got_worse(self):
+        flaky = model_row('D', 10, {'a': True, 'b': False})
+        flaky['cases']['b']['passes'] = 1  # passed one of its two repeats
+        report, suites = self.views([flaky])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case passed only some repeats'])
+        report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), flaky])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case got worse in the last run'])
+
+    def test_a_suite_is_not_too_easy_when_the_default_skipped_cases(self):
+        row = model_row('D', 10, {'a': True, 'b': True, 'c': True})
+        row['cases']['c'] = {'ok': True, 'skipped': True, 'passes': 0, 'seconds': 0}
+        row['passed'], row['total'] = 2, 2
+        report, suites = self.views([row])
+        self.assertEqual(report.saturated(suites, 'D'), [])
+        report, suites = self.views([model_row('D', 10, {'a': True, 'b': True})])
+        self.assertEqual(len(report.saturated(suites, 'D')), 1)
 
     def test_report_tells_never_passed_from_got_worse_and_groups_versions(self):
         with tempfile.TemporaryDirectory() as d:
