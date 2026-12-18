@@ -329,7 +329,9 @@ def model_regressions(result, prev, ref, max_slowdown):
     if ref:
         for name, c in ref['cases'].items():
             mine = result['cases'].get(name, {})
-            if c['ok'] and not mine.get('ok') and not mine.get('skipped'):
+            if c['ok'] and mine.get('skipped'):  # unmeasured is not a tie: the comparison is incomplete
+                bad.append(f"{name}: passes on {ref['model']}, skipped here ({mine['skipped']}): rerun to compare")
+            elif c['ok'] and not mine.get('ok'):
                 bad.append(f"{name}: passes on {ref['model']}, not on {result['model']}")
         if result['seconds'] > max_slowdown * ref['seconds']:
             bad.append(f"median {result['seconds']}s > {max_slowdown} x {ref['model']} {ref['seconds']}s")

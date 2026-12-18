@@ -90,7 +90,10 @@ class AskRegressions(unittest.TestCase):
         row['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
         ref = ask_row('ref', 10, x=True, locked=True)
         bad, known = record.model_regressions(row, None, ref, 1.25)
-        self.assertEqual((bad, known), ([], []))
+        self.assertEqual((bad, known), (['locked: passes on ref, skipped here (the screen was locked): rerun to compare'], []))
+        # skipped on both sides: nothing measured, nothing to compare
+        ref['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
+        self.assertEqual(record.model_regressions(row, None, ref, 1.25), ([], []))
 
     def test_merged_runs_skip_only_when_every_run_skipped(self):
         ran = {'name': 'c', 'ok': True, 'seconds': 2}
