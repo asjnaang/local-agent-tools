@@ -388,6 +388,20 @@ def compare(suite, models):
     return 0
 
 
+def answers_path(record, suite, model):
+    """One file per run: date, time, suite, model, tree and a config fingerprint, so rows never share answers."""
+    name = re.sub(r'[^A-Za-z0-9.]+', '_', model)
+    config = hashlib.sha256(json.dumps(record.get('config'), sort_keys=True).encode()).hexdigest()[:8]
+    stem = f"{record['date']}-{datetime.datetime.now():%H%M%S}-{suite}-{name}-{record['tree']}-{config}"
+    folder = HISTORY / 'answers'
+    folder.mkdir(parents=True, exist_ok=True)
+    out, n = folder / f'{stem}.json', 1
+    while out.exists():
+        n += 1
+        out = folder / f'{stem}-{n}.json'
+    return out
+
+
 def shown(path):
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
@@ -470,10 +484,9 @@ def main():
     if not a.no_save:
         HISTORY.mkdir(parents=True, exist_ok=True)
         if runs is not None:  # keep every answer for review
-            name = re.sub(r'[^A-Za-z0-9.]+', '_', a.model)
-            out = HISTORY / 'answers' / f"{record['date']}-{a.suite}-{name}-{record['tree']}.json"
-            out.parent.mkdir(exist_ok=True)
-            out.write_text(json.dumps(runs, indent=1))
+            out = answers_path(record, a.suite, a.model)
+            with out.open('x') as f:  # never overwrite an earlier run's answers
+                f.write(json.dumps(runs, indent=1))
             record['answers'] = str(shown(out))
         with path.open('a') as f:
             f.write(json.dumps(record) + '\n')

@@ -95,6 +95,15 @@ class AskRegressions(unittest.TestCase):
         ref['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
         self.assertEqual(record.model_regressions(row, None, ref, 1.25), ([], []))
 
+    def test_each_run_gets_its_own_answers_file(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(record, 'HISTORY', Path(d)):
+            row = {'date': '2026-12-18', 'tree': 'clean', 'config': {'runtime': 'a'}}
+            first = record.answers_path(row, 'ask', 'org/m:Q6')
+            first.write_text('[]')
+            self.assertNotEqual(record.answers_path(row, 'ask', 'org/m:Q6'), first)
+            self.assertNotEqual(record.answers_path({**row, 'config': {'runtime': 'b'}}, 'ask', 'org/m:Q6').name[-13:],
+                                first.name[-13:])
+
     def test_merged_runs_skip_only_when_every_run_skipped(self):
         ran = {'name': 'c', 'ok': True, 'seconds': 2}
         locked = {'name': 'c', 'ok': False, 'skipped': 'the screen was locked'}
