@@ -70,6 +70,22 @@ could not run.
 - Full answers of every model run are in `temp/benchmarks/answers/`; read them before trusting a
   verdict: a scorer can be wrong in both directions.
 
+## Why did a case fail: the test, the setup or the model?
+A miss is not proof that a model is worse. `benchmarks/judge.py` sorts every failing case of a run:
+```
+python3 benchmarks/judge.py latest --suite ui --server-log path/to/server.log      # rules only
+python3 benchmarks/judge.py latest --suite ui --model ggml-org/gpt-oss-20b-GGUF --url http://127.0.0.1:8082/v1
+```
+- Rules first, no model: a context error in the server log, an empty answer or one in under a second,
+  a run where every case failed (dead server) mean setup; no steps taken or a driver refusal mean the test.
+- A judge model only for what the rules leave open. Pick one from another family than the model under
+  test, because judges favour their own family; a same-family judge is refused (`--same-family-ok` to override).
+  Start it after the run, on its own port, so it never shares memory with the model under test.
+- Check the judge first: `python3 benchmarks/judge.py calibrate --model ID --url URL --judge-only` scores it
+  on cases with known causes (`fixtures/judge-calibration.json`). Trust it only when it says yes: agreement
+  beyond chance (kappa 0.6 or more) and no broken test or setup blamed on the model.
+- Labels go beside the answers file (`*.judge.json`, never overwritten) and the report shows them on each miss.
+
 ## Add a case
 Add one entry to the suite's case list (`efficiency/run.py`, `traps/run.py` `tool_cases`/`model_cases`,
 `local-llm/ask_eval.py`): the input is generated in a temp folder, the expected facts and the decoys

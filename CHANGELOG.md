@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `benchmarks/judge.py` labels why each failing case failed: the test, the setup or the model. Rules catch the causes behind past wrong verdicts (a context error in the server log, an empty or sub-second answer, a dead server failing every case, no steps taken, a driver refusing input); a judge model from another family than the model under test handles the rest, and a same-family judge is refused. `judge.py calibrate` scores the judge on known cases first. Labels sit beside the run's answers and show on each miss in the report.
 - The `video: final status` trap no longer fails a correct answer that also lists the timeline. An answer that said "the final status is PASSED" and then listed "0:00 — Status: FAILED" as a dated entry counted as giving the decoy, so a model that answered right lost the case about one run in three. A line that starts with its timestamp now dates the value instead of asserting it; the decoy stated in prose still fails.
 - A model comparison (`--against`) no longer passes when the candidate skipped a case the reference passed. A locked screen skipped the Calculator tasks and the comparison read that as no regression; it now reports the case as skipped and asks for a rerun.
 - Each benchmark run keeps its own answers file (date, time, model, tree and a config fingerprint). Two runs on the same day and tree wrote the same file, so a 14/14 row and a 13/14 row pointed at one set of answers and the failing run could no longer be audited.

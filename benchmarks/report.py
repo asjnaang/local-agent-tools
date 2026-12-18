@@ -277,7 +277,20 @@ def answer_details(row):
             if c.get('steps') is not None:
                 detail['steps'] = c['steps']
             out[c['name']] = detail
+    for case, v in judged(name).items():
+        if case in out:
+            out[case]['verdict'] = {k: v.get(k) for k in ('label', 'reason', 'by')}
     return out
+
+
+def judged(answers_name):
+    """Labels from benchmarks/judge.py for one answers file (newest judge file wins); {} when none."""
+    stem = answers_name[:-5] if answers_name.endswith('.json') else answers_name
+    files = sorted((HISTORY / 'answers').glob(stem + '.judge*.json'), key=lambda p: p.stat().st_mtime)
+    try:
+        return json.loads(files[-1].read_text()).get('cases') or {} if files else {}
+    except (OSError, ValueError):
+        return {}
 
 
 UI_MAX_STEPS = 12

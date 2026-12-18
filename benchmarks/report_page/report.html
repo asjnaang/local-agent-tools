@@ -187,6 +187,7 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
     return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
   function short(m) { return m ? String(m).split('/').pop() : ''; }
+  var JUDGED = {harness: ['test problem', 'warn'], setup: ['setup problem', 'warn'], model: ['model miss', 'bad'], unsure: ['cause unclear', 'skip']};
   function when(iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return esc(iso);
     return d.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); }
   function clock(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' :
@@ -442,6 +443,7 @@ footer { margin-top:40px; color:var(--muted); font-size:13px; }
         if (d.guessed) said += '<div class="said">Guessed: ' + esc(d.guessed.join(', ')) + '</div>';
         var res = c.s === 'skip' ? 'skipped' : model && c.p != null ? c.p + ' of ' + last.repeat + ' repeats' : WORD[c.s];
         if (c.hint) said = '<div class="said" style="color:var(--ink)"><b>' + esc(c.hint) + '</b></div>' + said;
+        if (d.verdict && d.verdict.label) said = '<div class="said"><span class="chip ' + (JUDGED[d.verdict.label] || ['', 'skip'])[1] + '">' + esc((JUDGED[d.verdict.label] || [d.verdict.label])[0]) + '</span> ' + esc(d.verdict.reason || '') + (d.verdict.by ? ' <span class="muted">(' + esc(d.verdict.by === 'rules' ? 'rule' : 'judge: ' + short(d.verdict.by)) + ')</span>' : '') + '</div>' + said;
         return '<tr><td>' + esc(c.name) + (c.tier || c.kind ? '<div class="small muted">' + esc([c.kind, c.tier].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
           '<td><span class="cell ' + c.s + '">' + esc(res) + '</span>' + (c.never ? '<div class="small muted nowrap">never passed yet' +
             (c.since ? ', in suite since ' + esc(c.since) : '') + '</div>' : '') + '</td><td><span class="hist">' + c.hist.map(function (h) {
