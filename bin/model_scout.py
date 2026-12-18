@@ -8,7 +8,7 @@ changed since the last look. It never downloads a model and never sends anything
 machine anywhere: the only request is a public model list.
 
     agentic-scout hardware
-    agentic-scout scan [--sort trending|downloads|likes] [--limit 50] [--input FILE]
+    agentic-scout scan [--sort trending|downloads|likes] [--limit 50] [--library auto|any|mlx|gguf] [--input FILE]
     agentic-scout mark ORG/NAME --verdict benchmark|rejected|watch|tried --note TEXT
     agentic-scout import FILE          # ids already tried elsewhere count as seen
     agentic-scout seen
@@ -33,13 +33,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 API = 'https://huggingface.co/api/models'
 SORTS = {'trending': 'trendingScore', 'downloads': 'downloads', 'likes': 'likes'}
-EXPAND = ('pipeline_tag', 'tags', 'lastModified', 'createdAt', 'safetensors', 'gguf', 'downloads', 'likes')
+EXPAND = ('pipeline_tag', 'tags', 'lastModified', 'createdAt', 'safetensors', 'gguf', 'downloads', 'likes',
+          'library_name', 'config', 'usedStorage')
+# The Hugging Face library filter that matches what this machine runs best: on a Mac the MLX list,
+# on a CPU-only box the GGUF list; a box with its own GPU card runs both and safetensors, so no filter.
+LIBRARIES = ('auto', 'any', 'mlx', 'gguf')
 # The jobs local agents do, by Hugging Face pipeline tag.
 JOBS = {
     'text-generation': ['agent', 'text', 'judge'],
     'image-text-to-text': ['agent', 'vision', 'judge'],
     'any-to-any': ['agent', 'vision'],
     'video-text-to-text': ['video'],
+    'text-to-speech': ['narrate'],               # voice-over for demo videos
+    'automatic-speech-recognition': ['transcribe'],
     'text-classification': ['decide'],
     'zero-shot-classification': ['decide'],
     'token-classification': ['decide'],
@@ -109,7 +115,49 @@ def hardware(disk_path=None):
         free = None
     return {'os': platform.system(), 'arch': platform.machine(), 'chip': chip(), 'ram_gb': ram,
             'unified_memory': apple, 'gpus': [{'name': n, 'gb': gb} for n, gb in cards],
-            'free_disk_gb': free, 'formats': formats_for(apple, cards)}
+            'free_disk_gb': free, 'formats': formats_for(apple, cards),
+            'runtimes': runtimes() if apple else {}}
+
+
+# MLX servers this machine already has, and the model types each can load. A new model family (a new
+# `model_type`) often ships on the hub weeks before stock mlx-lm can load it, and then only oMLX,
+# LM Studio or mlx-vlm run it. Looked up on disk only: nothing is imported or run.
+MLX_PACKAGES = ('mlx_lm', 'mlx_vlm')
+
+
+def runtime_roots():
+    home = Path.home()
+    roots = [Path(p) for p in sys.path if p.endswith('site-packages')]
+    for pattern in ('.local/share/agentic-llm/.venv/lib/python*/site-packages',
+                    '.local/share/uv/tools/*/lib/python*/site-packages'):
+        roots += sorted(home.glob(pattern))
+    extra = os.environ.get('MODEL_SCOUT_RUNTIME_DIRS')
+    if extra:
+        roots += [Path(p) for p in extra.split(os.pathsep) if p]
+    return roots
+
+
+def runtimes(roots=None):
+    """{package: {'version', 'model_types'}} for the newest copy of each MLX package found. No paths."""
+    found = {}
+    for root in roots if roots is not None else runtime_roots():
+        for name in MLX_PACKAGES:
+            models = Path(root) / name / 'models'
+            if not models.is_dir():
+                continue
+            dist = sorted(Path(root).glob(name.replace('_', '[-_]') + '-*.dist-info'))
+            version = dist[-1].name[:-len('.dist-info')].split('-')[1] if dist else '?'
+            # mlx-lm keeps one file per model type, mlx-vlm one folder
+            types = sorted({f.stem for f in models.glob('*.py')} | {d.name for d in models.iterdir()
+                                                                    if (d / '__init__.py').is_file()})
+            types = [t for t in types if not t.startswith('_')]
+            if name not in found or _ver(version) > _ver(found[name]['version']):
+                found[name] = {'version': version, 'model_types': types}
+    return found
+
+
+def _ver(text):
+    return tuple(int(x) for x in re.findall(r'\d+', text or '')[:3]) or (0,)
 
 
 def formats_for(apple, cards):
@@ -133,8 +181,19 @@ def budget_gb(hw, keep_gb=0.0):
 
 # ---------------------------------------------------------------- the model list
 
-def fetch(sort='trending', limit=50, timeout=30):
+def library_for(hw, choice='auto'):
+    """The hub library filter to browse: the format this machine runs best, unless asked otherwise."""
+    if choice != 'auto':
+        return None if choice == 'any' else choice
+    if hw.get('unified_memory'):
+        return 'mlx'
+    return None if hw.get('gpus') else 'gguf'
+
+
+def fetch(sort='trending', limit=50, timeout=30, library=None):
     query = [('sort', SORTS[sort]), ('direction', '-1'), ('limit', str(limit))] + [('expand[]', e) for e in EXPAND]
+    if library:
+        query.append(('library', library))
     url = API + '?' + urllib.parse.urlencode(query)
     req = urllib.request.Request(url, headers={'User-Agent': 'model-scout'})
     try:
@@ -176,6 +235,18 @@ def read_input(path):
     return out
 
 
+def tag_library(models, library):
+    """Mark every entry of a list read from a library-filtered page as that format: the page names the
+    filter once, not on each row, so a plain id list loses it."""
+    out = []
+    for m in models:
+        tags = list(m.get('tags') or [])
+        if library not in {t.lower() for t in tags}:
+            tags.append(library)
+        out.append(dict(m, tags=tags))
+    return out
+
+
 # ---------------------------------------------------------------- one model
 
 def tag_values(model, prefix):
@@ -212,6 +283,16 @@ def need_gb(total_b, nbits=4):
     return round(total_b * nbits / 8 * 1.2, 1)
 
 
+def stored_gb(model):
+    """Download size of a one-build repo (MLX or safetensors), which is what loads into memory: it counts the
+    vision tower, MTP head and lookup tables that a parameter count in the name leaves out. GGUF repos hold
+    many quants in one repo, so their total says nothing about one build."""
+    size = model.get('usedStorage')
+    if not isinstance(size, (int, float)) or size <= 0 or 'gguf' in formats(model):
+        return None
+    return round(size / 1e9, 1)
+
+
 def formats(model):
     tags = {t.lower() for t in model.get('tags') or []}
     lib = (model.get('library_name') or '').lower()
@@ -221,11 +302,40 @@ def formats(model):
     return out
 
 
+SIZE_CUT = re.compile(r'^(.*?(?<![\w.])\d+(?:\.\d+)?b(?:[-_]a\d+(?:\.\d+)?b)?)(?![a-z])')
+
+
 def family_key(mid):
-    """Short name with org, quant and format words removed, so a quant matches its base."""
-    name = mid.split('/')[-1].lower()
-    name = re.sub(r'[-_.](gguf|mlx|awq|gptq|gsq|ud|fp8|nvfp4|mxfp\d|int\d|\d-?bit|q\d[\w]*|iq\d[\w]*|bf16|fp16|optiq|dwq)\b.*$', '', name)
+    """Short name with org, quant and format words removed, so a quant matches its base. A name with a size
+    (`35B`, `35B-A3B`) ends there: what follows is how it was packed (`-oQ4e-mtp`, `-MLX-4bit`,
+    `-LookAtMyQuant-14.7GB`), not another model. A tune that puts its name first (`Swift-Qwen4-35B-A3B`) stays apart."""
+    name = mid.split('/')[-1].lower().split(':')[0]
+    cut = SIZE_CUT.match(name)
+    if cut:
+        return re.sub(r'[^a-z0-9]', '', cut.group(1))
+    name = re.sub(r'[-_.](gguf|mlx|awq|gptq|gsq|ud|fp8|nvfp4|mxfp\d|int\d|\d-?bit|q\d[\w]*|iq\d[\w]*|bf16|fp16|optiq|dwq|oq\d[\w.]*|mtp|ngram)\b.*$', '', name)
     return re.sub(r'[^a-z0-9]', '', name)
+
+
+def runtime_note(model, hw, own):
+    """Can an MLX server already on this machine load this build? None when it can't be told."""
+    kind = ((model.get('config') or {}).get('model_type') or '') if isinstance(model.get('config'), dict) else ''
+    have = hw.get('runtimes') or {}
+    if 'mlx' not in own or not kind or not have:
+        return None
+    ready = [f"{name.replace('_', '-')} {info['version']}" for name, info in sorted(have.items())
+             if kind in info.get('model_types', [])]
+    if ready:
+        return None
+    names = ', '.join(f"{name.replace('_', '-')} {info['version']}" for name, info in sorted(have.items()))
+    return (f'{names} cannot load model type {kind} yet: needs a newer MLX runtime (check the card for which one) '
+            'before it can be benchmarked')
+
+
+def format_rank(row, local_formats):
+    """0 for this machine's best format, 1 for the next, 9 when it has none this machine runs."""
+    ranks = [local_formats.index(f) for f in row.get('own_formats') or [] if f in local_formats]
+    return min(ranks) if ranks else 9
 
 
 def assess(model, hw, budget, local_formats, quants):
@@ -235,11 +345,12 @@ def assess(model, hw, budget, local_formats, quants):
     own = formats(model)
     quant_of = tag_values(model, 'base_model:quantized:')
     nbits = bits(model) or 4
-    need = need_gb(total, nbits if quant_of or own else 4)
+    stored = stored_gb(model)
+    need = round(stored * 1.2, 1) if stored and (quant_of or own) else need_gb(total, nbits if quant_of or own else 4)
     local = [f for f in own + quants.get(family_key(mid), []) if f in local_formats]
-    row = {'id': mid, 'job': job, 'params_b': total, 'active_b': active, 'need_gb': need,
-           'formats': sorted(set(own + quants.get(family_key(mid), []))), 'quant_of': quant_of[:1],
-           'last_modified': model.get('lastModified'), 'downloads': model.get('downloads'),
+    row = {'id': mid, 'job': job, 'params_b': total, 'active_b': active, 'need_gb': need, 'disk_gb': stored,
+           'formats': sorted(set(own + quants.get(family_key(mid), []))), 'own_formats': own,
+           'quant_of': quant_of[:1], 'last_modified': model.get('lastModified'), 'downloads': model.get('downloads'),
            'likes': model.get('likes')}
     if model.get('pipeline_tag') and job is None:
         return row | {'verdict': 'skip', 'why': f"{model['pipeline_tag']} is not a job local agents run here"}
@@ -258,6 +369,11 @@ def assess(model, hw, budget, local_formats, quants):
         why += '; job unknown: read the card'
     if DISTILL.search(mid):
         why += '; says it is distilled from another model: check who made it and from what'
+    if 'custom_code' in {t.lower() for t in model.get('tags') or []}:
+        why += '; runs code from the repo when it loads (trust remote code): read that code first'
+    blocked = runtime_note(model, hw, own)
+    if blocked:
+        return row | {'verdict': 'watch', 'why': blocked}
     return row | {'verdict': 'benchmark', 'why': why}
 
 
@@ -298,10 +414,21 @@ def now():
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def id_format(mid):
+    """The weight format an id names (`...-GGUF:Q4_K_M`, `mlx-community/...`), or None."""
+    low = mid.lower()
+    if 'gguf' in low:
+        return 'gguf'
+    if 'mlx' in low or 'optiq' in low:
+        return 'mlx'
+    return None
+
+
 def benchmarked_keys(history=None):
-    """Models this checkout already benchmarked (temp/benchmarks/*.jsonl) count as seen."""
+    """Models this checkout already benchmarked (temp/benchmarks/*.jsonl) count as seen:
+    {family: formats it was run in}."""
     root = Path(history or os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
-    keys = set()
+    keys = {}
     for path in root.glob('*.jsonl') if root.is_dir() else []:
         for line in path.read_text(errors='replace').splitlines():
             try:
@@ -309,7 +436,7 @@ def benchmarked_keys(history=None):
             except ValueError:
                 continue
             if isinstance(model, str) and model:
-                keys.add(family_key(model))
+                keys.setdefault(family_key(model), set()).add(id_format(model))
     return keys
 
 
@@ -337,7 +464,7 @@ def unchanged(old, last_modified):
     return not last_modified or last_modified[:19] <= (old.get('last_seen') or '')[:19]
 
 
-def scan(models, hw, ledger, keep_gb=0.0, show_all=False, roster=None, history=None):
+def scan(models, hw, ledger, keep_gb=0.0, show_all=False, roster=None, history=None, library=None):
     budget = budget_gb(hw, keep_gb)
     local_formats = hw['formats']
     quants = {}
@@ -358,12 +485,20 @@ def scan(models, hw, ledger, keep_gb=0.0, show_all=False, roster=None, history=N
         if not isinstance(m, dict) or not m.get('id'):
             continue
         row = assess(m, hw, budget, local_formats, quants)
-        key = family_key(m['id'])
+        base = tag_values(m, 'base_model:quantized:')
+        key = family_key(base[0] if base else m['id'])
         old = ledger['models'].get(m['id'])
         if key in in_roster:
             row['note'] = 'already a local pick'
         elif key in done:
+            ran = sorted(f.upper() for f in done[key] if f)
+            other = [f for f in row['own_formats'] if f in local_formats and f not in done[key]]
             row['note'] = 'already benchmarked here'
+            if other and ran:
+                # a format the runs never used: say what it can and cannot change
+                row['note'] += (f" as {' and '.join(ran)} only; this {other[0].upper()} build changes speed and memory, "
+                                'rarely which cases pass: run it only if the other build lost on speed, memory or a '
+                                'runtime fault')
         elif key in tried and not old:
             row['note'] = 'another build of this model was already ' + tried[key]
         if unchanged(old, row['last_modified']) and not show_all:
@@ -376,8 +511,9 @@ def scan(models, hw, ledger, keep_gb=0.0, show_all=False, roster=None, history=N
             row['verdict'] = 'known'
         rows.append(row)
     order = {'benchmark': 0, 'watch': 1, 'known': 2, 'skip': 3}
-    rows.sort(key=lambda r: (order[r['verdict']], -(r.get('downloads') or 0)))
-    return {'hardware': hw, 'budget_gb': budget, 'checked': len(rows) + hidden, 'hidden_seen': hidden, 'rows': rows}
+    rows.sort(key=lambda r: (order[r['verdict']], format_rank(r, local_formats), -(r.get('downloads') or 0)))
+    return {'hardware': hw, 'budget_gb': budget, 'checked': len(rows) + hidden, 'hidden_seen': hidden,
+            'library': library, 'rows': rows}
 
 
 def remember(ledger, result, source):
@@ -398,7 +534,11 @@ def remember(ledger, result, source):
 def text_report(result):
     hw = result['hardware']
     gpu = ', '.join(f"{g['name']} {g['gb']} GB" for g in hw['gpus']) or ('shared with the CPU' if hw['unified_memory'] else 'none')
+    runs = ', '.join(f"{n.replace('_', '-')} {i['version']}" for n, i in sorted((hw.get('runtimes') or {}).items()))
     lines = [f"{hw['chip']} · {hw['ram_gb']} GB memory · GPU: {gpu} · a model gets about {result['budget_gb']} GB",
+             f"Builds this machine runs best: {' then '.join(f.upper() for f in hw['formats'])}"
+             + (f" · MLX servers here: {runs}" if runs else '')
+             + (f" · list read: {result['library'].upper()} only" if result.get('library') else ''),
              f"Looked at {result['checked']}; {result['hidden_seen']} unchanged since the last look are hidden.", '']
     for verdict, title in (('benchmark', 'Worth a benchmark run'), ('watch', 'Watch: size or local build not known yet'),
                            ('known', 'Already a pick or already benchmarked'), ('skip', 'Not for this machine or job')):
@@ -410,11 +550,15 @@ def text_report(result):
             groups.setdefault((family_key(r['id']), r['why']), []).append(r)
         lines.append(f'{title} ({len(rows)})')
         for (_, _), members in groups.items():
-            r = min(members, key=lambda x: (bool(x['formats']), len(x['id'])))
+            # the build to try first: this machine's best format, then the most used
+            r = min(members, key=lambda x: (format_rank(x, hw['formats']), -(x.get('downloads') or 0), len(x['id'])))
             size = f"{r['params_b']}B" + (f"-A{r['active_b']}B" if r['active_b'] else '') if r['params_b'] else '?B'
+            if r.get('disk_gb'):
+                size += f", {r['disk_gb']} GB download"
+            fmt = '/'.join(f.upper() for f in r.get('own_formats') or []) or 'weights'
             extra = f" [{r['note']}]" if r.get('note') else ''
             more = f" (+{len(members) - 1} other builds)" if len(members) > 1 else ''
-            lines.append(f"- {r['id']}{more} · {size} · {'/'.join(r['job'] or ['?'])} · {r['why']}{extra}")
+            lines.append(f"- {r['id']} ({fmt}){more} · {size} · {'/'.join(r['job'] or ['?'])} · {r['why']}{extra}")
         lines.append('')
     if any(r['verdict'] == 'benchmark' for r in result['rows']):
         lines.append('Next: run the same suites as the current pick on each candidate '
@@ -430,7 +574,11 @@ def main(argv=None):
     s = sub.add_parser('scan')
     s.add_argument('--sort', choices=sorted(SORTS), default='trending')
     s.add_argument('--limit', type=int, default=50)
-    s.add_argument('--input', help='a saved model list (API JSON, a page or plain ids) instead of the network')
+    s.add_argument('--library', choices=LIBRARIES, default='auto',
+                   help='which hub list to read: auto = the format this machine runs best (MLX on Apple silicon, '
+                        'GGUF on a CPU-only box, all on a machine with its own GPU card)')
+    s.add_argument('--input', help='a saved model list (API JSON, a page or plain ids) instead of the network; '
+                   'with --library mlx or gguf, every row counts as that format (a page saved from that filter)')
     s.add_argument('--keep-gb', type=float, default=0.0, help='memory to keep for another model, e.g. the eyes model')
     s.add_argument('--all', action='store_true', help='also show models unchanged since the last look')
     s.add_argument('--no-save', action='store_true')
@@ -468,12 +616,17 @@ def main(argv=None):
         save_ledger(ledger, a.ledger)
         print(f'{len(ids)} ids marked {a.verdict}')
         return 0
-    models = read_input(a.input) if a.input else fetch(a.sort, a.limit)
     hw = json.loads(Path(a.machine).read_text()) if a.machine else hardware()
+    library = None if a.input else library_for(hw, a.library)
+    models = read_input(a.input) if a.input else fetch(a.sort, a.limit, library=library)
+    if a.input and a.library in ('mlx', 'gguf'):  # a list saved from the hub's library filter
+        models = tag_library(models, a.library)
+        library = a.library
     result = scan(models[:a.limit], hw, ledger, a.keep_gb, a.all,
-                  roster_ids(a.roster) if a.roster else None)
+                  roster_ids(a.roster) if a.roster else None, library=library)
     if not a.no_save:
-        save_ledger(remember(ledger, result, a.input and 'file' or f'hub:{a.sort}'), a.ledger)
+        source = 'file' if a.input else f'hub:{a.sort}' + (f':{library}' if library else '')
+        save_ledger(remember(ledger, result, source), a.ledger)
     print(json.dumps(result, indent=1) if a.json else text_report(result), end='' if not a.json else '\n')
     return 0
 
