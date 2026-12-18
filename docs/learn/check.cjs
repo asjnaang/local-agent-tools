@@ -70,6 +70,7 @@ async function guide() {
   click(w, d.getElementById('drawer-close'));
 
   ok(d.getElementById('calc-total').textContent === '8.29 GB', '8B at 4-bit with 32K context at 16-bit KV is 8.29 GB, got ' + d.getElementById('calc-total').textContent);
+  ok(d.getElementById('calc-say').textContent === 'About 8.29 GB: weights 4.00, KV cache 4.29.' && !d.getElementById('calc-out').hasAttribute('aria-live'), 'screen readers hear one short sum, not the whole card');
   const ctx = d.getElementById('c-ctx'); ctx.value = '0'; ctx.dispatchEvent(new w.Event('input'));
   ok(d.getElementById('calc-total').textContent === '4.00 GB', 'no context leaves the weights only');
   const seqs = d.getElementById('c-seqs'); ctx.value = '32768'; seqs.value = '4'; seqs.dispatchEvent(new w.Event('input'));
@@ -113,6 +114,8 @@ async function guide() {
   ok(deep.d.getElementById('drawer').classList.contains('open') && deep.d.getElementById('drawer-title').textContent === 'KV cache', '#term- link opens that term');
   click(deep.w, deep.d.getElementById('drawer-close'));
   ok(!deep.d.getElementById('drawer').classList.contains('open') && deep.errors.length === 0, 'closing a linked term works without errors, even where the address cannot change');
+  deep.w.location.hash = '#term-gguf'; deep.w.dispatchEvent(new deep.w.HashChangeEvent('hashchange'));
+  ok(deep.d.getElementById('drawer').classList.contains('open') && deep.d.getElementById('drawer-title').textContent === 'GGUF', 'a #term- link used in an open tab opens that term');
   const bad = await load('index.html', { hash: '#term-no-such-term' });
   ok(!bad.d.getElementById('drawer').classList.contains('open') && bad.errors.length === 0, 'an unknown term link leaves the page as it is');
 }

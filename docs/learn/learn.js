@@ -129,6 +129,8 @@
     var pw = total ? (w / total * 100) : 0;
     out.appendChild(el('div', {'class': 'muted small', text: 'Weights + KV cache'}));
     out.appendChild(el('div', {'class': 'big', id: 'calc-total', text: fmt(total) + ' GB'}));
+    // One short sentence for screen readers, instead of re-reading the whole card on every change.
+    byId('calc-say').textContent = 'About ' + fmt(total) + ' GB: weights ' + fmt(w) + ', KV cache ' + fmt(kv) + '.';
     out.appendChild(el('div', {'class': 'meter', 'aria-hidden': 'true'}, [
       el('span', {style: 'width:' + pw + '%;background:var(--l4)'}), el('span', {style: 'width:' + (100 - pw) + '%;background:var(--l5)'})]));
     out.appendChild(el('div', {}, [el('span', {'class': 'tag', 'data-layer': 'weights', text: 'Weights ' + fmt(w) + ' GB'})]));
@@ -200,5 +202,7 @@
   byId('foot').appendChild(el('p', {text: S.terms.length + ' terms in ' + S.layers.length + ' layers. Facts checked ' + S.checked +
     ' against each project\'s own docs; every term lists its sources. To add or correct something, edit docs/learn/data and run scripts/learn-reference.py (see docs/learn/README.md).'}));
 
-  var m = /^#term-(.+)$/.exec(location.hash); if (m && termById[m[1]]) openTerm(m[1]);
+  function fromHash() { var m = /^#term-(.+)$/.exec(location.hash); if (m && termById[m[1]]) openTerm(m[1]); }
+  window.addEventListener('hashchange', fromHash); // a #term- link pasted into an open tab
+  fromHash();
 })();

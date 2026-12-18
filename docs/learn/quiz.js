@@ -66,8 +66,8 @@
     var back = el('button', {'class': 'linkbtn', type: 'button', id: 'back', on: {click: guard(function () { run.at--; ask(); })}}, ['‹ Back']);
     if (run.at === 0) back.disabled = true;
     show(el('div', {}, [
-      el('div', {'class': 'qhead'}, [el('span', {text: run.level.name + ' · Question ' + (run.at + 1) + ' of ' + n}),
-        el('span', {'class': 'tag', 'data-layer': q.layer, text: layerById[q.layer].name})]),
+      // No layer tag here: it would name the answer to "which layer" questions. The report shows layers.
+      el('div', {'class': 'qhead'}, [el('span', {text: run.level.name + ' · Question ' + (run.at + 1) + ' of ' + n})]),
       el('div', {'class': 'progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': '0', 'aria-valuemax': String(n), 'aria-valuenow': String(run.at),
         'aria-valuetext': run.at + ' of ' + n + ' answered or skipped'},
         [el('span', {style: 'width:' + (run.at / n * 100) + '%'})]),
@@ -76,7 +76,8 @@
       opts,
       el('div', {'class': 'actions'}, [back, el('span', {}, [
         el('button', {'class': 'linkbtn', type: 'button', id: 'skip', on: {click: guard(forward)}}, ['Skip']), ' ', next])]),
-      el('p', {'class': 'keys', text: 'Keys: 1 to ' + q.options.length + ' to choose, Enter for next.'})]));
+      el('p', {'class': 'keys', text: many ? 'Keys: 1 to ' + q.options.length + ' or Space to tick, arrows to move, Enter for next.'
+        : 'Keys: 1 to ' + q.options.length + ' or arrows to choose, Enter for next.'})]));
     refresh();
   }
   function refresh() {
@@ -85,6 +86,11 @@
       b.setAttribute('aria-checked', String(item.picked.indexOf(Number(b.getAttribute('data-option'))) >= 0));
     });
     document.getElementById('next').disabled = item.picked.length === 0;
+    if (run.level.mode !== 'many') {
+      // Radio group: one Tab stop, on the picked option or the first one.
+      var opts = root.querySelectorAll('.opt'), stop = item.picked.length ? item.order.indexOf(item.picked[0]) : 0;
+      Array.prototype.forEach.call(opts, function (b, i) { b.tabIndex = i === stop ? 0 : -1; });
+    }
     /* Skip only while nothing is picked, so going back never erases a saved answer by accident. */
     document.getElementById('skip').hidden = item.picked.length > 0;
   }
@@ -103,18 +109,24 @@
     if (!run || run.done || e.metaKey || e.ctrlKey || e.altKey) return;
     var item = run.items[run.at], t = e.target, onOpt = !!(t && t.classList && t.classList.contains('opt'));
     if (e.repeat) { if (e.key === 'Enter' || /^[1-9]$/.test(e.key)) e.preventDefault(); return; }
+    var many = run.level.mode === 'many';
+    // Number keys work only inside the quiz, never while focus is in the page's navigation (WCAG 2.1.4).
+    var inQuiz = !t || t === document || t === document.body || root.contains(t);
     if (/^[1-9]$/.test(e.key)) {
-      var pos = Number(e.key) - 1; if (pos < item.order.length) { pick(item.order[pos]); e.preventDefault(); }
+      var pos = Number(e.key) - 1; if (inQuiz && pos < item.order.length) { pick(item.order[pos]); e.preventDefault(); }
     } else if (e.key === 'Enter') {
-      // Enter on an option: picks it when nothing is picked yet, otherwise means Next. Other buttons keep their own Enter.
+      // Enter on an option it has not picked: picks it (a radio) or ticks it when nothing is ticked yet.
+      // Otherwise Enter means Next. Other buttons keep their own Enter.
       if (onOpt || !(t && t.tagName === 'BUTTON')) {
         e.preventDefault();
-        if (!item.picked.length && onOpt) pick(Number(t.getAttribute('data-option')));
+        var here = onOpt ? Number(t.getAttribute('data-option')) : null;
+        if (onOpt && (many ? !item.picked.length : item.picked.indexOf(here) < 0)) pick(here);
         else if (item.picked.length) forward();
       }
     } else if (onOpt && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       var opts = Array.prototype.slice.call(root.querySelectorAll('.opt')), i = opts.indexOf(t);
       var j = (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length;
+      if (!many) pick(Number(opts[j].getAttribute('data-option'))); // radios select as focus moves
       opts[j].focus(); e.preventDefault();
     }
   });
@@ -152,8 +164,9 @@
     misses.forEach(function (it) { list.appendChild(card(it)); });
     var all = el('div', {'class': 'review', id: 'all', hidden: ''});
     items.forEach(function (it) { all.appendChild(card(it)); });
-    var toggle = el('button', {'class': 'linkbtn', type: 'button', id: 'toggle-all', on: {click: function () {
-      all.hidden = !all.hidden; toggle.textContent = all.hidden ? 'Review all ' + n + ' questions' : 'Hide the full review'; }}}, ['Review all ' + n + ' questions']);
+    var toggle = el('button', {'class': 'linkbtn', type: 'button', id: 'toggle-all', 'aria-expanded': 'false', 'aria-controls': 'all', on: {click: function () {
+      all.hidden = !all.hidden; toggle.setAttribute('aria-expanded', String(!all.hidden));
+      toggle.textContent = all.hidden ? 'Review all ' + n + ' questions' : 'Hide the full review'; }}}, ['Review all ' + n + ' questions']);
     var top = Q.levels[Q.levels.length - 1].id === run.level.id;
     var others = Q.levels.filter(function (l) { return l.id !== run.level.id; });
     show(el('div', {id: 'report'}, [
@@ -177,13 +190,14 @@
       var label = correct && chosen ? 'your answer, right' : correct ? (many ? 'missed' : 'right answer') : chosen ? 'your answer, wrong' : '';
       ans.appendChild(el('li', {'class': correct ? 'right' : chosen ? 'wrong' : ''}, [text, label ? el('span', {'class': 'why', text: label}) : null]));
     });
-    var links = el('p', {'class': 'small', style: 'margin:10px 0 0'}, ['Read: ']);
+    var links = el('p', {'class': 'small', style: 'margin:10px 0 0'}, ['Read in the guide (opens a new tab): ']);
     q.terms.forEach(function (id, i) {
       if (i) links.appendChild(document.createTextNode(' · '));
-      links.appendChild(el('a', {href: 'index.html#term-' + id, text: termById[id].name}));
+      links.appendChild(el('a', {href: 'index.html#term-' + id, target: '_blank', rel: 'noopener', text: termById[id].name}));
     });
     return el('div', {'class': 'card', 'data-question': q.id}, [
       el('span', {'class': 'verdict ' + (ok ? 'good' : 'bad'), text: ok ? 'Right' : it.picked.length ? 'Missed' : 'Skipped'}),
+      ' ', el('span', {'class': 'tag', 'data-layer': q.layer, text: layerById[q.layer].name}),
       el('h3', {text: q.q}), ans, el('p', {style: 'margin:0', text: q.why}), links]);
   }
 
