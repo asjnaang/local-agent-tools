@@ -1,135 +1,692 @@
 /* Quiz: 10 questions per level. Edit the JSON after "=".
-   "answer" lists indexes into "options" (0-based). easy and medium have exactly one answer;
-   hard is select-all-that-apply with two or more answers. "terms" link to stack.js ids. */
+   "answer" lists indexes into "options" (0-based); the quiz shuffles options on every run.
+   easy and medium have exactly one answer, with options of similar length and kind.
+   hard is select-all-that-apply with six options; vary the number of right answers (2 to 5)
+   so counting is no hint. "terms" link to stack.js ids. */
 window.LEARN_QUIZ = {
-  "checked": "2026-12-18",
-  "levels": [
-    {"id": "easy", "name": "Easy", "blurb": "Ten basics: what each word is and where it sits.", "mode": "one"},
-    {"id": "medium", "name": "Medium", "blurb": "Ten real situations with close options. Pick the best one.", "mode": "one"},
-    {"id": "hard", "name": "Hard", "blurb": "Ten select-all questions. Only the exact set counts.", "mode": "many"}
-  ],
-  "questions": [
-    {"id": "e1", "level": "easy", "layer": "backend", "terms": ["cuda"],
-     "q": "Which layer does CUDA belong to?",
-     "options": ["Compute backend", "Inference engine", "Model file format", "Agent"], "answer": [0],
-     "why": "CUDA is NVIDIA's platform for talking to the GPU. Engines such as vLLM or llama.cpp run on top of it."},
-    {"id": "e2", "level": "easy", "layer": "weights", "terms": ["gguf"],
-     "q": "What is GGUF?",
-     "options": ["A model file format used by llama.cpp", "A GPU programming API", "A protocol for agent tools", "A web chat interface"], "answer": [0],
-     "why": "GGUF is llama.cpp's single-file model format, holding weights plus tokenizer and chat template metadata."},
-    {"id": "e3", "level": "easy", "layer": "framework", "terms": ["mlx"],
-     "q": "Which of these is built for Apple Silicon and needs a Mac for GPU work?",
-     "options": ["MLX", "CUDA", "ROCm", "TensorRT-LLM"], "answer": [0],
-     "why": "MLX is Apple's array framework for Apple Silicon. CUDA and TensorRT-LLM are NVIDIA, ROCm is AMD."},
-    {"id": "e4", "level": "easy", "layer": "weights", "terms": ["quantization"],
-     "q": "What does quantizing a model do?",
-     "options": ["Stores the weights in fewer bits", "Adds more layers to the model", "Raises the context window", "Trains the model on new data"], "answer": [0],
-     "why": "Fewer bits per weight make the model smaller and faster to read, at some cost in quality."},
-    {"id": "e5", "level": "easy", "layer": "engine", "terms": ["kv-cache"],
-     "q": "What is the KV cache?",
-     "options": ["Stored attention keys and values for tokens already processed", "A folder of downloaded models", "A list of API keys", "The chat app's browser cache"], "answer": [0],
-     "why": "The engine keeps keys and values for past tokens so it does not recompute them; it grows with context length."},
-    {"id": "e6", "level": "easy", "layer": "app", "terms": ["lm-studio"],
-     "q": "Which of these is a desktop app that can also run a local model server?",
-     "options": ["LM Studio", "ggml", "Metal", "safetensors"], "answer": [0],
-     "why": "LM Studio is an app with a built-in server. ggml is a tensor library, Metal a GPU API, safetensors a file format."},
-    {"id": "e7", "level": "easy", "layer": "server", "terms": ["anthropic-api", "coding-agents"],
-     "q": "Which request format does Claude Code speak?",
-     "options": ["Anthropic Messages (/v1/messages)", "Ollama's native /api/generate", "OpenAI embeddings (/v1/embeddings)", "Raw GGUF over TCP"], "answer": [0],
-     "why": "Claude Code speaks the Anthropic Messages API, which is why local servers add Anthropic-compatible endpoints."},
-    {"id": "e8", "level": "easy", "layer": "agent", "terms": ["agent-loop", "tool-calling"],
-     "q": "In an agent loop, who actually runs a tool such as reading a file?",
-     "options": ["The agent (the client program)", "The model itself", "The GPU driver", "The tokenizer"], "answer": [0],
-     "why": "The model only asks for a tool call. The client runs it and sends the result back."},
-    {"id": "e9", "level": "easy", "layer": "agent", "terms": ["mcp"],
-     "q": "What is MCP?",
-     "options": ["A protocol for connecting tools and data to agents", "A 4-bit quantization method", "AMD's GPU backend", "A macOS memory setting"], "answer": [0],
-     "why": "The Model Context Protocol connects tools to agent clients. The model server never sees it."},
-    {"id": "e10", "level": "easy", "layer": "hardware", "terms": ["apple-silicon", "nvidia-gpu"],
-     "q": "Which machine shares one memory pool between CPU and GPU?",
-     "options": ["An Apple Silicon Mac", "A Windows PC with a separate NVIDIA card", "A desktop with an AMD Radeon card", "A rented VPS with no GPU"], "answer": [0],
-     "why": "Apple Silicon has unified memory. Separate graphics cards have their own VRAM; a CPU VPS has no GPU."},
-
-    {"id": "m1", "level": "medium", "layer": "server", "terms": ["context-window", "ollama"],
-     "q": "Your coding agent on Ollama ignores its system instructions once a session gets long. What do you check first?",
-     "options": ["The context length Ollama serves (default 4096; raise OLLAMA_CONTEXT_LENGTH)", "Switch the weights to FP8", "Turn on FlashAttention", "Reinstall the GPU driver"], "answer": [0],
-     "why": "Agent prompts with tool definitions easily pass 4096 tokens, and the oldest text, often the instructions, drops out."},
-    {"id": "m2", "level": "medium", "layer": "engine", "terms": ["gguf", "llama-cpp", "mlx-lm"],
-     "q": "On a Mac you downloaded a .gguf file. Which engine loads it directly?",
-     "options": ["llama.cpp", "mlx-lm", "TensorRT-LLM", "ExLlamaV3"], "answer": [0],
-     "why": "GGUF is llama.cpp's format. mlx-lm loads MLX models; TensorRT-LLM and ExLlamaV3 target NVIDIA GPUs."},
-    {"id": "m3", "level": "medium", "layer": "hardware", "terms": ["prefill-decode", "cpu-only"],
-     "q": "For one user generating a long answer, what mostly limits tokens per second?",
-     "options": ["Memory bandwidth", "Number of CPU cores", "Disk speed", "The network between agent and server on localhost"], "answer": [0],
-     "why": "Decode reads every active weight for each token, so it is bound by how fast memory can be read."},
-    {"id": "m4", "level": "medium", "layer": "engine", "terms": ["gpu-offload", "nvidia-gpu"],
-     "q": "A 24 GB NVIDIA card, 128 GB of RAM, and a 40 GB quantized model in llama.cpp. What happens?",
-     "options": ["It runs with some layers on the CPU, much slower than full GPU", "It runs at full GPU speed, using RAM as extra VRAM", "It always refuses to load", "llama.cpp quietly re-quantizes it to fit"], "answer": [0],
-     "why": "llama.cpp offloads as many layers as fit (--n-gpu-layers); the rest run on the CPU and slow every token."},
-    {"id": "m5", "level": "medium", "layer": "engine", "terms": ["vllm", "sglang", "continuous-batching"],
-     "q": "You must serve 50 concurrent users from one Linux NVIDIA server. Which fits best?",
-     "options": ["vLLM or SGLang", "LM Studio's chat window", "mlx-lm", "Open WebUI on its own"], "answer": [0],
-     "why": "Continuous batching and KV-cache management in vLLM and SGLang are built for many users. mlx-lm needs a Mac; Open WebUI is only a front end."},
-    {"id": "m6", "level": "medium", "layer": "server", "terms": ["tool-call-parsing", "vllm"],
-     "q": "On vLLM, tool calls come back as plain text inside the reply. What is the most likely cause?",
-     "options": ["The server was not started with --enable-auto-tool-choice and the right --tool-call-parser", "The model is too large for the GPU", "FlashAttention is off", "The client used streaming"], "answer": [0],
-     "why": "vLLM needs both flags, and the parser must match the model family, to turn tool-call text into tool_calls."},
-    {"id": "m7", "level": "medium", "layer": "weights", "terms": ["moe"],
-     "q": "A model is named 35B-A3B. What does that tell you?",
-     "options": ["Memory for about 35B parameters, decode speed closer to a 3B model", "Memory for about 3B parameters only", "A 3-bit quantization of a 35B model", "35B parameters with 3 attention heads"], "answer": [0],
-     "why": "MoE: 35B total parameters must be held, about 3B are active per token, which sets speed."},
-    {"id": "m8", "level": "medium", "layer": "engine", "terms": ["vllm", "sglang"],
-     "q": "Which of these sits in the same layer as vLLM, so you would choose between them rather than stack them?",
-     "options": ["SGLang", "CUDA", "Open WebUI", "Claude Code"], "answer": [0],
-     "why": "Both are serving engines. CUDA is below them, Open WebUI and Claude Code are above."},
-    {"id": "m9", "level": "medium", "layer": "hardware", "terms": ["wsl2", "vllm"],
-     "q": "You want vLLM on a Windows PC with an NVIDIA GPU. What is the documented path?",
-     "options": ["Run it inside WSL2", "Install vLLM's native Windows build", "Use the vllm-metal plugin", "Load it into LM Studio"], "answer": [0],
-     "why": "vLLM's docs say Windows is not supported natively and point to WSL. vllm-metal is for Apple Silicon."},
-    {"id": "m10", "level": "medium", "layer": "weights", "terms": ["chat-template", "tool-call-parsing"],
-     "q": "Same GGUF file, same sampling settings sent in every request, two different servers, and only one handles tool calls well. What do you check first?",
-     "options": ["The chat template each server applies", "The GPU brand", "The model file's download date", "Network latency"], "answer": [0],
-     "why": "The template turns messages and tools into the model's expected text. A different or missing template breaks tool calls with identical weights."},
-
-    {"id": "h1", "level": "hard", "layer": "app", "terms": ["optiq", "lm-studio", "ollama", "llama-cpp"],
-     "q": "Which names cover more than one layer of the stack? Select all.",
-     "options": ["OptiQ (mlx-optiq)", "LM Studio", "Ollama", "llama.cpp", "Metal", "GGUF"], "answer": [0, 1, 2, 3],
-     "why": "OptiQ quantizes, serves and launches agents; LM Studio and Ollama are apps with servers and engines inside; llama.cpp is an engine with its own server. Metal is only a backend and GGUF only a format."},
-    {"id": "h2", "level": "hard", "layer": "server", "terms": ["anthropic-api", "llama-server", "optiq-serve", "ollama", "mcp"],
-     "q": "Which can give Claude Code an Anthropic-compatible endpoint on your own machine? Select all.",
-     "options": ["llama-server", "optiq serve", "Ollama", "An MCP server", "ggml", "FlashAttention"], "answer": [0, 1, 2],
-     "why": "All three document Anthropic Messages endpoints. MCP connects tools, ggml is a library, FlashAttention a kernel."},
-    {"id": "h3", "level": "hard", "layer": "backend", "terms": ["apple-silicon", "metal", "mlx-lm", "llama-cpp"],
-     "q": "Which can use the GPU of an Apple Silicon Mac? Select all.",
-     "options": ["mlx-lm", "llama.cpp's Metal build", "LM Studio running an MLX model", "TensorRT-LLM", "llama.cpp's CUDA build", "ROCm"], "answer": [0, 1, 2],
-     "why": "MLX and Metal are the Mac GPU paths. TensorRT-LLM and CUDA are NVIDIA, ROCm is AMD."},
-    {"id": "h4", "level": "hard", "layer": "engine", "terms": ["kv-cache", "context-window", "continuous-batching"],
-     "q": "With the weights already loaded, which make the memory in use grow during a session? Select all.",
-     "options": ["Longer conversations (more context)", "More requests running at the same time", "Keeping the KV cache at 16-bit instead of 8-bit", "Lowering the temperature", "Switching from the OpenAI to the Anthropic API", "Asking for JSON output"], "answer": [0, 1, 2],
-     "why": "The KV cache grows with tokens and with parallel requests, and higher-precision KV takes more space. Sampling settings and API shape do not change memory in a meaningful way."},
-    {"id": "h5", "level": "hard", "layer": "agent", "terms": ["tool-calling", "chat-template", "context-window", "mcp"],
-     "q": "A local agent on llama-server never manages to call tools. Which are plausible causes? Select all.",
-     "options": ["A wrong or missing chat template for the model", "A model not trained for tool calling", "A context so small that the tool definitions are cut", "The model being in GGUF instead of safetensors", "MCP not being installed on the model server", "Running on a Mac instead of Linux"], "answer": [0, 1, 2],
-     "why": "Tool calls need a trained model, its template and enough context. GGUF is fine, the server never sees MCP, and the OS is not the cause."},
-    {"id": "h6", "level": "hard", "layer": "engine", "terms": ["prefill-decode", "prefix-caching", "speculative-decoding"],
-     "q": "Which statements about prefill and decode are true? Select all.",
-     "options": ["Prefill is mostly compute-bound", "Decode is mostly limited by memory bandwidth", "Prefix caching cuts prefill time when the system prompt repeats", "Speculative decoding changes what the model answers", "Time to first token is set mainly by decode speed", "Decode processes the whole prompt in parallel"], "answer": [0, 1, 2],
-     "why": "Prefill reads the prompt in parallel and sets time to first token; decode is one token at a time. Speculative decoding keeps the same output and only changes speed."},
-    {"id": "h7", "level": "hard", "layer": "weights", "terms": ["quantization", "k-quants", "fp8", "awq-gptq"],
-     "q": "Which statements about quantization are true? Select all.",
-     "options": ["4-bit weights take about a quarter of the space of 16-bit", "A Q4_K_M GGUF and an MLX 4bit file of the same model need not have equal quality", "Quantizing the weights does not shrink the KV cache", "FP8 and Q8_0 are the same thing", "GGUF is a quantization method", "AWQ is a file format"], "answer": [0, 1, 2],
-     "why": "Size scales with bits; methods differ even at equal bits; KV cache precision is separate. FP8 is a float format, Q8_0 an integer quant; GGUF is a container; AWQ is a method."},
-    {"id": "h8", "level": "hard", "layer": "server", "terms": ["vllm", "sglang", "tool-call-parsing", "cloud-gpu"],
-     "q": "Ten teammates will run coding agents against one shared Linux NVIDIA server. Which belong in the plan? Select all.",
-     "options": ["vLLM or SGLang as the engine", "Authentication in front of the endpoint", "The tool-call parser set for the model family", "mlx-lm as the engine", "The Metal backend", "Leaving the context window at a 4096-token default"], "answer": [0, 1, 2],
-     "why": "Many users need a batching engine, a shared endpoint needs auth, and agents need working tool calls. mlx-lm and Metal are Mac only; 4096 tokens is too small for agent prompts."},
-    {"id": "h9", "level": "hard", "layer": "framework", "terms": ["metal", "ggml", "gguf", "mcp", "open-webui", "paged-attention"],
-     "q": "Which pairings of name and layer are correct? Select all.",
-     "options": ["Metal: compute backend", "ggml: tensor library", "GGUF: model file format", "MCP: server API dialect", "Open WebUI: inference engine", "PagedAttention: quantization method"], "answer": [0, 1, 2],
-     "why": "MCP is an agent-side tool protocol, Open WebUI a chat app, PagedAttention a KV-cache memory method."},
-    {"id": "h10", "level": "hard", "layer": "engine", "terms": ["sampling", "speculative-decoding", "quantization"],
-     "q": "Which differences make two benchmark runs of 'the same model' not comparable? Select all.",
-     "options": ["Different quantization of the weights", "Different sampling settings sent in the requests", "Speculative decoding (MTP) on in one run and off in the other", "The server listening on a different port", "Different names for the results files", "curl in one run and a Python script in the other, sending byte-identical requests"], "answer": [0, 1, 2],
-     "why": "Quant, sampling and server features change quality or speed. Port, file names and the client sending identical bytes do not."}
-  ]
+ "checked": "2026-12-18",
+ "levels": [
+  {
+   "id": "easy",
+   "name": "Easy",
+   "blurb": "Ten basics: what each word is and where it sits.",
+   "mode": "one"
+  },
+  {
+   "id": "medium",
+   "name": "Medium",
+   "blurb": "Ten real situations with close options. Pick the best one.",
+   "mode": "one"
+  },
+  {
+   "id": "hard",
+   "name": "Hard",
+   "blurb": "Ten select-all questions. Only the exact set counts.",
+   "mode": "many"
+  }
+ ],
+ "questions": [
+  {
+   "id": "e1",
+   "level": "easy",
+   "layer": "backend",
+   "terms": [
+    "cuda"
+   ],
+   "q": "Which layer does CUDA belong to?",
+   "options": [
+    "Compute backend",
+    "Inference engine",
+    "Model file format",
+    "Agent"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "CUDA is NVIDIA's platform for talking to the GPU. Engines such as vLLM or llama.cpp run on top of it."
+  },
+  {
+   "id": "e2",
+   "level": "easy",
+   "layer": "weights",
+   "terms": [
+    "gguf"
+   ],
+   "q": "What is GGUF?",
+   "options": [
+    "A model file format for llama.cpp",
+    "An API for programming the GPU directly",
+    "A protocol for agent tools",
+    "A web chat front end"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "GGUF is llama.cpp's single-file model format, holding weights plus tokenizer and chat template metadata."
+  },
+  {
+   "id": "e3",
+   "level": "easy",
+   "layer": "framework",
+   "terms": [
+    "mlx"
+   ],
+   "q": "Which is Apple's array framework built around unified memory?",
+   "options": [
+    "MLX",
+    "CUDA",
+    "ROCm",
+    "TensorRT"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "MLX is Apple's framework for Apple Silicon (it also has a CUDA backend on Linux). CUDA is NVIDIA's GPU platform, ROCm is AMD's, and TensorRT is NVIDIA's inference compiler."
+  },
+  {
+   "id": "e4",
+   "level": "easy",
+   "layer": "weights",
+   "terms": [
+    "quantization"
+   ],
+   "q": "What does quantizing a model do?",
+   "options": [
+    "Stores weights in fewer bits",
+    "Adds layers to the model",
+    "Raises the model's context window",
+    "Trains it on new data"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Fewer bits per weight make the model smaller and faster to read, at some cost in quality."
+  },
+  {
+   "id": "e5",
+   "level": "easy",
+   "layer": "engine",
+   "terms": [
+    "kv-cache"
+   ],
+   "q": "What is the KV cache?",
+   "options": [
+    "Saved attention keys and values",
+    "A folder of downloaded model files",
+    "A list of stored API keys",
+    "The chat app's browser cache"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "The engine keeps keys and values for tokens already processed so it does not recompute them; it grows with context length."
+  },
+  {
+   "id": "e6",
+   "level": "easy",
+   "layer": "app",
+   "terms": [
+    "lm-studio"
+   ],
+   "q": "Which of these is a desktop app that can also run a local model server?",
+   "options": [
+    "LM Studio",
+    "ggml",
+    "Metal",
+    "safetensors"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "LM Studio is an app with a built-in server. ggml is a tensor library, Metal a GPU API, safetensors a file format."
+  },
+  {
+   "id": "e7",
+   "level": "easy",
+   "layer": "server",
+   "terms": [
+    "anthropic-api",
+    "coding-agents"
+   ],
+   "q": "Which request format does Claude Code speak?",
+   "options": [
+    "Anthropic Messages (/v1/messages)",
+    "OpenAI Responses (/v1/responses)",
+    "Ollama's native /api/generate",
+    "OpenAI embeddings (/v1/embeddings)"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Claude Code speaks the Anthropic Messages API, which is why local servers add Anthropic-compatible endpoints. Codex is the agent that uses /v1/responses."
+  },
+  {
+   "id": "e8",
+   "level": "easy",
+   "layer": "agent",
+   "terms": [
+    "agent-loop",
+    "tool-calling"
+   ],
+   "q": "In an agent loop, who actually runs a tool such as reading a file?",
+   "options": [
+    "The agent (client program)",
+    "The model itself",
+    "The GPU driver on the server",
+    "The tokenizer"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "The model only asks for a tool call. The client runs it and sends the result back."
+  },
+  {
+   "id": "e9",
+   "level": "easy",
+   "layer": "agent",
+   "terms": [
+    "mcp"
+   ],
+   "q": "What is MCP?",
+   "options": [
+    "A protocol linking tools to agents",
+    "A 4-bit quantization method",
+    "AMD's GPU compute backend",
+    "A macOS setting for GPU memory size"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "The Model Context Protocol connects tools and data to agent clients. An inference server does not need it: the agent usually runs MCP and sends the model plain tool definitions."
+  },
+  {
+   "id": "e10",
+   "level": "easy",
+   "layer": "hardware",
+   "terms": [
+    "apple-silicon",
+    "nvidia-gpu"
+   ],
+   "q": "Which machine shares one memory pool between CPU and GPU?",
+   "options": [
+    "An Apple Silicon Mac",
+    "A PC with a separate NVIDIA card",
+    "A desktop with an AMD Radeon card",
+    "A rented VPS with no GPU"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Apple Silicon has unified memory. Separate graphics cards have their own VRAM; a CPU VPS has no GPU."
+  },
+  {
+   "id": "m1",
+   "level": "medium",
+   "layer": "server",
+   "terms": [
+    "context-window",
+    "ollama"
+   ],
+   "q": "Your coding agent on Ollama loses track of earlier steps and files once a session gets long. What do you check first?",
+   "options": [
+    "The context length Ollama serves",
+    "The quantization level of the weights",
+    "The precision of the KV cache",
+    "The sampling temperature"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Ollama serves 4096 tokens unless OLLAMA_CONTEXT_LENGTH says otherwise, and trims the oldest non-system messages to fit. Agent prompts with tool definitions often pass 4096 tokens on their own."
+  },
+  {
+   "id": "m2",
+   "level": "medium",
+   "layer": "engine",
+   "terms": [
+    "gguf",
+    "llama-cpp",
+    "mlx-lm"
+   ],
+   "q": "On a Mac you downloaded a .gguf file. Which engine loads it directly?",
+   "options": [
+    "llama.cpp",
+    "mlx-lm",
+    "TensorRT-LLM",
+    "ExLlamaV3"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "GGUF is llama.cpp's format. mlx-lm loads MLX models, TensorRT-LLM runs on NVIDIA GPUs, and ExLlamaV3 loads its own EXL3 files."
+  },
+  {
+   "id": "m3",
+   "level": "medium",
+   "layer": "hardware",
+   "terms": [
+    "prefill-decode",
+    "cpu-only"
+   ],
+   "q": "For one user generating a long answer, what mostly limits tokens per second?",
+   "options": [
+    "Memory bandwidth",
+    "GPU compute (FLOPS)",
+    "Number of CPU cores",
+    "Disk read speed"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Decode reads every active weight for each token, so it is bound by how fast memory can be read. Compute matters more for prefill."
+  },
+  {
+   "id": "m4",
+   "level": "medium",
+   "layer": "engine",
+   "terms": [
+    "gpu-offload",
+    "nvidia-gpu"
+   ],
+   "q": "A 24 GB NVIDIA card, 128 GB of RAM, and a 40 GB quantized model in llama.cpp. What happens?",
+   "options": [
+    "It runs, partly on the CPU, much slower",
+    "It runs at full GPU speed via shared RAM",
+    "It refuses to load the model at all",
+    "It re-quantizes the model to fit VRAM"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "llama.cpp offloads as many layers as fit (--n-gpu-layers); the rest run on the CPU and slow every token."
+  },
+  {
+   "id": "m5",
+   "level": "medium",
+   "layer": "engine",
+   "terms": [
+    "vllm",
+    "sglang",
+    "continuous-batching"
+   ],
+   "q": "You must serve 50 concurrent users from one Linux NVIDIA server. Which fits best?",
+   "options": [
+    "vLLM or SGLang",
+    "Ollama with its defaults",
+    "LM Studio's desktop app",
+    "Open WebUI by itself"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "vLLM and SGLang are built for many users, with continuous batching and careful KV-cache management. Ollama's defaults target one machine, LM Studio is a desktop app, and Open WebUI is only a front end."
+  },
+  {
+   "id": "m6",
+   "level": "medium",
+   "layer": "server",
+   "terms": [
+    "tool-call-parsing",
+    "vllm"
+   ],
+   "q": "On vLLM, tool calls come back as plain text inside the reply. What is the most likely cause?",
+   "options": [
+    "Tool-call parser flags not set",
+    "Model too large for the GPU",
+    "Streaming turned on in the client",
+    "Sampling temperature set too high"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "vLLM needs --enable-auto-tool-choice and a --tool-call-parser that matches the model family to turn tool-call text into tool_calls."
+  },
+  {
+   "id": "m7",
+   "level": "medium",
+   "layer": "weights",
+   "terms": [
+    "moe"
+   ],
+   "q": "A model is named 35B-A3B. What does that tell you?",
+   "options": [
+    "35B to hold in memory, ~3B active per token",
+    "3B to hold in memory, 35B kept on disk",
+    "A 3-bit quantization of a 35B model",
+    "35B parameters with 3 attention heads per layer"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "MoE: 35B total parameters must be held, about 3B are active per token, which sets speed."
+  },
+  {
+   "id": "m8",
+   "level": "medium",
+   "layer": "engine",
+   "terms": [
+    "vllm",
+    "sglang"
+   ],
+   "q": "Which of these sits in the same layer as vLLM, so you would choose between them rather than stack them?",
+   "options": [
+    "SGLang",
+    "PyTorch",
+    "CUDA",
+    "Open WebUI"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "Both are serving engines. PyTorch and CUDA sit below them; Open WebUI sits above as a chat app."
+  },
+  {
+   "id": "m9",
+   "level": "medium",
+   "layer": "hardware",
+   "terms": [
+    "wsl2",
+    "vllm"
+   ],
+   "q": "You want vLLM on a Windows PC with an NVIDIA GPU. What is the documented path?",
+   "options": [
+    "Run it inside WSL2",
+    "Use its native Windows build",
+    "Use the vllm-metal plugin",
+    "Run it inside LM Studio"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "vLLM's docs say Windows is not supported natively and point to WSL. vllm-metal is for Apple Silicon, and LM Studio does not run vLLM."
+  },
+  {
+   "id": "m10",
+   "level": "medium",
+   "layer": "weights",
+   "terms": [
+    "chat-template",
+    "tool-call-parsing"
+   ],
+   "q": "Same GGUF file, same sampling settings sent in every request, two different servers, and only one handles tool calls well. What do you check first?",
+   "options": [
+    "The chat template each applies",
+    "The GPU brand in each machine",
+    "The model file's download date",
+    "The network latency to each"
+   ],
+   "answer": [
+    0
+   ],
+   "why": "The template turns messages and tools into the model's expected text. A different or missing template breaks tool calls with identical weights."
+  },
+  {
+   "id": "h1",
+   "level": "hard",
+   "layer": "app",
+   "terms": [
+    "optiq",
+    "lm-studio",
+    "ollama",
+    "open-webui"
+   ],
+   "q": "Which names cover more than one layer of the stack? Select all.",
+   "options": [
+    "OptiQ (mlx-optiq)",
+    "LM Studio",
+    "Ollama",
+    "Open WebUI",
+    "Metal",
+    "GGUF"
+   ],
+   "answer": [
+    0,
+    1,
+    2
+   ],
+   "why": "OptiQ quantizes, serves and launches agents; LM Studio and Ollama are apps with a server and engines inside. Open WebUI is only a chat app that needs a server behind it, Metal only a backend and GGUF only a format."
+  },
+  {
+   "id": "h2",
+   "level": "hard",
+   "layer": "server",
+   "terms": [
+    "anthropic-api",
+    "llama-server",
+    "lmstudio-server",
+    "vllm",
+    "ollama",
+    "mcp"
+   ],
+   "q": "Which can give Claude Code an Anthropic-compatible endpoint on your own machine? Select all.",
+   "options": [
+    "llama-server",
+    "LM Studio's server",
+    "vLLM",
+    "Ollama",
+    "Open WebUI",
+    "An MCP server"
+   ],
+   "answer": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "why": "All four document Anthropic Messages endpoints. Open WebUI is a chat front end, and MCP connects tools to the agent rather than serving the model."
+  },
+  {
+   "id": "h3",
+   "level": "hard",
+   "layer": "backend",
+   "terms": [
+    "apple-silicon",
+    "metal",
+    "mlx-lm",
+    "llama-cpp",
+    "sglang"
+   ],
+   "q": "Which can use the GPU of an Apple Silicon Mac? Select all.",
+   "options": [
+    "mlx-lm",
+    "llama.cpp's Metal build",
+    "LM Studio running an MLX model",
+    "vLLM with the vllm-metal plugin",
+    "SGLang on its Metal/MLX path",
+    "TensorRT-LLM"
+   ],
+   "answer": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "why": "All five reach the Mac GPU through MLX or Metal. TensorRT-LLM runs only on NVIDIA GPUs."
+  },
+  {
+   "id": "h4",
+   "level": "hard",
+   "layer": "engine",
+   "terms": [
+    "kv-cache",
+    "context-window",
+    "continuous-batching"
+   ],
+   "q": "With the same model weights, which raise the memory the KV cache needs? Select all.",
+   "options": [
+    "A longer context window",
+    "More requests running at the same time",
+    "Keeping the KV cache at 16-bit instead of 8-bit",
+    "A model with more layers and KV heads",
+    "Quantizing the weights from 8-bit to 4-bit",
+    "Lowering the temperature"
+   ],
+   "answer": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "why": "KV size is 2 × layers × KV heads × head size × tokens × requests × bytes, so all four raise it. Some engines reserve it at startup rather than growing it. Weight quantization and sampling do not change it."
+  },
+  {
+   "id": "h5",
+   "level": "hard",
+   "layer": "agent",
+   "terms": [
+    "tool-calling",
+    "chat-template",
+    "context-window",
+    "mcp"
+   ],
+   "q": "A local agent on llama-server never manages to call tools. Which are plausible causes? Select all.",
+   "options": [
+    "A wrong or missing chat template for the model",
+    "A model not trained for tool calling",
+    "A context so small that the tool definitions are cut",
+    "The model being in GGUF instead of safetensors",
+    "MCP not being installed on the model server",
+    "Running on a Mac instead of Linux"
+   ],
+   "answer": [
+    0,
+    1,
+    2
+   ],
+   "why": "Tool calls need a trained model, its template and enough context. GGUF is fine, the model server does not need MCP, and the OS is not the cause."
+  },
+  {
+   "id": "h6",
+   "level": "hard",
+   "layer": "engine",
+   "terms": [
+    "prefill-decode",
+    "prefix-caching",
+    "speculative-decoding",
+    "agent-loop"
+   ],
+   "q": "Which statements about prefill and decode are true? Select all.",
+   "options": [
+    "Prefill is mostly compute-bound",
+    "Decode is mostly limited by memory bandwidth",
+    "Prefix caching cuts prefill time when the system prompt repeats",
+    "Time to first token is set mainly by prefill",
+    "Agents are prefill-heavy because each turn resends the history",
+    "Speculative decoding changes what the model answers"
+   ],
+   "answer": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "why": "Prefill processes the prompt in parallel and sets time to first token; decode is one token at a time. Speculative decoding keeps the same output and only changes speed."
+  },
+  {
+   "id": "h7",
+   "level": "hard",
+   "layer": "weights",
+   "terms": [
+    "quantization",
+    "k-quants",
+    "fp8",
+    "kv-cache"
+   ],
+   "q": "Which statements about quantization are true? Select all.",
+   "options": [
+    "4-bit weights take about a quarter of the space of 16-bit",
+    "A Q4_K_M GGUF and an MLX 4-bit model need not have equal quality",
+    "A 4-bit model needs a 4-bit KV cache",
+    "FP8 and Q8_0 are the same thing",
+    "GGUF is a quantization method",
+    "AWQ is a file format"
+   ],
+   "answer": [
+    0,
+    1
+   ],
+   "why": "Size scales with bits, and methods differ even at equal bits. KV-cache precision is set separately from the weights. FP8 is a float format and Q8_0 an integer quant; GGUF is a container; AWQ is a method."
+  },
+  {
+   "id": "h8",
+   "level": "hard",
+   "layer": "server",
+   "terms": [
+    "vllm",
+    "sglang",
+    "tool-call-parsing",
+    "context-window",
+    "cloud-gpu"
+   ],
+   "q": "Ten teammates will run coding agents against one shared Linux NVIDIA server. Which belong in the plan? Select all.",
+   "options": [
+    "vLLM or SGLang as the engine",
+    "Authentication in front of the endpoint",
+    "The tool-call parser set for the model family",
+    "A context window larger than the agents' prompts",
+    "mlx-lm as the engine",
+    "Ollama's default 4096-token context"
+   ],
+   "answer": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "why": "Many users need a batching engine, a shared endpoint needs auth, agents need working tool calls and room for their prompts. mlx-lm is built around Apple Silicon, and 4096 tokens is too small for agent prompts."
+  },
+  {
+   "id": "h9",
+   "level": "hard",
+   "layer": "framework",
+   "terms": [
+    "metal",
+    "anthropic-api",
+    "paged-attention",
+    "ggml",
+    "gguf",
+    "chat-template"
+   ],
+   "q": "Which pairings of name and layer are correct? Select all.",
+   "options": [
+    "Metal: compute backend",
+    "Anthropic Messages: server API dialect",
+    "PagedAttention: inference engine",
+    "ggml: inference engine",
+    "GGUF: quantization method",
+    "Chat template: agent"
+   ],
+   "answer": [
+    0,
+    1,
+    2
+   ],
+   "why": "ggml is the tensor library under llama.cpp, not the engine; GGUF is a file format that holds many quantizations; the chat template ships with the model files and the server applies it."
+  },
+  {
+   "id": "h10",
+   "level": "hard",
+   "layer": "engine",
+   "terms": [
+    "sampling",
+    "quantization"
+   ],
+   "q": "Which differences make two benchmark runs of 'the same model' not comparable? Select all.",
+   "options": [
+    "Different quantization of the weights",
+    "Different sampling settings sent in the requests",
+    "The server listening on a different port",
+    "Different names for the results files",
+    "Running the server from another folder",
+    "curl in one run and a Python script in the other, sending byte-identical requests"
+   ],
+   "answer": [
+    0,
+    1
+   ],
+   "why": "Quantization and sampling change the answers. Port, file names, the working folder and a client that sends identical bytes do not."
+  }
+ ]
 };
