@@ -131,10 +131,10 @@ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-spac
 .said { font-size:12.5px; color:var(--muted); overflow-wrap:anywhere; max-width:520px; }
 /* advice */
 .advice { list-style:none; padding:0; margin:0; display:grid; gap:10px; counter-reset:a; }
-.advice li { counter-increment:a; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px 12px 46px; position:relative; }
+.advice li { min-width:0; overflow-wrap:anywhere; counter-increment:a; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px 12px 46px; position:relative; }
 .advice li::before { content:counter(a); position:absolute; left:14px; top:12px; width:22px; height:22px; border-radius:50%; background:var(--accent); color:var(--card); text-align:center; font-weight:700; font-size:13px; line-height:22px; }
 .cmd { display:flex; gap:6px; align-items:center; margin-top:6px; }
-.cmd code { flex:1; padding:6px 8px; overflow-x:auto; white-space:pre; display:block; }
+.cmd code { flex:1; min-width:0; padding:6px 8px; overflow-x:auto; white-space:pre; display:block; }
 .cmd button { font:inherit; font-size:12px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; cursor:pointer; }
 details summary { cursor:pointer; color:var(--muted); font-size:13px; }
 .empty { color:var(--muted); font-style:italic; }
