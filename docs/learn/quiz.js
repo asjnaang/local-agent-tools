@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var S = window.LEARN_STACK, Q = window.LEARN_QUIZ, root = document.getElementById('quiz');
-  var layerById = {}, termById = {}, run = null;
+  var layerById = {}, termById = {}, run = null, shownAt = 0;
   S.layers.forEach(function (l) { layerById[l.id] = l; });
   S.terms.forEach(function (t) { termById[t.id] = t; });
 
@@ -22,7 +22,9 @@
     return a;
   }
   function same(a, b) { return a.length === b.length && a.every(function (x) { return b.indexOf(x) >= 0; }); }
-  function show(node) { root.textContent = ''; root.appendChild(node); window.scrollTo(0, 0); var h = root.querySelector('h1, .qtext'); if (h) { h.tabIndex = -1; h.focus(); } }
+  function show(node) { root.textContent = ''; root.appendChild(node); shownAt = Date.now(); window.scrollTo(0, 0); var h = root.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus(); } }
+  /* The second click of a fast double click lands on whatever the new screen put under the pointer. Drop it. */
+  function guard(fn) { return function (e) { if (e && e.detail > 1 && Date.now() - shownAt < 500) return; fn(e); }; }
 
   /* Start */
   function start() {
@@ -31,7 +33,7 @@
       var dots = el('div', {'class': 'dots', 'aria-hidden': 'true'});
       for (var k = 0; k < 3; k++) dots.appendChild(el('i', {'class': k <= i ? 'on' : ''}));
       var count = Q.questions.filter(function (q) { return q.level === lv.id; }).length;
-      cards.appendChild(el('button', {'class': 'card level', type: 'button', 'data-level': lv.id, on: {click: function () { begin(lv.id); }}}, [
+      cards.appendChild(el('button', {'class': 'card level', type: 'button', 'data-level': lv.id, on: {click: guard(function () { begin(lv.id); })}}, [
         dots, el('b', {text: lv.name}), el('span', {'class': 'muted', text: lv.blurb}), el('span', {'class': 'go', text: count + ' questions ›'})]));
     });
     show(el('div', {}, [
@@ -56,23 +58,24 @@
     var opts = el('div', {'class': 'opts', role: many ? 'group' : 'radiogroup', 'aria-label': 'Answers'});
     item.order.forEach(function (orig, pos) {
       opts.appendChild(el('button', {'class': 'opt ' + (many ? 'many' : 'one'), type: 'button', role: many ? 'checkbox' : 'radio', 'data-option': String(orig),
-        'aria-checked': String(item.picked.indexOf(orig) >= 0), on: {click: function () { pick(orig); }}},
+        'aria-checked': String(item.picked.indexOf(orig) >= 0), on: {click: guard(function () { pick(orig); })}},
         [el('span', {'class': 'box', 'aria-hidden': 'true', text: String(pos + 1)}), el('span', {text: q.options[orig]})]));
     });
     var last = run.at === n - 1;
-    var next = el('button', {'class': 'pill', type: 'button', id: 'next', on: {click: forward}}, [last ? 'See my report' : 'Next']);
-    var back = el('button', {'class': 'linkbtn', type: 'button', id: 'back', on: {click: function () { run.at--; ask(); }}}, ['‹ Back']);
+    var next = el('button', {'class': 'pill', type: 'button', id: 'next', on: {click: guard(forward)}}, [last ? 'See my report' : 'Next']);
+    var back = el('button', {'class': 'linkbtn', type: 'button', id: 'back', on: {click: guard(function () { run.at--; ask(); })}}, ['‹ Back']);
     if (run.at === 0) back.disabled = true;
     show(el('div', {}, [
       el('div', {'class': 'qhead'}, [el('span', {text: run.level.name + ' · Question ' + (run.at + 1) + ' of ' + n}),
         el('span', {'class': 'tag', 'data-layer': q.layer, text: layerById[q.layer].name})]),
-      el('div', {'class': 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(n), 'aria-valuenow': String(run.at)},
+      el('div', {'class': 'progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': '0', 'aria-valuemax': String(n), 'aria-valuenow': String(run.at),
+        'aria-valuetext': run.at + ' of ' + n + ' answered or skipped'},
         [el('span', {style: 'width:' + (run.at / n * 100) + '%'})]),
-      el('p', {'class': 'qtext', id: 'qtext', text: q.q}),
+      el('h1', {'class': 'qtext', id: 'qtext', text: q.q}),
       el('p', {'class': 'hint', text: many ? 'Select all that apply.' : 'Choose one.'}),
       opts,
       el('div', {'class': 'actions'}, [back, el('span', {}, [
-        el('button', {'class': 'linkbtn', type: 'button', id: 'skip', on: {click: function () { item.picked = []; forward(); }}}, ['Skip']), ' ', next])]),
+        el('button', {'class': 'linkbtn', type: 'button', id: 'skip', on: {click: guard(forward)}}, ['Skip']), ' ', next])]),
       el('p', {'class': 'keys', text: 'Keys: 1 to ' + q.options.length + ' to choose, Enter for next.'})]));
     refresh();
   }
@@ -82,6 +85,8 @@
       b.setAttribute('aria-checked', String(item.picked.indexOf(Number(b.getAttribute('data-option'))) >= 0));
     });
     document.getElementById('next').disabled = item.picked.length === 0;
+    /* Skip only while nothing is picked, so going back never erases a saved answer by accident. */
+    document.getElementById('skip').hidden = item.picked.length > 0;
   }
   function pick(orig) {
     var item = run.items[run.at];
@@ -96,13 +101,21 @@
   }
   document.addEventListener('keydown', function (e) {
     if (!run || run.done || e.metaKey || e.ctrlKey || e.altKey) return;
-    var item = run.items[run.at];
+    var item = run.items[run.at], t = e.target, onOpt = !!(t && t.classList && t.classList.contains('opt'));
+    if (e.repeat) { if (e.key === 'Enter' || /^[1-9]$/.test(e.key)) e.preventDefault(); return; }
     if (/^[1-9]$/.test(e.key)) {
       var pos = Number(e.key) - 1; if (pos < item.order.length) { pick(item.order[pos]); e.preventDefault(); }
     } else if (e.key === 'Enter') {
-      // Enter on an option would toggle it again; treat it as Next. Other buttons keep their own Enter.
-      var onOpt = e.target && e.target.classList && e.target.classList.contains('opt');
-      if (onOpt || !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); if (item.picked.length) forward(); }
+      // Enter on an option: picks it when nothing is picked yet, otherwise means Next. Other buttons keep their own Enter.
+      if (onOpt || !(t && t.tagName === 'BUTTON')) {
+        e.preventDefault();
+        if (!item.picked.length && onOpt) pick(Number(t.getAttribute('data-option')));
+        else if (item.picked.length) forward();
+      }
+    } else if (onOpt && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      var opts = Array.prototype.slice.call(root.querySelectorAll('.opt')), i = opts.indexOf(t);
+      var j = (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length;
+      opts[j].focus(); e.preventDefault();
     }
   });
 
@@ -122,17 +135,17 @@
       ring.appendChild(n);
     }
     svg('circle', {'class': 'bg', cx: '80', cy: '80', r: '64'});
-    svg('circle', {'class': 'fg', cx: '80', cy: '80', r: '64', 'stroke-dasharray': (c * right.length / n).toFixed(1) + ' ' + c.toFixed(1)});
+    if (right.length) svg('circle', {'class': 'fg', cx: '80', cy: '80', r: '64', 'stroke-dasharray': (c * right.length / n).toFixed(1) + ' ' + c.toFixed(1)});
     svg('text', {x: '80', y: '80'}, right.length + '/' + n);
     var verdict = right.length >= 9 ? 'You can place these tools in their layers.' : right.length >= 7 ? 'Solid. Read the misses below.' :
       'Worth another pass: read the linked guide sections, then try again.';
     var layers = {};
     items.forEach(function (it) { var l = it.q.layer; layers[l] = layers[l] || {ok: 0, all: 0}; layers[l].all++; if (same(it.picked, it.q.answer)) layers[l].ok++; });
-    var bars = el('div', {'class': 'bars', 'aria-label': 'Right answers by layer'});
+    var bars = el('div', {'class': 'bars', role: 'list', 'aria-label': 'Right answers by layer'});
     S.layers.forEach(function (l) {
       var v = layers[l.id]; if (!v) return;
-      bars.appendChild(el('div', {'class': 'bar', 'data-layer': l.id}, [el('span', {text: l.name}),
-        el('span', {'class': 'track'}, [el('span', {style: 'width:' + (v.ok / v.all * 100) + '%'})]), el('span', {'class': 'muted', text: v.ok + '/' + v.all})]));
+      bars.appendChild(el('div', {'class': 'bar', role: 'listitem', 'data-layer': l.id}, [el('span', {text: l.name}),
+        el('span', {'class': 'track', 'aria-hidden': 'true'}, [el('span', {style: 'width:' + (v.ok / v.all * 100) + '%'})]), el('span', {'class': 'muted', text: v.ok + ' of ' + v.all})]));
     });
     var misses = items.filter(function (it) { return !same(it.picked, it.q.answer); });
     var list = el('div', {'class': 'review', id: 'misses'});
@@ -141,18 +154,19 @@
     items.forEach(function (it) { all.appendChild(card(it)); });
     var toggle = el('button', {'class': 'linkbtn', type: 'button', id: 'toggle-all', on: {click: function () {
       all.hidden = !all.hidden; toggle.textContent = all.hidden ? 'Review all ' + n + ' questions' : 'Hide the full review'; }}}, ['Review all ' + n + ' questions']);
+    var top = Q.levels[Q.levels.length - 1].id === run.level.id;
     var others = Q.levels.filter(function (l) { return l.id !== run.level.id; });
     show(el('div', {id: 'report'}, [
       el('p', {'class': 'eyebrow', text: run.level.name + ' level · report'}),
       el('h1', {text: pct + '% right'}),
       el('div', {'class': 'card score'}, [ring, el('div', {}, [el('p', {'class': 'verdict', style: 'margin:0 0 14px', text: verdict}), bars])]),
       el('h2', {style: 'margin-top:40px;font-size:28px', text: misses.length ? 'What to look at again (' + misses.length + ')' : 'No misses'}),
-      misses.length ? list : el('p', {'class': 'muted', text: 'Every answer was right. Try a harder level.'}),
+      misses.length ? list : el('p', {'class': 'muted', text: top ? 'Every answer was right, at the hardest level.' : 'Every answer was right. Try a harder level.'}),
       el('p', {}, [toggle]), all,
       el('div', {'class': 'actions'}, [
-        el('button', {'class': 'pill', type: 'button', id: 'retry', on: {click: function () { begin(run.level.id); }}}, ['Try ' + run.level.name + ' again']),
+        el('button', {'class': 'pill', type: 'button', id: 'retry', on: {click: guard(function () { begin(run.level.id); })}}, ['Try ' + run.level.name + ' again']),
         el('span', {}, others.map(function (l) { return el('button', {'class': 'pill ghost', type: 'button', style: 'margin-left:8px', 'data-level': l.id,
-          on: {click: function () { begin(l.id); }}}, [l.name]); }))])]));
+          on: {click: guard(function () { begin(l.id); })}}, [l.name]); }))])]));
   }
   function card(it) {
     var q = it.q, ok = same(it.picked, q.answer), many = run.level.mode === 'many';

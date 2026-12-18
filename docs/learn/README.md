@@ -65,6 +65,11 @@ python3 -m unittest tests.test_learn_docs          # data shape, links, referenc
 (cd ui-checks && npm ci) && node docs/learn/check.cjs   # drives both pages headless
 ```
 
-`check.cjs` uses jsdom, so it needs no browser download. It checks behaviour, not layout:
-open both pages in a browser at a wide and a narrow width, in light and dark mode,
-before you merge a visual change.
+`check.cjs` uses jsdom, so it needs no browser download. It drives the guide (drawer, keyboard
+focus, setup tabs, search, memory sums, links) and every quiz level to the report, then
+`check-personas.cjs` takes each level again as three kinds of user: a keyboard-only learner,
+a rusher (double clicks, held Enter, skips) and a screen reader or phone user (roles, labels,
+focus, report links). It checks behaviour, not layout: open both pages in a browser at a wide
+and a narrow width, in light and dark mode, before you merge a visual change. Text colours
+were checked for WCAG contrast (4.5:1 for text, 3:1 for the focus ring) in both modes; check
+again if you change a colour.

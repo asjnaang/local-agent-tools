@@ -21,7 +21,7 @@
 
   /* Drawer */
   var drawer = byId('drawer'), scrim = byId('scrim'), lastFocus = null;
-  function openTerm(id) {
+  function openTerm(id, from) {
     var t = termById[id]; if (!t) return;
     var body = byId('drawer-body'); body.textContent = '';
     var layers = [t.layer].concat(t.also || []);
@@ -42,22 +42,36 @@
     t.sources.forEach(function (u) { src.appendChild(el('li', {}, [el('a', {href: u, target: '_blank', rel: 'noopener', text: u.replace(/^https:\/\//, '')})])); });
     body.appendChild(el('p', {'class': 'small muted', text: 'Sources, checked ' + S.checked + ':'}));
     body.appendChild(src);
-    lastFocus = document.activeElement;
-    drawer.classList.add('open'); scrim.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
+    /* Safari does not focus a clicked button, so remember the button itself to return focus to it. */
+    if (!drawer.classList.contains('open')) lastFocus = from || document.activeElement;
+    drawer.classList.add('open'); scrim.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); drawer.removeAttribute('inert');
     byId('drawer-close').focus();
-    if (history.replaceState) history.replaceState(null, '', '#term-' + id);
+    setHash('#term-' + id);
   }
+  /* file:// pages can refuse history changes, so a failure here must not stop the page. */
+  function setHash(h) { try { if (history.replaceState) history.replaceState(null, '', h || location.pathname + location.search); } catch (e) { /* keep going */ } }
   function closeTerm() {
-    drawer.classList.remove('open'); scrim.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
-    if (lastFocus && lastFocus.focus) lastFocus.focus();
+    drawer.classList.remove('open'); scrim.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); drawer.setAttribute('inert', '');
+    setHash('');
+    if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus();
   }
+  drawer.setAttribute('inert', '');
   byId('drawer-close').addEventListener('click', closeTerm);
   scrim.addEventListener('click', closeTerm);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && drawer.classList.contains('open')) closeTerm(); });
+  document.addEventListener('keydown', function (e) {
+    if (!drawer.classList.contains('open')) return;
+    if (e.key === 'Escape') { closeTerm(); return; }
+    if (e.key !== 'Tab') return;
+    /* Keep Tab inside the open drawer, as a modal dialog should. */
+    var f = drawer.querySelectorAll('button, a[href]'), first = f[0], last = f[f.length - 1];
+    if (!drawer.contains(document.activeElement)) { first.focus(); e.preventDefault(); }
+    else if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
+    else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+  });
   function chip(t, here) {
     var also = here && here !== t.layer;
     var b = el('button', {'class': 'chip' + (also ? ' also' : ''), type: 'button', 'data-term': t.id, 'data-layer': t.layer,
-      'aria-label': t.name + (also ? ' (also reaches this layer)' : ''), on: {click: function () { openTerm(t.id); }}}, [t.name]);
+      'aria-label': t.name + (also ? ' (also reaches this layer)' : ''), on: {click: function (e) { openTerm(t.id, e.currentTarget); }}}, [t.name]);
     if (!also && spans(t) > 1) b.appendChild(el('span', {'class': 'spans', 'aria-hidden': 'true', text: spans(t) + ' layers'}));
     return b;
   }
@@ -129,7 +143,7 @@
   function showSetup(id) {
     var s = U.setups.filter(function (x) { return x.id === id; })[0];
     Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-id') === id)); b.tabIndex = b.getAttribute('data-id') === id ? 0 : -1; });
-    panel.textContent = '';
+    panel.textContent = ''; panel.setAttribute('aria-labelledby', 'tab-' + id);
     var picks = el('div', {'class': 'picks'});
     S.layers.forEach(function (l) {
       var ids = s.picks[l.id]; if (!ids) return;
@@ -144,13 +158,12 @@
       el('div', {'class': 'card'}, [el('h3', {style: 'margin:0 0 8px', text: 'Start here'}), start, el('h3', {style: 'margin:18px 0 8px', text: 'What bites'}), bite])]));
   }
   U.setups.forEach(function (s, i) {
-    tabs.appendChild(el('button', {type: 'button', role: 'tab', 'data-id': s.id, 'aria-selected': i === 0 ? 'true' : 'false', text: s.short,
+    tabs.appendChild(el('button', {type: 'button', role: 'tab', id: 'tab-' + s.id, 'aria-controls': 'setup-panel', 'data-id': s.id, 'aria-selected': i === 0 ? 'true' : 'false', text: s.short,
       on: {click: function () { showSetup(s.id); }, keydown: function (e) {
         var k = e.key, list = U.setups, j = list.indexOf(s);
-        if (k === 'ArrowRight' || k === 'ArrowLeft') {
-          var n = list[(j + (k === 'ArrowRight' ? 1 : list.length - 1)) % list.length];
-          showSetup(n.id); tabs.querySelector('[data-id="' + n.id + '"]').focus(); e.preventDefault();
-        }
+        var n = k === 'ArrowRight' ? list[(j + 1) % list.length] : k === 'ArrowLeft' ? list[(j + list.length - 1) % list.length]
+          : k === 'Home' ? list[0] : k === 'End' ? list[list.length - 1] : null;
+        if (n) { showSetup(n.id); tabs.querySelector('[data-id="' + n.id + '"]').focus(); e.preventDefault(); }
       }}}));
   });
   showSetup(U.setups[0].id);
@@ -172,7 +185,7 @@
       var hay = (t.name + ' ' + t.one + ' ' + t.detail + ' ' + t.confuse).toLowerCase();
       if (!inLayer || (q && hay.indexOf(q) < 0)) return;
       shown++;
-      grid.appendChild(el('button', {'class': 'card term', type: 'button', 'data-layer': t.layer, 'data-term': t.id, on: {click: function () { openTerm(t.id); }}}, [
+      grid.appendChild(el('button', {'class': 'card term', type: 'button', 'data-layer': t.layer, 'data-term': t.id, on: {click: function (e) { openTerm(t.id, e.currentTarget); }}}, [
         el('span', {'class': 'tag', 'data-layer': t.layer, text: layerById[t.layer].name}), el('b', {text: t.name}), el('span', {'class': 'd', text: t.one})]));
     });
     byId('glossary-empty').hidden = shown > 0;
