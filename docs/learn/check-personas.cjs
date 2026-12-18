@@ -55,17 +55,32 @@ module.exports = async function ({ load, ok }) {
           for (const k of prev.answer) u.key(String(u.pos(k)));
           ok(same(u.checked(), prev.answer), `keyboard ${lv.id}: changed the earlier answer`);
           want[prev.id] = prev.answer;
-          u.key('Enter', u.opts()[0]);
+          u.key('Enter');
           ok(u.q().id === q.id && same(u.checked(), pick), `keyboard ${lv.id}: Enter returns to the question with its answer kept`);
         }
         if (i === 6) {
-          // Arrow keys move between options; Enter on an option moves on once something is picked.
+          // Arrow keys move between options: radios select as they move, checkboxes only move.
           u.opts()[0].focus(); u.key('ArrowDown');
           ok(d.activeElement === u.opts()[1], `keyboard ${lv.id}: arrow down moves to the next option`);
+          ok(many ? same(u.checked(), pick) : same(u.checked(), [Number(u.opts()[1].dataset.option)]), `keyboard ${lv.id}: ${many ? 'arrows leave the ticks alone' : 'arrows select the radio they reach'}`);
           u.key('ArrowUp'); u.key('ArrowUp');
           ok(d.activeElement === u.opts()[u.opts().length - 1], `keyboard ${lv.id}: arrow up wraps to the last option`);
+          if (!many) {
+            ok(u.opts().filter((b) => b.tabIndex === 0).length === 1 && u.opts().find((b) => b.tabIndex === 0) === d.activeElement, `keyboard ${lv.id}: the radio group has one Tab stop, on the chosen option`);
+            const target = u.opts()[u.pos(pick[0]) - 1];
+            target.focus(); u.key('Enter', target);
+            ok(same(u.checked(), pick) && u.q().id === q.id, `keyboard ${lv.id}: Enter on a radio it has not picked picks it and stays`);
+            u.key('Enter', target);
+            continue; // Enter on the picked radio moved on
+          }
         }
-        u.key('Enter', u.opts()[0]);
+        if (i === 7) {
+          // Number keys do nothing while focus is in the page navigation.
+          const nav = d.querySelector('nav a'); nav.focus(); u.key(String(u.pos(u.wrongOne(q))), nav);
+          ok(same(u.checked(), pick), `keyboard ${lv.id}: number keys are ignored in the navigation`);
+          d.getElementById('qtext').focus();
+        }
+        u.key('Enter');
       }
       ok(d.getElementById('report') !== null, `keyboard ${lv.id}: reached the report`);
       ok(d.activeElement && d.activeElement.tagName === 'H1', `keyboard ${lv.id}: focus lands on the report heading`);
@@ -130,6 +145,7 @@ module.exports = async function ({ load, ok }) {
         ok(bar.getAttribute('aria-label') && bar.getAttribute('aria-valuetext') === i + ' of 10 answered or skipped', `reader ${lv.id} q${i + 1}: progress reads in words`);
         ok(u.opts().every((b) => b.getAttribute('role') === (many ? 'checkbox' : 'radio') && b.hasAttribute('aria-checked')), `reader ${lv.id} q${i + 1}: every option says its state`);
         ok(d.querySelector('.hint').textContent === (many ? 'Select all that apply.' : 'Choose one.'), `reader ${lv.id} q${i + 1}: the hint says how many to pick`);
+        ok(!d.querySelector('.qhead .tag'), `reader ${lv.id} q${i + 1}: no layer tag gives the answer away`);
         // Tap: right on the first three, then one wrong, then skips.
         const pick = i < 3 ? q.answer : i < 6 ? [u.wrongOne(q)] : [];
         for (const k of pick) u.click(u.opts()[u.pos(k) - 1]);
@@ -142,7 +158,10 @@ module.exports = async function ({ load, ok }) {
       const bars = d.querySelector('.bars');
       ok(bars.getAttribute('role') === 'list' && [...bars.children].every((b) => b.getAttribute('role') === 'listitem'), `reader ${lv.id}: layer bars read as a list`);
       ok([...bars.querySelectorAll('.track')].every((t) => t.getAttribute('aria-hidden') === 'true'), `reader ${lv.id}: bar graphics are hidden from speech`);
+      ok(d.querySelectorAll('#misses .card .tag[data-layer]').length === d.querySelectorAll('#misses .card').length, `reader ${lv.id}: each report card names its layer`);
+      ok(d.getElementById('toggle-all').getAttribute('aria-expanded') === 'false' && d.getElementById('toggle-all').getAttribute('aria-controls') === 'all', `reader ${lv.id}: the review toggle says it is folded`);
       const links = [...d.querySelectorAll('#report a[href^="index.html#term-"]')];
+      ok(links.every((a) => a.target === '_blank' && a.rel === 'noopener'), `reader ${lv.id}: guide links open a new tab, so the report stays`);
       ok(links.length >= 7 && links.every((a) => termIds.has(a.getAttribute('href').slice('index.html#term-'.length))), `reader ${lv.id}: every guide link points at a real term`);
       const target = links[0].getAttribute('href').slice('index.html'.length);
       const g = await load('index.html', { hash: target });
