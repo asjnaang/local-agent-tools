@@ -261,6 +261,9 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
   `scripts/local-sidekick.sh setup` sets one up with MLX (downloads the model for your RAM
   and installs a login agent: run it only if you want that). Then
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
+- **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,
+  SGLang, Ollama, LM Studio, OptiQ and the rest in the layer where each works, with setups
+  for Mac, Windows, Linux, NVIDIA boxes and cloud servers, and a three-level quiz.
 - **Vision**: `agentic-media vision crop.png 'question' --backend apple` (on-device system
   model) or `--backend lmstudio` (a vision model you have loaded in LM Studio).
 - **UI agents**: `agentic-web-agent` drives a web page or Electron app;
