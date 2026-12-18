@@ -60,6 +60,12 @@ the screenshot rows use Anthropic's published image-token estimate (the dashboar
 left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
+In dollars: `python3 benchmarks/cost.py estimate` prices the same tasks at Anthropic's published API
+prices (the date read is in the script), taking each tool output as written to the prompt cache once and
+re-read on 10 later requests (`--turns-after N`, `--model sonnet-5.5`). `cost.py sessions` prices your
+own recorded Claude Code sessions, and `cost.py live --budget 5` runs the tasks with and without the
+tools for pass rate, turns and dollars per task (it spends money and needs an API key; `--dry-run` first).
+
 Optional profiles add rows, not to the total above (the script counts them in its own total once they are installed) (`agentic-tools install --profile web --apply`,
 `--profile office`). For the office files the gain is correctness, not tokens:
 
