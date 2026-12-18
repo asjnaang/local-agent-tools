@@ -140,6 +140,9 @@ class Android:
         pass
 
 
+TEXT_ROLE = re.compile(r'AX(Text(Field|Area)|SecureTextField|SearchField|ComboBox)')
+
+
 class Mac:
     """cua-driver accessibility tree; presses are delivered in the background (no pointer, no focus steal)."""
 
@@ -216,6 +219,8 @@ class Mac:
 
     def act(self, kind, item, value):
         base = {'pid': self.pid, 'window_id': (item or {}).get('win', self.window)}
+        if kind == 'type' and item and 'px' not in item and not TEXT_ROLE.search(item.get('line', '')):
+            kind = 'keys'  # typing onto a button or label (Calculator's "=") means pressing those keys in the app
         if kind == 'back':
             result = self.call('hotkey', {**base, 'keys': ['cmd', '[']})
         elif kind == 'keys':
