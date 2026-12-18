@@ -83,5 +83,19 @@ class LearnData(unittest.TestCase):
         self.assertEqual(ref.main(["--check"]), 0)
 
 
+class LearnPages(unittest.TestCase):
+    def test_pages_load_only_local_files_that_exist(self):
+        for page in ("index.html", "quiz.html"):
+            html = (LEARN / page).read_text(encoding="utf-8")
+            for src in re.findall(r'(?:src|href)="([^"#]+)"', html):
+                if src.startswith("https://"):
+                    continue
+                self.assertTrue((LEARN / src).exists(), f"{page}: {src}")
+            self.assertNotRegex(html, r'<script[^>]+src="https?://', f"{page} must work offline")
+
+    def test_quiz_shuffles_options_so_the_answer_is_not_always_first(self):
+        self.assertIn("shuffle(", (LEARN / "quiz.js").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
