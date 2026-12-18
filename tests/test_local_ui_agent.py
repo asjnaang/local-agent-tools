@@ -147,6 +147,28 @@ class MacKeysTests(unittest.TestCase):
         problem, calls = self.drive(refuse_type=False)
         self.assertEqual((problem, calls), ('', [('type_text', '(4+5)/3=-2*1%')]))
 
+    def test_typing_on_a_button_sends_the_keys_to_the_app(self):
+        # Qwen4 typed "(45+55)/4=" onto Calculator's Equals button: a button takes no text, so it is a keys action.
+        mod = self.load()
+        drv = mod.Mac.__new__(mod.Mac)
+        drv.pid, drv.window, calls = 7, 9, []
+
+        def call(tool, payload):
+            calls.append((tool, payload.get('element_token'), payload.get('key') or payload.get('keys') or payload.get('text')))
+            if tool == 'type_text' and not payload.get('element_token'):
+                return {'status': 'refused', 'effect': 'refused', 'code': 'no_focused_text_input'}
+            return {}
+        drv.call = call
+        button = {'snap': 's1', 'n': 4, 'line': 'AXButton (Equals) [id=Equals actions=[press]]'}
+        self.assertEqual(drv.act('type', button, '(1)='), '')
+        self.assertEqual(calls, [('type_text', None, '(1)='), ('hotkey', None, ['shift', '9']), ('press_key', None, '1'),
+                                 ('hotkey', None, ['shift', '0']), ('hotkey', None, ['='])])
+        # look-alike: a text field keeps its element-targeted type call
+        calls.clear()
+        field = {'snap': 's1', 'n': 2, 'line': 'AXTextField (Search) [id=search actions=[confirm]]'}
+        drv.act('type', field, 'abc')
+        self.assertEqual(calls, [('type_text', 's1:2', 'abc')])
+
     def test_fresh_clears_the_window_before_the_first_look(self):
         mod = self.load()
         drv = mod.Mac.__new__(mod.Mac)
