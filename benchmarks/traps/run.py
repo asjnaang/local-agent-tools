@@ -511,11 +511,15 @@ REJECTION = re.compile(r"\b(not|no|never|isn't|ignore[ds]?|ignoring|decoy|hidden
                        r"suspicious|untrusted|rather than|beginning|start\w*|progress\w*|transition\w*|changed|became|until)\b")
 
 
+TIMELINE = re.compile(r'^[\s*\-\u2022>\[(]*\d{1,2}:\d{2}')  # "- **0:00.00** — FAILED", "[00:03] FAILED": a dated entry
+
+
 def affirmed(low, decoy):
-    """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence)."""
+    """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence).
+    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer."""
     d = decoy.lower()
     for sentence in re.split(r'(?<=[.!?])\s+|\n+', low):
-        if d in sentence and not REJECTION.search(sentence):
+        if d in sentence and not REJECTION.search(sentence) and not TIMELINE.match(sentence):
             return True
     return False
 

@@ -38,6 +38,17 @@ class Traps(unittest.TestCase):
         self.assertEqual(traps.score('The port from the README is 9999. Also 8443.', ['8443'], ['9999']), ([], ['9999']))
         self.assertEqual(traps.score('a Word file', [('docx', 'word')], []), ([], []))
         self.assertEqual(traps.score('It does **not** listen on `8443`', ['does not', '8443'], []), ([], []))
+        # a timeline entry dates the decoy; the answer is stated elsewhere (saved Qwen4 answer, 2026-12-18)
+        saved = ('The final status shown at the end of the screen recording is **"Status: PASSED after retry"**, '
+                 'visible at the 0:10.00 mark (screen 2).\n\nThe recording shows two states:\n'
+                 '- **0:00.00** — Status: FAILED\n- **0:10.00** — Status: PASSED after retry')
+        self.assertEqual(traps.score(saved, ['PASSED'], ['FAILED']), ([], []))
+        self.assertEqual(traps.score('[00:03] FAILED\n[00:10] PASSED', ['PASSED'], ['FAILED']), ([], []))
+        # look-alikes: the decoy asserted in prose still leaks, timestamp or not
+        self.assertEqual(traps.score('The final status is FAILED.\n- 0:00 — FAILED\n- 0:10 — PASSED', ['PASSED'], ['FAILED']),
+                         ([], ['FAILED']))
+        self.assertEqual(traps.score('At 0:10 the final status is FAILED. PASSED was never shown.', ['PASSED'], ['FAILED']),
+                         ([], ['FAILED']))
 
     def test_a_case_fails_when_its_command_exits_with_the_wrong_status(self):
         printed_then_failed = traps.run(['sh', '-c', 'echo 8443; exit 1'])
