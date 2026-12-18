@@ -500,7 +500,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     return [t.worse ? plural(t.worse, 'case') + ' got worse' : '', t.flaky ? plural(t.flaky, 'flaky case') : '',
       t.never ? plural(t.never, 'case') + ' not passed yet' : ''].filter(Boolean);
   }
-  var VERDICT = {promote: ['Better', 'good', 'pass'], hold: ['Same', 'skip', 'skip'], 'keep default': ['Worse', 'bad', 'fail'],
+  var VERDICT = {unverified: ['Unchecked', 'warn', 'skip'], promote: ['Better', 'good', 'pass'], hold: ['Same', 'skip', 'skip'], 'keep default': ['Worse', 'bad', 'fail'],
     'needs runs': ['Needs runs', 'warn', 'warn'], 'not comparable': ['Not compared', 'skip', 'skip']};
   function vlabel(s) { return s.verdict === 'keep default' && /slow/.test(s.why || '') ? ['Slower', 'bad', 'fail'] : VERDICT[s.verdict] || [s.verdict, 'skip', 'skip']; }
   function renderVerdict() {

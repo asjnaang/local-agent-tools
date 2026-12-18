@@ -285,6 +285,9 @@ def norm_row(i, r):
             'seconds': r.get('seconds'), 'model_seconds': r.get('model_seconds'),
             'tokens': r.get('score_tokens'), 'notes': r.get('notes') or '', 'base': r.get('base'),
             'against': r.get('against'), 'regressions': r.get('regressions') or [], 'cases': cases,
+            'verified': bool(r.get('verified')), 'unverified': r.get('unverified') or
+            ([] if r.get('verified') else ["run before configs were checked: the model's own settings and the "
+                                            'server that ran it were not recorded']),
             'answers': os.path.basename(r.get('answers') or ''),
             'setup': {k: (r.get('setup') or {}).get(k) for k in ('id', 'name')} if r.get('setup') else None}
 
@@ -461,13 +464,21 @@ def verdict(suite, rows, default, candidate):
     base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
             'default': {'passed': dl['passed'], 'total': dl['total'], 'seconds': dmed, 'runs': druns},
             'candidate': {'passed': cl['passed'], 'total': cl['total'], 'seconds': cmed, 'runs': cruns}}
-    if not checks[0]['ok']:
+    unchecked = [f'{short(m)}: {r["unverified"][0]}' for m, r in ((default, dl), (candidate, cl)) if not r['verified']]
+    checks.insert(0, {'ok': not unchecked, 'label': "Both run with their own checked config",
+                      'detail': '; '.join(unchecked) if unchecked else 'config files matched the servers and requests'})
+    if unchecked:
+        return {**base, 'verdict': 'unverified', 'tone': 'warn',
+                'why': 'No verdict: a run whose settings were not checked against its model card and its server '
+                       'tests the setup, not the model.',
+                'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 --against {default}'}
+    if not checks[1]['ok']:
         return {**base, 'verdict': 'needs runs', 'tone': 'warn', 'why': 'A verdict needs two runs of each side.',
                 'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 --runtime "<flags>"'}
-    if not (checks[1]['ok'] and checks[2]['ok']):
+    if not (checks[2]['ok'] and checks[3]['ok']):
         return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'The candidate misses cases the '
                 'default passes.', 'next': ''}
-    if not checks[3]['ok']:
+    if not checks[4]['ok']:
         return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'Same facts, but too slow.', 'next': ''}
     if not better:
         return {**base, 'verdict': 'hold', 'tone': 'warn', 'why': 'Matches the default; nothing it does better '
@@ -491,7 +502,9 @@ def promotions(suites, default):
         per = [verdict(s, v['rows'], default, cand) for s, v in suites.items()
                if v['kind'] == 'model' and any(r['model'] == cand for r in v['rows'])]
         calls = [p['verdict'] for p in per]
-        if 'keep default' in calls:
+        if 'unverified' in calls:
+            overall, tone = 'Not decided: settings not checked', 'warn'
+        elif 'keep default' in calls:
             overall, tone = 'Keep the default', 'bad'
         elif calls and all(c == 'promote' for c in calls):
             overall, tone = 'Promote', 'good'

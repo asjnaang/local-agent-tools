@@ -1,0 +1,37 @@
+{
+ "model": "unsloth/Qwen4-35B-A3B-GGUF",
+ "served_ids": [],
+ "role": "candidate, the card's default reasoning effort (high); never run on the UI suites yet",
+ "engine": "llama.cpp",
+ "engine_min": "",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+ ],
+ "server_flags": [
+  "--jinja"
+ ],
+ "request": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 0.0,
+  "max_tokens": 8192,
+  "chat_template_kwargs": {
+   "reasoning_effort": "high"
+  }
+ },
+ "card_says": {
+  "thinking_on": {
+   "temperature": 1.0,
+   "top_p": 0.95,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 0.0,
+   "repetition_penalty": 1.0
+  },
+  "max_tokens": "262,144 for reasoning"
+ },
+ "notes": "max_tokens replaces the UI agents' 120-200 token step cap, which leaves no room to think. 8192 is a budget choice, not from the card. Pick with --recipe: two files serve this model."
+}
