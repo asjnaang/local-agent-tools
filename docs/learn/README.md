@@ -14,8 +14,8 @@ which question to ask.
   hard asks you to select every answer that applies and only the exact set counts.
   Questions and options are shuffled on every run, you can skip or go back, and the
   report lists each miss with the right answer, why, and a link to the guide.
-- [REFERENCE.md](REFERENCE.md): the same content as Markdown, for agents and for review
-  in a pull request. Generated; do not edit by hand.
+- [REFERENCE.md](REFERENCE.md): the guide's content (not the quiz) as Markdown, for agents and
+  for review in a pull request. Generated; do not edit by hand.
 
 ## Update it
 
@@ -34,8 +34,8 @@ commas, no comments inside the value.
 A term looks like this:
 
 ```json
-{"id": "kv-cache", "name": "KV cache", "layer": "engine", "also": ["hardware"],
- "kind": "concept", "one": "One line on what it is.",
+{"id": "llama-server", "name": "llama-server", "layer": "server", "also": ["engine"],
+ "kind": "server", "one": "One line on what it is.",
  "detail": "A few sentences on how it works.",
  "confuse": "What it is often mixed up with, and the difference.",
  "sources": ["https://..."]}
@@ -44,12 +44,16 @@ A term looks like this:
 - `layer` is where the term does its main work; `also` lists other layers it spans.
 - Every term needs at least one `https://` source you read yourself. Put the date you
   checked the facts in `checked` at the top of the file you changed.
-- Leave out version numbers and default ports that change often; link the source instead.
+- Leave out version numbers. Give a default (a port, a context length) only when its source
+  states it, and say it is a default, because defaults change between releases.
 
 A question has `level` (`easy`, `medium`, `hard`), `layer`, `terms` (ids the report links
 to), `q`, `options`, `answer` (0-based indexes) and `why`. Easy and medium have one answer;
-hard has six options and needs two or more answers. Write the right answer anywhere in
-the list: the quiz shuffles options on every run. Keep ten questions per level.
+hard has six options and two to five answers. Write the right answer anywhere in the list:
+the quiz shuffles options on every run. Keep ten questions per level. The tests fail if the
+answers can be guessed from their shape: one hard answer count on more than 4 of 10
+questions, or the right option being the longest in more than 40% of one-answer questions.
+Keep wrong options plausible: a near miss teaches more than an absurd one.
 
 ## Check it
 

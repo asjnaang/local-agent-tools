@@ -71,13 +71,24 @@ class LearnData(unittest.TestCase):
                         self.assertEqual(len(q["answer"]), 1)
                         self.assertGreaterEqual(len(q["options"]), 4)
                     else:
-                        self.assertGreaterEqual(len(q["answer"]), 2)
-                        self.assertGreaterEqual(len(q["options"]), 5)
-                        self.assertLess(len(q["answer"]), len(q["options"]))
+                        self.assertEqual(len(q["options"]), 6)
+                        self.assertTrue(2 <= len(q["answer"]) <= 5)
                     self.assertTrue(q["why"].strip())
                     self.assertIn(q["layer"], self.layers)
                     for term in q["terms"]:
                         self.assertIn(term, self.terms)
+                    placed = {layer for t in q["terms"] for layer in [self.terms[t]["layer"], *self.terms[t].get("also", [])]}
+                    self.assertIn(q["layer"], placed, "question layer should be one its terms sit in")
+
+    def test_answers_cannot_be_guessed_from_their_shape(self):
+        questions = self.quiz["questions"]
+        hard = [len(q["answer"]) for q in questions if q["level"] == "hard"]
+        for count in set(hard):
+            self.assertLessEqual(hard.count(count) / len(hard), 0.4, f"{count} right answers is too common on hard")
+        single = [q for q in questions if len(q["answer"]) == 1]
+        longest = [q["id"] for q in single
+                   if all(len(q["options"][q["answer"][0]]) > len(o) for i, o in enumerate(q["options"]) if i != q["answer"][0])]
+        self.assertLessEqual(len(longest) / len(single), 0.4, f"right answer is the longest option in {longest}")
 
     def test_reference_is_up_to_date(self):
         self.assertEqual(ref.main(["--check"]), 0)
