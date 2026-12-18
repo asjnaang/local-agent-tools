@@ -142,6 +142,8 @@ def with_recipe(body):
     if extra:
         extra = json.loads(extra)
         kwargs = {**body.get('chat_template_kwargs', {}), **extra.get('chat_template_kwargs', {})}
+        if 'reasoning_effort' in extra.get('chat_template_kwargs', {}):  # one thinking setting: templates reject both
+            kwargs.pop('enable_thinking', None)
         body = {**body, **extra, 'chat_template_kwargs': kwargs}
     log = os.environ.get('LOCAL_LLM_REQUEST_LOG')
     if log:

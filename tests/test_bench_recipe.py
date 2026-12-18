@@ -113,7 +113,9 @@ class FakeServer(unittest.TestCase):
                             max_tokens=120)
         body = self.last_body()
         self.assertEqual((body['temperature'], body['top_p'], body['max_tokens']), (0.7, 0.8, 8192))
-        self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False, 'reasoning_effort': 'high'})
+        # Qwen4's template raises "Conflicting thinking settings" when both arrive (500 on every request,
+        # 2026-12-18): a config that names its reasoning effort replaces the tool's enable_thinking.
+        self.assertEqual(body['chat_template_kwargs'], {'reasoning_effort': 'high'})
         sent = recipe.sent(log)
         self.assertEqual(recipe.request_faults(rec, sent), [])
         self.assertNotIn('secret prompt', log.read_text())  # prompts never reach the log
