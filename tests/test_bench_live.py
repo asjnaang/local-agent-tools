@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import os
 from pathlib import Path
 import socket
@@ -199,6 +200,19 @@ class PromotionTests(unittest.TestCase):
                           model_row('C', 98, both), model_row('C', 99, both)])
         self.assertEqual(v['verdict'], 'hold', v)
         self.assertEqual(v['default']['seconds'], 101, v)
+
+    def test_page_is_split_into_tabs_with_the_answers_first(self):
+        page = (ROOT / 'benchmarks/report_page/report.html').read_text()
+        tabs = re.findall(r'role="tab" id="t-(\w+)" data-panel="\1" aria-controls="p-\1"[^>]*class="(hot|deep)"', page)
+        panels = re.findall(r'<section class="panel" id="p-(\w+)" role="tabpanel" aria-labelledby="t-\1" data-panel="\1"', page)
+        self.assertEqual([t for t, _ in tabs], panels)  # one tab per section, same order
+        kinds = [k for _, k in tabs]
+        self.assertEqual(kinds, sorted(kinds, key=lambda k: k != 'hot'))  # hot tabs in front, details behind
+        self.assertEqual(tabs[:3], [('live', 'hot'), ('summary', 'hot'), ('promote', 'hot')])
+        self.assertIn('Details</span>', page)
+        self.assertEqual(page.count('<h2 id='), len(panels))  # no section left outside a tab
+        for name in ('promote', 'cases', 'advice', 'live'):
+            self.assertIn(f"'{name}'", page)  # an overview answer opens each of these tabs
 
     def test_page_loads_nothing_from_the_network(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
