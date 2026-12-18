@@ -126,8 +126,114 @@ class ScoutTests(unittest.TestCase):
 
     def test_hardware_has_no_names_or_paths(self):
         hw = ms.hardware()
-        self.assertEqual(set(hw), {'os', 'arch', 'chip', 'ram_gb', 'unified_memory', 'gpus', 'free_disk_gb', 'formats'})
+        self.assertEqual(set(hw), {'os', 'arch', 'chip', 'ram_gb', 'unified_memory', 'gpus', 'free_disk_gb',
+                                   'formats', 'runtimes'})
         self.assertNotIn(str(Path.home()), json.dumps(hw))
+
+    # ------------------------------------------------ platform-aware browsing
+
+    def test_the_list_read_matches_the_platform(self):
+        self.assertEqual(ms.library_for(MAC), 'mlx')
+        self.assertEqual(ms.library_for({**PC, 'gpus': []}), 'gguf')
+        self.assertIsNone(ms.library_for(PC))  # its own card runs GGUF and safetensors: read everything
+        self.assertIsNone(ms.library_for(MAC, 'any'))
+        self.assertEqual(ms.library_for(PC, 'mlx'), 'mlx')
+        seen = {}
+
+        def fake(req, timeout):
+            seen['url'] = req.full_url
+            raise ms.urllib.error.URLError('stop')
+        with patch.object(ms.urllib.request, 'urlopen', side_effect=fake):
+            with self.assertRaises(SystemExit):
+                ms.fetch(library='mlx')
+        self.assertIn('library=mlx', seen['url'])
+        self.assertIn('usedStorage', seen['url'])
+
+    def test_a_mac_tries_the_mlx_build_of_a_model_first(self):
+        family = [
+            {'id': 'quanter/Agent-30B-A3B-GGUF', 'pipeline_tag': 'image-text-to-text', 'downloads': 900,
+             'tags': ['gguf', 'base_model:quantized:org/Agent-30B-A3B'], 'lastModified': 'x'},
+            {'id': 'mlx-org/Agent-30B-A3B-4bit', 'pipeline_tag': 'image-text-to-text', 'downloads': 10,
+             'tags': ['mlx', 'base_model:quantized:org/Agent-30B-A3B'], 'lastModified': 'x'},
+        ]
+        report = ms.text_report(ms.scan(family, MAC, {'models': {}}, roster={}, history=self.hist))
+        self.assertIn('- mlx-org/Agent-30B-A3B-4bit (MLX) (+1 other builds)', report)
+        report = ms.text_report(ms.scan(family, {**PC, 'gpus': []}, {'models': {}}, roster={}, history=self.hist))
+        self.assertIn('- quanter/Agent-30B-A3B-GGUF (GGUF) (+1 other builds)', report)
+
+    def test_size_comes_from_the_download_when_the_name_undercounts(self):
+        # a 35B name whose repo also carries a vision tower and a lookup table: 35 GB to load, not 21
+        big = {'id': 'mlx-org/New-35B-A3B-4bit', 'pipeline_tag': 'image-text-to-text', 'tags': ['mlx'],
+               'usedStorage': 35_200_000_000, 'lastModified': 'x',
+               'safetensors': {'total': 56_000_000_000}, 'config': {'model_type': 'new_moe'}}
+        rows, _ = self.run_scan([big])
+        self.assertEqual(rows[big['id']]['disk_gb'], 35.2)
+        self.assertEqual(rows[big['id']]['need_gb'], 42.2)
+        rows, _ = self.run_scan([dict(big, lastModified='y')], keep=16)  # beside a 16 GB eyes model
+        self.assertEqual(rows[big['id']]['verdict'], 'skip')
+        gguf = {'id': 'q/New-35B-A3B-GGUF', 'pipeline_tag': 'text-generation', 'tags': ['gguf'],
+                'usedStorage': 400_000_000_000, 'lastModified': 'x'}
+        self.assertIsNone(ms.stored_gb(gguf))  # many quants in one repo
+
+    def test_an_mlx_build_the_installed_runtime_cannot_load_waits(self):
+        root = Path(self.tmp.name) / 'site'
+        (root / 'mlx_lm/models').mkdir(parents=True)
+        (root / 'mlx_lm/models/qwen3_moe.py').write_text('')
+        (root / 'mlx_lm-0.32.2.dist-info').mkdir()
+        (root / 'mlx_vlm/models/qwen3_vl').mkdir(parents=True)
+        (root / 'mlx_vlm/models/qwen3_vl/__init__.py').write_text('')
+        have = ms.runtimes([root])
+        self.assertEqual(have['mlx_lm'], {'version': '0.32.2', 'model_types': ['qwen3_moe']})
+        self.assertEqual(have['mlx_vlm']['model_types'], ['qwen3_vl'])
+        mac = {**MAC, 'runtimes': have}
+        new = {'id': 'mlx-org/Next-30B-A3B-4bit', 'pipeline_tag': 'text-generation', 'tags': ['mlx'],
+               'lastModified': 'x', 'safetensors': {'total': 30_000_000_000}, 'config': {'model_type': 'next_moe'}}
+        old = dict(new, id='mlx-org/Old-30B-A3B-4bit', config={'model_type': 'qwen3_moe'})
+        rows, _ = self.run_scan([new, old], hw=mac)
+        self.assertEqual(rows[new['id']]['verdict'], 'watch')
+        self.assertIn('cannot load model type next_moe', rows[new['id']]['why'])
+        self.assertEqual(rows[old['id']]['verdict'], 'benchmark')
+        report = ms.text_report(ms.scan([new], mac, {'models': {}}, roster={}, history=self.hist))
+        self.assertIn('MLX servers here: mlx-lm 0.32.2, mlx-vlm ?', report)
+
+    def test_a_model_benchmarked_in_another_format_says_what_a_new_format_can_change(self):
+        self.hist.mkdir()
+        (self.hist / 'ui.jsonl').write_text(json.dumps({'model': 'quanter/Agent-30B-A3B-GGUF:Q6_K'}) + '\n')
+        mlx = [{'id': 'mlx-org/Agent-30B-A3B-4bit', 'pipeline_tag': 'text-generation', 'tags': ['mlx'],
+                'lastModified': 'x', 'safetensors': {'total': 30_000_000_000}}]
+        rows, _ = self.run_scan(mlx)
+        row = rows['mlx-org/Agent-30B-A3B-4bit']
+        self.assertEqual(row['verdict'], 'known')  # no loop: the model itself was measured
+        self.assertIn('as GGUF only; this MLX build changes speed and memory, rarely which cases pass', row['note'])
+
+    def test_a_saved_mlx_page_marks_every_row_mlx(self):
+        path = Path(self.tmp.name) / 'mlx-page.txt'
+        path.write_text('org-a/Agent-30B-A3B-oQ4h | image-text-to-text\n')
+        ms.main(['--ledger', str(self.ledger), 'scan', '--input', str(path), '--library', 'mlx',
+                 '--machine', str(self._machine()), '--no-save', '--roster', str(self._roster())])
+        models = ms.tag_library(ms.read_input(path), 'mlx')
+        self.assertIn('mlx', models[0]['tags'])
+        rows, _ = self.run_scan(models)
+        self.assertEqual(rows['org-a/Agent-30B-A3B-oQ4h']['verdict'], 'benchmark')
+        rows, _ = self.run_scan([dict(m, lastModified='z') for m in ms.read_input(path)])
+        self.assertEqual(rows['org-a/Agent-30B-A3B-oQ4h']['verdict'], 'watch')  # untagged: format unknown
+
+    def _machine(self):
+        path = Path(self.tmp.name) / 'machine.json'
+        path.write_text(json.dumps(MAC))
+        return path
+
+    def _roster(self):
+        path = Path(self.tmp.name) / 'roster.json'
+        path.write_text(json.dumps({'models': []}))
+        return path
+
+    def test_repo_code_and_voice_models_are_flagged(self):
+        tts = {'id': 'org/Voice-1B', 'pipeline_tag': 'text-to-speech', 'tags': ['mlx', 'custom_code'],
+               'lastModified': 'x', 'safetensors': {'total': 1_100_000_000}}
+        rows, _ = self.run_scan([tts])
+        self.assertEqual(rows[tts['id']]['job'], ['narrate'])
+        self.assertIn('trust remote code', rows[tts['id']]['why'])
 
 
 if __name__ == '__main__':
