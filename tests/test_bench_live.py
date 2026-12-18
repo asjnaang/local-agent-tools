@@ -214,6 +214,15 @@ class PromotionTests(unittest.TestCase):
         for name in ('promote', 'cases', 'advice', 'live'):
             self.assertIn(f"'{name}'", page)  # an overview answer opens each of these tabs
 
+    def test_long_commands_scroll_in_their_box_on_a_narrow_window(self):
+        # A flex item keeps its content width unless min-width is 0: at 600 px a long command widened the page.
+        page = (ROOT / 'benchmarks/report_page/report.html').read_text()
+        rule = re.search(r'\.cmd code \{([^}]*)\}', page).group(1)
+        self.assertIn('overflow-x:auto', rule)
+        self.assertIn('min-width:0', rule)
+        item = re.search(r'\.advice li \{([^}]*)\}', page).group(1)  # a grid item sizes to its content the same way
+        self.assertIn('min-width:0', item)
+
     def test_page_loads_nothing_from_the_network(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
         self.assertNotRegex(page, r'(src|href)="(https?:)?//')
