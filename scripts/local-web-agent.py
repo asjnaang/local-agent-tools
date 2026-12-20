@@ -307,6 +307,18 @@ def eyes_routing(forced):
     return eyes_client.eyes_url(), seen
 
 
+def retry_past_menu_shield(session, argv, code, out, err):
+    """VS Code covers the window with a transparent `context-view-block` while a menu, dropdown or hover is open;
+    every click then fails and a small model keeps retrying it. Close the menu with Escape and retry once.
+    Only that shield: a real dialog that blocks a click is left for the model, since Escape would cancel it."""
+    if code == 0 or 'context-view-block' not in (err or out or ''):
+        return code, out, err, False
+    ab(session, 'press', 'Escape')
+    time.sleep(0.3)
+    code, out, err = ab(session, *argv)
+    return code, out, err, True
+
+
 MODEL_TIME = {'seconds': 0.0, 'calls': 0, 'eyes': 0.0}  # per scenario: how much of a run is waiting on the local model
 
 
@@ -445,6 +457,7 @@ def _run(scenario, args, observations):
         last_target = (re.search(r'"([^"]+)"', target) or [None, None])[1]
         last_did = f'{kind} {target[:70]}'
         code, out, err = ab(session, *argv)
+        code, out, err, unblocked = retry_past_menu_shield(session, argv, code, out, err)
         if kind == 'select' and code == 0:
             # agent-browser's select fires only `change`; a person's selection fires `input` first (HTML spec), and
             # forms that listen for `input` stay stale without it. Fire it on the select with this accessible name.
@@ -453,7 +466,7 @@ def _run(scenario, args, observations):
                "const l=(e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||'').replace(/\\s+/g,' ').trim();"
                "if(l&&(n.startsWith(l)||l.startsWith(n))){e.dispatchEvent(new Event('input',{bubbles:true}));return l}}return null})()")
         time.sleep(args.settle)
-        result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
+        result = ('ok' if code == 0 else f'failed: {(err or out)[:80]}') + (' (an open menu was closed with Escape first)' if unblocked else '')
         history.append(f"{step}. {kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''} -> {result}")
         print(f"  {step:2d} {kind:6s} {target[:70]}{' = ' + repr(argv[2])[:40] if len(argv) > 2 else ''} -> {result}",
               flush=True)

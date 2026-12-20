@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The web agent closes VS Code's open-menu shield (`context-view-block`) with Escape and retries a click it blocked, once. Before, every click failed while a menu or dropdown was open and the model spent the rest of its steps retrying. A real dialog that blocks a click is left to the model.
 - `agentic-tools install --profile browser` links `agent-browser` into `~/.local/bin` (`AGENTIC_BIN_DIR`), so the bare command the browser recipe names works. Before, it lived only inside the profile folder and agents that typed `agent-browser` got "command not found". A file of your own at that path is never replaced.
 - The eyes work with a vision model on llama.cpp: a server that lists one model and reports no loaded state (llama-server) is taken to serve that model. Before, `eyes_client` found no loaded model there, so every eyes check said "unavailable" and a ui-eyes run on such a server measured no eyes at all.
 - Benchmark report: sections you open or close, lists you scroll, and expanded or clamped text stay as you left them when the page updates. Before, the live tab rebuilt itself every second during a run (and every tab on new data), so an opened section closed again and a scrolled list jumped back to the top within a second.

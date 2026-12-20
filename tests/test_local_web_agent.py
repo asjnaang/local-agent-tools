@@ -60,3 +60,25 @@ class EyesRoutingTests(unittest.TestCase):
 
     def test_a_forced_model_keeps_working_when_the_eyes_are_down(self):
         self.assertEqual(self.route('org/Text-4bit', down=True), (None, 'org/Text-4bit'))
+
+
+class MenuShieldTests(unittest.TestCase):
+    """A VS Code click blocked by the open-menu shield is retried once after Escape; other failures are not."""
+    def run_with(self, first_err):
+        mod = load()
+        calls = []
+        def ab(session, *args, timeout=60):
+            calls.append(args)
+            return (0, 'ok', '') if len(calls) > 1 else (1, '', first_err)
+        with mock.patch.object(mod, 'ab', ab), mock.patch.object(mod.time, 'sleep', lambda s: None):
+            code, out, err = mod.ab('s', 'click', '@e1')
+            return mod.retry_past_menu_shield('s', ['click', '@e1'], code, out, err), calls
+
+    def test_the_menu_shield_is_closed_with_escape_and_the_click_retried(self):
+        (code, _, _, unblocked), calls = self.run_with('click covered by <div.context-view-block> at its click point')
+        self.assertEqual((code, unblocked), (0, True))
+        self.assertEqual(calls[1:], [('press', 'Escape'), ('click', '@e1')])
+
+    def test_a_dialog_that_blocks_the_click_is_left_to_the_model(self):
+        (code, _, _, unblocked), calls = self.run_with('click covered by <div.modal-dialog> at its click point')
+        self.assertEqual((code, unblocked, len(calls)), (1, False, 1))
