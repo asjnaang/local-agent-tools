@@ -268,6 +268,8 @@ elif ! searxng_set_up; then
 fi
 TILDE="~"
 if ! "${UI[@]}" receipt <<<"$INSTALL_JSON"; then FAILED+=("installed command check"); fi
+say dim "   What this machine can run locally (agentic-ready rechecks it):"
+python3 "$ROOT/bin/machine_profile.py" --refresh | sed 's/^/   /' || say note "Machine check did not finish; agentic-ready retries it." >&2
 STATE_JSON=$(python3 "$ROOT/bin/agentic_usage.py" state --json)
 STATE=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])' <<<"$STATE_JSON")
 RETROS=$(python3 -c 'import json,os,sys; print(os.path.dirname(json.load(sys.stdin)["retros"]))' <<<"$STATE_JSON")
