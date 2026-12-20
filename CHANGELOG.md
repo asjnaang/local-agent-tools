@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `agentic-tools install --profile browser` links `agent-browser` into `~/.local/bin` (`AGENTIC_BIN_DIR`), so the bare command the browser recipe names works. Before, it lived only inside the profile folder and agents that typed `agent-browser` got "command not found". A file of your own at that path is never replaced.
 - The eyes work with a vision model on llama.cpp: a server that lists one model and reports no loaded state (llama-server) is taken to serve that model. Before, `eyes_client` found no loaded model there, so every eyes check said "unavailable" and a ui-eyes run on such a server measured no eyes at all.
 - Benchmark report: sections you open or close, lists you scroll, and expanded or clamped text stay as you left them when the page updates. Before, the live tab rebuilt itself every second during a run (and every tab on new data), so an opened section closed again and a scrolled list jumped back to the top within a second.
 - `local-web-agent --eyes` with a forced model (`ASK_MODEL`, which `record.py` always sets) keeps that model on its own server and asks the vision server only to look. Before, the decisions went to the vision server under the text model's name, so it unloaded its vision model and loaded a second copy of the text model: every `ui-eyes` run measured the text model deciding and seeing, never Holo4, and memory went into swap. `record.py` also records the vision model the server has loaded; before, it took the first model the server listed, which named a cached OCR model.
