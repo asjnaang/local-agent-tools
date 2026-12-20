@@ -1395,6 +1395,19 @@ def retro_store():
     return (Path(override).expanduser() if override else state_dir()) / "retros.jsonl"
 
 
+def savings_line(report):
+    """One line for the end of a session: what the local tools kept out of context, measured
+    against the raw route, net of what they cost. Plain words, so an agent can pass it on as is."""
+    n, calls = report["net"], sum(report["local_tools"].values())
+    if n["verdict"] == "no_local_use":
+        return (f"this session: no local tools used ({report['raw_reads']} raw file reads, "
+                f"{report['tool_calls']} tool calls)")
+    lost = f", ~{n['lost']:,} lost" if n["lost"] else ""
+    secs = f", {n['lost_secs']}s lost" if n["lost_secs"] else ""
+    return (f"this session: ~{max(n['saved'] - n['lost'], 0):,} tokens kept out of context by "
+            f"{calls} local tool call{'s' if calls != 1 else ''} (~{n['saved']:,} saved{lost}{secs})")
+
+
 def print_retro(report, previous):
     s = report["session"]
     print(f"{s['harness']} session {s['id'][:12]} {s['start'][:16]} {s['cwd']}")
@@ -1543,6 +1556,8 @@ def main(argv=None):
     review.add_argument("--save", action="store_true",
                         help="append this retro to the machine-local history for trend comparison")
     review.add_argument("--json", action="store_true", help="print JSON")
+    review.add_argument("--line", action="store_true",
+                        help="print only the one-line savings summary (for a session-end note)")
     home = Path.home()
     for sub in (summary, tools, review, rep):
         sub.add_argument("--claude-dir", type=Path, default=Path(
@@ -1596,7 +1611,9 @@ def main(argv=None):
         except (OSError, ValueError):
             pass
         if args.json:
-            print(json.dumps({**report, "previous": previous}, indent=2))
+            print(json.dumps({**report, "previous": previous, "line": savings_line(report)}, indent=2))
+        elif args.line:
+            print(savings_line(report))
         else:
             print_retro(report, previous)
         if args.save:

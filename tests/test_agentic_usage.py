@@ -319,6 +319,23 @@ class RetroTests(unittest.TestCase):
         self.assertEqual(sorted(saved["wins"]), ["pdf_pages", "run_logs", "targeted_reads"])
 
 
+    def test_line_sums_up_the_session(self):
+        cwd = self.base / "work"
+        cwd.mkdir()
+        (cwd / "run.log").write_text("l" * 120000)
+        self.session("l1", cwd=str(cwd), calls=[
+            ("Bash", {"command": "agentic-run -- make test"}, f"PASS exit=0 1.0s lines=900 log={cwd}/run.log")])
+        line = self.retro("--line").stdout.strip()
+        self.assertRegex(line, r"^this session: ~[\d,]+ tokens kept out of context by 1 local tool call \(~")
+        data = json.loads(self.retro("--json").stdout)
+        self.assertEqual(data["line"], line)
+        self.assertNotIn("this session:", self.retro().stdout)  # the full retro stays as long as before
+
+    def test_line_without_local_tools(self):
+        self.session("l2", calls=[("Read", {"file_path": "/w/retro/notes.md"}, "n" * 400)])
+        self.assertEqual(self.retro("--line").stdout.strip(),
+                         "this session: no local tools used (1 raw file reads, 1 tool calls)")
+
     def test_costs_blame_only_the_tool_itself(self):
         """Traps that look like local-tool harm but are not: a denied permission, a test that failed
         under agentic-run, a slow test run, and a search whose output merely quotes a tool error."""
