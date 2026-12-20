@@ -60,6 +60,12 @@ the screenshot rows use Anthropic's published image-token estimate (the dashboar
 left out without them). A task that drops a required
 fact counts as no saving. Your own savings depend on your tasks and your agent.
 
+In dollars: `python3 benchmarks/cost.py estimate` prices the same tasks at Anthropic's published API
+prices (the date read is in the script), taking each tool output as written to the prompt cache once and
+re-read on 10 later requests (`--turns-after N`, `--model sonnet-5.5`). `cost.py sessions` prices your
+own recorded Claude Code sessions, and `cost.py live --budget 5` runs the tasks with and without the
+tools for pass rate, turns and dollars per task (it spends money and needs an API key; `--dry-run` first).
+
 Optional profiles add rows, not to the total above (the script counts them in its own total once they are installed) (`agentic-tools install --profile web --apply`,
 `--profile office`). For the office files the gain is correctness, not tokens:
 
@@ -79,10 +85,22 @@ HTML splits that code across tags.
 **No silent regressions.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before; a trade-off passes only with a recorded, reviewed reason.
 
+**Already using RTK?** Keep it; the two cover different ground. RTK shortens shell output
+(git, test runners, `ls`, `grep`) through a Bash hook. These tools cover what it leaves alone:
+PDFs, screenshots, video, office files, code structure and the agent's own whole-file reads. The
+hooks don't overlap: RTK's matches Bash and the optional read guard (`--guard`) matches Read
+([test](tests/test_rtk_side_by_side.py)). RTK's docs say it leaves commands it has no filter for,
+such as `agentic-run -- pytest`, unchanged; either one can shorten a test run.
+
 ## Install in one minute
 
 You need an Apple Silicon Mac with Apple Command Line Tools (`xcode-select --install`) and
 [uv](https://docs.astral.sh/uv/) (`brew install uv`). No Python setup, no model downloads.
+
+**Linux:** the same commands install the core tools (`agentic-run`, `agentic-code`, `agentic-media`
+for PDF text, `agentic-usage` and the rest); you need [uv](https://docs.astral.sh/uv/) and Python 3.
+On-device OCR and the MLX model runtime are Mac-only and are skipped; to use a model server you
+already run (llama.cpp, Ollama, LM Studio), set `LOCAL_LLM_URL`.
 
 ```bash
 git clone https://github.com/asjnaang/local-agent-tools.git

@@ -298,7 +298,8 @@ def saved(before, after):
     return f'{int((1 - after / before) * 1000) / 10:.1f}%'  # rounded down: never overclaim
 
 
-def main():
+def measure():
+    """(rows, manual): rows are (task, tokens without, tokens with, missing facts); a row missing facts saves nothing."""
     rows = []
     with tempfile.TemporaryDirectory() as temp:
         for task, before, output, facts in cases(Path(temp)):
@@ -309,6 +310,11 @@ def main():
             rows.append((task, before, after, missing))
         manual = [(task, text_tokens(normalize(raw, temp)), text_tokens(normalize(tool, temp)), lack)
                   for task, raw, tool, lack in baselines(Path(temp))]
+    return rows, manual
+
+
+def main():
+    rows, manual = measure()
     print('| Task | Without the tools | With the tools | Saved |')
     print('| --- | ---: | ---: | ---: |')
     for task, before, after, missing in rows:
