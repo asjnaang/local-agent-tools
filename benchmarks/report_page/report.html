@@ -473,7 +473,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     if (prev.length) h += '<details style="margin-top:10px"><summary>Earlier runs (' + prev.length + ')</summary><ul class="small muted" style="margin:8px 0 0;padding-left:18px">' +
       prev.map(function (p) { return '<li>' + when(p.started) + ': ' + esc(p.title) + ' · ' + esc(p.status === 'running' ? 'stopped before it finished' : p.status) +
         (p.result ? ' · ' + esc(p.result) : '') + '</li>'; }).join('') + '</ul></details>';
-    box.innerHTML = h;
+    if (box._h !== h) { box._h = h; box.innerHTML = h; }  // unchanged: leave the DOM (and the reader's selection) alone
   }
   function seg(n, t, cls) { return n && t ? '<span class="' + cls + '" style="width:' + (100 * n / t) + '%"></span>' : ''; }
   function toneOf(s) { return s === 'running' ? 'run' : s === 'done' ? 'good' : s === 'queued' ? 'skip' : 'bad'; }
@@ -846,6 +846,43 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
   });
   window.addEventListener('hashchange', openFromHash);
 
+  // A render replaces HTML; what the reader opened, closed, expanded or scrolled must survive it (the live tab
+  // re-renders every second while a run is on). Only the outermost render saves and restores.
+  var scrolled = {}, keepDepth = 0;
+  function spot(el) {  // a key that survives a re-render: nearest id, then tag and classes, then position among those
+    var host = el.parentElement && el.parentElement.closest('[id]') || document.body;
+    var sel = el.tagName.toLowerCase() + (el.classList.length ? '.' + Array.prototype.join.call(el.classList, '.') : '');
+    return (host.id || 'body') + '|' + sel + '|' + Array.prototype.indexOf.call(host.querySelectorAll(sel), el);
+  }
+  function label(d, seen) {  // a details box by its summary text, counts left out ("Earlier runs (8)" stays one box)
+    var sm = d.querySelector('summary'), host = d.parentElement && d.parentElement.closest('[id]');
+    var k = (host ? host.id : '') + '|' + (sm ? sm.textContent.replace(/\d+/g, '#').trim() : '');
+    seen[k] = (seen[k] || 0) + 1; return k + '|' + seen[k];
+  }
+  document.addEventListener('scroll', function (e) {
+    var t = e.target; if (t && t.nodeType === 1 && t !== document.documentElement) scrolled[spot(t)] = [t.scrollTop, t.scrollLeft];
+  }, true);
+  function keep(fn) {
+    return function () {
+      if (keepDepth++) { try { return fn.apply(this, arguments); } finally { keepDepth--; } }
+      var open = {}, more = {}, clamp = {}, seen = {}, y = window.scrollY;
+      document.querySelectorAll('details').forEach(function (d) { open[label(d, seen)] = d.open; });
+      document.querySelectorAll('[data-more]').forEach(function (m) { more[m.dataset.more] = m.hidden; });
+      document.querySelectorAll('[data-clamp]').forEach(function (c) { clamp[spot(c)] = c.classList.contains('clamp'); });
+      try { return fn.apply(this, arguments); } finally {
+        keepDepth--; seen = {};
+        document.querySelectorAll('details').forEach(function (d) { var k = label(d, seen); if (k in open && d.open !== open[k]) d.open = open[k]; });
+        document.querySelectorAll('[data-more]').forEach(function (m) {
+          var k = m.dataset.more; if (k in more && m.hidden !== more[k]) { m.hidden = more[k];
+            var b = document.querySelector('[data-cand="' + k + '"]'); if (b) b.setAttribute('aria-expanded', !m.hidden); } });
+        document.querySelectorAll('[data-clamp]').forEach(function (c) { var k = spot(c); if (k in clamp) c.classList.toggle('clamp', clamp[k]); });
+        Object.keys(scrolled).forEach(function (k) {
+          var p = k.split('|'), host = p[0] === 'body' ? document.body : document.getElementById(p[0]);
+          var el = host && host.querySelectorAll(p[1])[+p[2]]; if (el) { el.scrollTop = scrolled[k][0]; el.scrollLeft = scrolled[k][1]; } });
+        if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
+      }
+    };
+  }
   function renderAll() {
     if (!R) { $('intro').firstChild.textContent = 'No report data yet. Run python3 benchmarks/report.py, or any benchmark, to write it.'; renderLive(); renderBadges(); return; }
     $('footer').innerHTML = 'Every number comes from <code>temp/benchmarks/*.jsonl</code> on this machine, and nothing here leaves it. Rerun any suite and this page updates itself. ' +
@@ -853,6 +890,8 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     renderMachine(); renderLive(); renderSummary(); renderRoles(); renderModels(); renderPromote(); renderCases(); renderAdvice(); renderSetups(); renderHistory();
     renderBadges();
   }
+  renderAll = keep(renderAll); renderLive = keep(renderLive); renderCases = keep(renderCases); renderModels = keep(renderModels);
+  renderHistory = keep(renderHistory); renderGlance = keep(renderGlance); renderBadges = keep(renderBadges);
   document.addEventListener('click', function (e) {
     var gt = e.target.closest('[data-goto]');
     if (gt) { go(gt.dataset.goto); return; }
