@@ -141,6 +141,11 @@ th { color:var(--muted); font-weight:600; font-size:12px; padding-top:12px; padd
 td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .mname { font-weight:600; overflow-wrap:anywhere; } .mname .q { font-weight:500; }
 .cfg { color:var(--faint); font-size:12px; max-width:440px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stack { margin-top:6px; } .stack > summary { font-size:12px; }
+.stackl { margin:6px 0 0; display:grid; grid-template-columns:auto 1fr; gap:3px 10px; font-size:12px; max-width:520px; }
+.stackl dt { color:var(--muted); white-space:nowrap; } .stackl dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+.stackl code { font-size:11.5px; white-space:normal; overflow-wrap:anywhere; }
+.stackl .warnt { color:var(--warn); }
 .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px 3px 4px; border-radius:999px; font-size:12.5px; font-weight:600; white-space:nowrap; }
 .pill .ic { width:18px; height:18px; font-size:10px; }
 .pill.good { background:var(--good-bg); color:var(--good); } .pill.bad { background:var(--bad-bg); color:var(--bad); }
@@ -476,6 +481,28 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
   /* ---------- report ---------- */
   function cmd(text) { if (!text) return '';
     return '<div class="cmd"><code>' + esc(text) + '</code><button type="button" class="btn" data-copy="' + esc(text) + '">Copy</button></div>'; }
+  // The whole stack a run tested, from what record.py saved: engine, server command, config file, what was sent.
+  function sentText(b) {
+    var parts = [];
+    Object.keys(b || {}).sort().forEach(function (k) { var v = b[k];
+      if (v && typeof v === 'object') Object.keys(v).sort().forEach(function (j) { parts.push(j + ' ' + JSON.stringify(v[j])); });
+      else parts.push(k + ' ' + (typeof v === 'string' ? v : JSON.stringify(v))); });
+    return parts.join(' · ') || 'server defaults';
+  }
+  function stackList(st, eyesSuite) {
+    if (!st) return '<p class="small muted" style="margin:6px 0 0">Not recorded: this run was saved before each model\'s config was checked, so the server and settings it ran with are unknown.</p>';
+    var rows = [], ver = st.engine_version && st.build && st.build !== st.engine_version ? st.engine_version + ' (build ' + st.build + ')' : (st.engine_version || st.build || '');
+    rows.push(['Engine', st.engine ? esc(st.engine + (ver ? ' ' + ver : '')) : '<span class="warnt">not reported by the server</span>']);
+    if (st.server) rows.push(['Server', '<code>' + esc(st.server) + '</code>']);
+    rows.push(['Config', st.recipe ? '<code>benchmarks/models/' + esc(st.recipe) + '</code>' + (st.recipe_hash ? ' <span class="faint">' + esc(st.recipe_hash) + '</span>' : '') : '<span class="warnt">no config file</span>']);
+    (st.sent && st.sent.length ? st.sent : [null]).forEach(function (b, i) {
+      rows.push([i ? '' : 'Sent', b ? esc(sentText(b)) : '<span class="warnt">no requests logged</span>']); });
+    var ctx = [st.context ? 'context ' + st.context : '', st.chat_template ? 'chat template ' + st.chat_template : ''].filter(Boolean).join(' · ');
+    if (ctx) rows.push(['Server reported', esc(ctx)]);
+    if (eyesSuite || st.eyes_model) rows.push(['Eyes', st.eyes_model ? esc(st.eyes_model) + (st.eyes_max_side ? ' <span class="faint">at ' + esc(st.eyes_max_side) + ' px</span>' : '') : '<span class="warnt">no eyes server answered</span>']);
+    return '<dl class="stackl">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>';
+  }
+  function stackBox(st, label, eyesSuite) { return '<details class="stack"><summary>' + esc(label || 'How it ran') + '</summary>' + stackList(st, eyesSuite) + '</details>'; }
   function resultBar(r) {
     var cs = Object.keys(r.cases || {}).map(function (k) { return r.cases[k].s; }), n = cs.length || 1;
     var c = function (s) { return cs.filter(function (x) { return x === s; }).length; };
@@ -603,7 +630,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     var range = g.best !== g.worst ? '<div class="small muted">' + g.worst + '–' + g.best + ' over runs</div>' : '';
     var cfg = [g.runtime, g.notes].filter(Boolean).join(' · ');
     return '<tr' + (isBest ? ' class="best"' : '') + '><td class="num muted">' + (rank || '') + '</td><td style="min-width:200px">' + mname(g.model) + ' ' +
-      (isDef ? chip('Default', 'good') : '') + (isBest ? ' ' + chip('Best', 'good') : '') + (cfg ? '<div class="cfg" title="' + esc(cfg) + '">' + esc(cfg) + '</div>' : '') + '</td>' +
+      (isDef ? chip('Default', 'good') : '') + (isBest ? ' ' + chip('Best', 'good') : '') + (cfg ? '<div class="cfg" title="' + esc(cfg) + '">' + esc(cfg) + '</div>' : '') + stackBox(g.stack, 'How it ran', v === (R.suites || {})['ui-eyes']) + '</td>' +
       '<td style="min-width:120px">' + score(g.passed, g.total) + '<div style="margin-top:5px;max-width:110px">' + resultBar(last) + '</div>' + range + '</td>' +
       '<td class="num">' + (g.median_seconds != null ? dur(g.median_seconds) : '') + '</td><td class="num hide-sm">' + g.runs + '</td><td class="nowrap hide-sm">' + day(g.last) + '</td></tr>';
   }
@@ -669,6 +696,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
             '<div class="small muted" style="margin-top:4px">' + esc(s.why) + '</div>' +
             (s.checks.length ? '<ul class="checks">' + s.checks.map(function (c) {
               return '<li><span class="' + (c.ok ? 'y' : 'n') + '" aria-label="' + (c.ok ? 'met' : 'not met') + '">' + (c.ok ? '✓' : '✕') + '</span><span>' + esc(c.label) + '<br><span class="d">' + esc(c.detail) + '</span></span></li>'; }).join('') + '</ul>' : '') +
+            stackBox(s.default_stack, 'How the default ran', s.suite === 'ui-eyes') + stackBox(s.candidate_stack, 'How this model ran', s.suite === 'ui-eyes') +
             (s.next ? cmd(s.next) : '') + '</div>';
         }).join('') + '</div>';
         return '<tr class="cand" data-cand="' + i + '" tabindex="0" aria-expanded="false"><td style="min-width:170px">' + mname(p.candidate) + '<div style="margin-top:8px">' +

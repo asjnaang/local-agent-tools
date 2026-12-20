@@ -273,15 +273,30 @@ def case_state(c, repeat):
     return 'flaky' if c.get('passes') else 'fail'
 
 
+def model_name(value):
+    """A model id or local path as a name the page can show: a Hugging Face cache path
+    (.../models--org--name/snapshots/<rev>) becomes org/name, another path its last part. No folder survives."""
+    if not value:
+        return None
+    m = re.search(r'models--([^/]+?)--([^/]+)', value)
+    if m:
+        return f'{m.group(1)}/{m.group(2)}'
+    if value.startswith(('/', '~', '.')) or '\\' in value:
+        return value.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1] or None
+    return value
+
+
 def short_paths(cmdline):
-    """A server command with each file or folder path cut to its last part, so the page names no folder."""
+    """A server command with each file or folder path cut to its last part, so the page names no folder.
+    A flag=value word keeps its flag (--model=/a/b.gguf reads --model=b.gguf)."""
     if not cmdline:
         return None
     out = []
     for word in cmdline.split():
-        if '/' in word and '://' not in word:
-            word = word.rstrip('/').rsplit('/', 1)[-1] or word
-        out.append(word)
+        flag, eq, value = word.partition('=') if word.startswith('-') else ('', '', word)
+        if '/' in value and '://' not in value:
+            value = value.rstrip('/').rsplit('/', 1)[-1] or value
+        out.append(flag + eq + value)
     return ' '.join(out)
 
 
@@ -303,13 +318,30 @@ def stack_of(r):
             'server': short_paths(cfg.get('server_cmd')), 'recipe': cfg.get('recipe'),
             'recipe_hash': cfg.get('recipe_hash'), 'request': cfg.get('request') or {}, 'sent': sent,
             'context': cfg.get('n_ctx') or settings.get('n_ctx'), 'chat_template': cfg.get('chat_template'),
-            'server_settings': settings}
+            'server_settings': settings, 'eyes_model': model_name(cfg.get('eyes_model')),
+            'eyes_max_side': cfg.get('eyes_max_side')}
+
+
+def config_files(model):
+    """Names of the config files under benchmarks/models whose model is MODEL (a :quant suffix ignored)."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import recipe as recipes
+        return [p.name for p in sorted(recipes.MODELS.glob('*.json'))
+                if recipes._model_matches(recipes.load(p).get('model', ''), model or '')]
+    except Exception:  # noqa: BLE001  a report must still come out
+        return []
 
 
 def record_cmd(suite, model, row=None, against=None):
-    """The record.py line that repeats ROW's setup: its runtime label, config file and named setup."""
+    """The record.py line that repeats ROW's setup: its runtime label, config file and named setup. With no
+    config in ROW, the model's only config file is named, since record.py finds it by exact id alone."""
     row = row or {}
     recipe = (row.get('stack') or {}).get('recipe')
+    if not recipe:
+        files = config_files(model)
+        recipe = files[0] if len(files) == 1 else None
     setup = (row.get('setup') or {}).get('name')
     return ' '.join(x for x in (
         f'python3 benchmarks/record.py {suite} --model {model} --repeat 2',
@@ -509,6 +541,7 @@ def verdict(suite, rows, default, candidate):
                       else ' (needs two saved runs per side to measure the spread)')})
     base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
             'default_stack': dl['stack'], 'candidate_stack': cl['stack'],
+            'candidate_run': {k: cl[k] for k in ('runtime', 'stack', 'setup', 'verified')},
             'default': {'passed': dl['passed'], 'total': dl['total'], 'seconds': dmed, 'runs': druns},
             'candidate': {'passed': cl['passed'], 'total': cl['total'], 'seconds': cmed, 'runs': cruns}}
     unchecked = [f'{short(m)}: {r["unverified"][0]}' for m, r in ((default, dl), (candidate, cl)) if not r['verified']]
@@ -548,6 +581,13 @@ def promotions(suites, default):
     for cand in names:
         per = [verdict(s, v['rows'], default, cand) for s, v in suites.items()
                if v['kind'] == 'model' and any(r['model'] == cand for r in v['rows'])]
+        # A suite with no checked run of the candidate gets the next command from one that has one, so it repeats
+        # the checked config file and setup instead of an old unchecked runtime label.
+        checked = next((p['candidate_run'] for p in per if (p.get('candidate_run') or {}).get('verified')
+                        and ((p['candidate_run'].get('stack') or {}).get('recipe'))), None)
+        for p in per:
+            if checked and p.get('next') and '--recipe' not in p['next']:
+                p['next'] = record_cmd(p['suite'], cand, checked, default)
         calls = [p['verdict'] for p in per]
         if 'unverified' in calls:
             overall, tone = 'Not decided: settings not checked', 'warn'

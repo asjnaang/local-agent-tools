@@ -249,6 +249,58 @@ class PromotionTests(unittest.TestCase):
         self.assertIn("load('live/live.js'", page)
 
 
+class StackTests(unittest.TestCase):
+    """Each model row shows the whole stack it ran on (engine, server command, config file, what was sent), names
+    no folder, and its next command repeats the checked config file."""
+
+    def setUp(self):
+        self.report = load('report_stack', 'benchmarks/report.py')
+
+    def checked_row(self, model, recipe='m.json'):
+        row = model_row(model, 10, {'a': True})
+        row['config'].update({'engine': 'llama.cpp', 'engine_version': 'b1', 'recipe': recipe, 'recipe_hash': 'h1',
+                              'server_cmd': 'llama-server -m /srv/models/x.gguf --model=/opt/m/y.gguf -c 4096',
+                              'eyes_model': '/srv/hub/models--org--Eyes-4bit/snapshots/abc123',
+                              'n_ctx': 4096})
+        row['sent'] = [{'model': model, 'temperature': 0, 'max_tokens': 200},
+                       {'model': model + ':alias', 'temperature': 0, 'max_tokens': 200}]
+        row['verified'] = True
+        return row
+
+    def test_stack_names_files_not_folders_and_drops_repeated_requests(self):
+        st = self.report.stack_of(self.checked_row('C'))
+        self.assertEqual(st['server'], 'llama-server -m x.gguf --model=y.gguf -c 4096')
+        self.assertEqual(st['eyes_model'], 'org/Eyes-4bit')
+        self.assertEqual(st['sent'], [{'temperature': 0, 'max_tokens': 200}])  # model id dropped, duplicate merged
+        self.assertNotIn('/srv/', json.dumps(st))
+        self.assertIsNone(self.report.stack_of(model_row('C', 10, {'a': True})))  # saved before configs were checked
+
+    def test_next_command_repeats_the_config_file_and_setup(self):
+        row = self.report.norm_row(0, {**self.checked_row('C'), 'setup': {'id': 's', 'name': 'round 1'}})
+        cmd = self.report.record_cmd('ask', 'C', row, 'D')
+        self.assertIn('--recipe benchmarks/models/m.json', cmd)
+        self.assertIn('--setup "round 1"', cmd)
+        self.assertIn('--runtime "rt"', cmd)
+        self.assertTrue(cmd.endswith('--against D'))
+
+    def test_a_suite_without_a_checked_run_borrows_the_checked_config(self):
+        suites = {'ask': {'kind': 'model', 'rows': [self.report.norm_row(i, {**r, 'verified': True}) for i, r in
+                                                       enumerate([self.checked_row('D', 'd.json'), self.checked_row('D', 'd.json'),
+                                                                  self.checked_row('C'), self.checked_row('C')])]},
+                  'ui': {'kind': 'model', 'rows': [self.report.norm_row(i, r) for i, r in
+                                                   enumerate([model_row('D', 10, {'a': True}), model_row('C', 10, {'a': True})])]}}
+        p = self.report.promotions(suites, 'D')[0]
+        ui = [s for s in p['suites'] if s['suite'] == 'ui'][0]
+        self.assertEqual(ui['verdict'], 'unverified')
+        self.assertIn('--recipe benchmarks/models/m.json', ui['next'])
+
+    def test_page_shows_the_stack_under_each_model_and_verdict(self):
+        page = (ROOT / 'benchmarks/report_page/report.html').read_text()
+        self.assertIn("stackBox(g.stack, 'How it ran'", page)
+        self.assertIn("stackBox(s.default_stack, 'How the default ran'", page)
+        self.assertIn("stackBox(s.candidate_stack, 'How this model ran'", page)
+
+
 class VersionTests(unittest.TestCase):
     def test_setup_stamp_names_the_version_and_keeps_candidates_in_one_round(self):
         record = load('record_stamp', 'benchmarks/record.py')
