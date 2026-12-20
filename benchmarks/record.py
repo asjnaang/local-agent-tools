@@ -480,9 +480,9 @@ def main():
         prev = same[-1] if same else None
         log = Path(tempfile.mkdtemp(prefix='bench-requests-')) / 'requests.jsonl'
         result, runs = model_result(a.suite, a.model, a.repeat, url, recipes.request_env(rec, log))
-        sent = recipes.sent(log)
+        sent, failed = recipes.sent(log), recipes.failure_faults(log)
         shutil.rmtree(log.parent, ignore_errors=True)
-        why = recipes.verify(rec, launch, a.model) + (recipes.request_faults(rec, sent) if rec else [])
+        why = recipes.verify(rec, launch, a.model) + (recipes.request_faults(rec, sent) if rec else []) + failed
         result['config'] = config
         result['sent'] = sent  # every distinct request setting the tools sent, beside the config it should match
         result['verified'] = not why

@@ -162,7 +162,15 @@ def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, 
     body = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature,
                 chat_template_kwargs={'enable_thinking': bool(think)})
     body = with_recipe(body)
-    reply = _request(url + '/chat/completions', body, timeout)
+    try:
+        reply = _request(url + '/chat/completions', body, timeout)
+    except (OSError, ValueError) as error:  # URLError and HTTPError are OSErrors; bad JSON is a ValueError
+        log = os.environ.get('LOCAL_LLM_REQUEST_LOG')
+        if log:  # so a benchmark run whose server rejected its requests is not marked verified
+            reason = f'HTTP {error.code}' if hasattr(error, 'code') else type(error).__name__
+            with open(log, 'a') as f:
+                f.write(json.dumps({'failed': reason}) + '\n')
+        raise
     choice = reply['choices'][0]
     return {'text': choice['message'].get('content') or '', 'finish_reason': choice.get('finish_reason'),
             'usage': reply.get('usage', {}), 'url': url, 'model': model}

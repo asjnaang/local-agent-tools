@@ -237,10 +237,28 @@ def sent(log):
     seen = []
     for line in lines:
         body = json.loads(line)
+        if 'failed' in body:  # the outcome of the request above it, not a setting
+            continue
         body.pop('messages', None)
         if body not in seen:
             seen.append(body)
     return seen
+
+
+def failure_faults(log):
+    """A reason when most requests the run sent failed (the server rejected them or never answered):
+    the run measured the errors, not the model at its config. [] otherwise."""
+    try:
+        lines = [json.loads(line) for line in Path(log).read_text().splitlines()]
+    except OSError:
+        return []
+    failed = [line['failed'] for line in lines if 'failed' in line]
+    total = len(lines) - len(failed)
+    if not total or len(failed) * 2 <= total:
+        return []
+    kinds = sorted(set(failed), key=failed.count, reverse=True)
+    return [f'{len(failed)} of {total} requests failed ({", ".join(kinds[:3])}), so the run did not measure '
+            'the model at this config']
 
 
 def request_faults(recipe, requests):

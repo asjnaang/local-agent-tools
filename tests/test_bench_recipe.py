@@ -174,6 +174,38 @@ class Verify(unittest.TestCase):
         self.assertIn('temperature', recipe.request_faults(rec, [ok, stray])[0])
         self.assertIn('no request', recipe.request_faults(rec, [])[0])
 
+    def test_a_run_whose_server_rejected_most_requests_is_not_verified(self):
+        import io
+        import urllib.error
+        import llm_client
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / 'requests.jsonl'
+            rejected = urllib.error.HTTPError('u', 400, 'Conflicting thinking settings', {}, io.BytesIO(b''))
+            replies = [rejected, rejected, {'choices': [{'message': {'content': 'ok'}}]}]
+
+            def fake(*a, **k):
+                r = replies.pop(0)
+                if isinstance(r, Exception):
+                    raise r
+                return r
+            with mock.patch.dict(os.environ, {'LOCAL_LLM_REQUEST_LOG': str(log)}), \
+                    mock.patch.object(llm_client, '_request', fake), \
+                    mock.patch.object(llm_client, 'check_endpoint', lambda *a: None):
+                for _ in range(3):
+                    try:
+                        llm_client.chat([{'role': 'user', 'content': 'q'}], 'm', url='http://127.0.0.1:1/v1')
+                    except urllib.error.HTTPError:
+                        pass
+            self.assertEqual(len(recipe.sent(log)), 1)  # a failure line is not a request setting
+            why = recipe.failure_faults(log)
+            self.assertEqual(len(why), 1)
+            self.assertIn('2 of 3 requests failed', why[0])
+            self.assertIn('HTTP 400', why[0])
+            log.write_text(log.read_text() + json.dumps({'messages': 1}) + '\n')
+            log.write_text(log.read_text() + json.dumps({'messages': 1}) + '\n')
+            self.assertEqual(recipe.failure_faults(log), [])  # 2 of 5 failed: not most, still verified
+        self.assertEqual(recipe.failure_faults(Path(d) / 'missing.jsonl'), [])
+
     def test_engine_names_come_from_the_command_line(self):
         for cmd, engine in (('/x/bin/optiq serve --model m --mtp', 'optiq'),
                             ('python -m mlx_lm.server --model m', 'mlx-lm'),
