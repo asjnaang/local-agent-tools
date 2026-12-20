@@ -1,0 +1,34 @@
+#!/bin/bash
+# Entry point for the Homebrew package. The formula sets LAT_ROOT to the fixed opt path of the
+# package and LAT_VERSION to its version. Homebrew itself only copies files: setup writes to your
+# home folder only when you run `local-agent-tools setup`, the same as ./install.sh in a clone.
+set -euo pipefail
+ROOT="${LAT_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+export AGENTIC_SOURCE_ROOT="$ROOT"
+usage() {
+  cat <<USAGE
+local-agent-tools ${LAT_VERSION:-dev}: local tools that keep coding agents' context small.
+
+  local-agent-tools plan        preview setup: shows every change and writes nothing
+  local-agent-tools setup       install the commands and skills and connect your agents
+                                (takes the same options as ./install.sh, e.g. --interactive)
+  local-agent-tools checkup     benchmark this machine and open a report of what to improve
+  local-agent-tools ready       check the install (agentic-ready)
+  local-agent-tools uninstall   remove what setup installed (--dry-run to preview)
+
+After \`brew upgrade local-agent-tools\`, run \`local-agent-tools setup\` again.
+USAGE
+}
+cmd="${1:-help}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  plan) exec "$ROOT/install.sh" --plan "$@" ;;
+  setup|install) exec "$ROOT/install.sh" "$@" ;;
+  uninstall) exec "$ROOT/install.sh" --uninstall "$@" ;;
+  ready) exec python3 "$ROOT/bin/agentic_ready.py" "$@" ;;
+  checkup)
+    if [ -f "$ROOT/benchmarks/checkup.py" ]; then exec python3 "$ROOT/benchmarks/checkup.py" "$@"; fi
+    echo "This version has no checkup yet; run: python3 $ROOT/benchmarks/savings.py" >&2; exit 2 ;;
+  --version|version) echo "local-agent-tools ${LAT_VERSION:-dev}" ;;
+  help|-h|--help) usage ;;
+  *) echo "Unknown command: $cmd" >&2; usage >&2; exit 2 ;;
+esac
