@@ -201,7 +201,8 @@ def suggest(hw, sw, latest, picks, commit, views=None):
         if ui.get('repeat', 1) < 2:
             out.append((5, 'Run the UI suite twice before trusting a verdict',
                         'The last UI run used one repeat; one run cannot tell a flaky task from a broken one.',
-                        f"python3 benchmarks/record.py ui --model {ui.get('model', '<id>')} --repeat 2 --runtime \"{cfg.get('runtime', '<flags>')}\""))
+                        record_cmd('ui', ui.get('model', '<id>'), {'runtime': cfg.get('runtime'), 'stack': stack_of(ui),
+                                                                   'setup': ui.get('setup')})))
         bad = failing(ui)
         if bad and not ui.get('regressions'):  # a regression line already names them
             out.append((4, f'{plural(len(bad), "UI task")} fail', ', '.join(bad[:5]) + '. The Cases tab shows the '
@@ -272,6 +273,52 @@ def case_state(c, repeat):
     return 'flaky' if c.get('passes') else 'fail'
 
 
+def short_paths(cmdline):
+    """A server command with each file or folder path cut to its last part, so the page names no folder."""
+    if not cmdline:
+        return None
+    out = []
+    for word in cmdline.split():
+        if '/' in word and '://' not in word:
+            word = word.rstrip('/').rsplit('/', 1)[-1] or word
+        out.append(word)
+    return ' '.join(out)
+
+
+def stack_of(r):
+    """The whole stack a model run tested, from what record.py saved: engine, server command, config file, the
+    request bodies sent and the server's own settings. None for a run saved before configs were checked."""
+    cfg = r.get('config') or {}
+    if not (cfg.get('engine') or cfg.get('recipe') or r.get('sent')):
+        return None
+    sent, seen = [], set()
+    for body in r.get('sent') or []:
+        body = {k: v for k, v in body.items() if k != 'model'}
+        key = json.dumps(body, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            sent.append(body)
+    settings = cfg.get('server_settings') or {}
+    return {'engine': cfg.get('engine'), 'engine_version': cfg.get('engine_version'), 'build': cfg.get('build'),
+            'server': short_paths(cfg.get('server_cmd')), 'recipe': cfg.get('recipe'),
+            'recipe_hash': cfg.get('recipe_hash'), 'request': cfg.get('request') or {}, 'sent': sent,
+            'context': cfg.get('n_ctx') or settings.get('n_ctx'), 'chat_template': cfg.get('chat_template'),
+            'server_settings': settings}
+
+
+def record_cmd(suite, model, row=None, against=None):
+    """The record.py line that repeats ROW's setup: its runtime label, config file and named setup."""
+    row = row or {}
+    recipe = (row.get('stack') or {}).get('recipe')
+    setup = (row.get('setup') or {}).get('name')
+    return ' '.join(x for x in (
+        f'python3 benchmarks/record.py {suite} --model {model} --repeat 2',
+        f'--runtime "{row.get("runtime") or "<flags>"}"',
+        f'--recipe benchmarks/models/{recipe}' if recipe else '',
+        f'--setup "{setup}"' if setup else '',
+        f'--against {against}' if against else '') if x)
+
+
 def norm_row(i, r):
     cfg = r.get('config') or {}
     repeat = r.get('repeat') or 1
@@ -288,7 +335,7 @@ def norm_row(i, r):
             'verified': bool(r.get('verified')), 'unverified': r.get('unverified') or
             ([] if r.get('verified') else ["run before configs were checked: the model's own settings and the "
                                             'server that ran it were not recorded']),
-            'answers': os.path.basename(r.get('answers') or ''),
+            'answers': os.path.basename(r.get('answers') or ''), 'stack': stack_of(r),
             'setup': {k: (r.get('setup') or {}).get(k) for k in ('id', 'name')} if r.get('setup') else None}
 
 
@@ -405,7 +452,7 @@ def groups(rows):
                     'best': max((x['passed'] or 0) for x in mine), 'worst': min((x['passed'] or 0) for x in mine),
                     'median_seconds': secs[len(secs) // 2] if secs else None,
                     'spread_seconds': (secs[-1] - secs[0]) if len(secs) > 1 else None,
-                    'first': mine[0]['date'], 'last': last['date'], 'notes': last['notes']})
+                    'first': mine[0]['date'], 'last': last['date'], 'notes': last['notes'], 'stack': last['stack']})
     res.sort(key=lambda g: (g['last'] or '', g['rows'][-1]), reverse=True)
     return res
 
@@ -427,8 +474,7 @@ def verdict(suite, rows, default, candidate):
     if not matched:
         return {'suite': suite, 'verdict': 'not comparable', 'tone': 'muted',
                 'why': 'No run of both models on the same suite and prompt version.',
-                'checks': [], 'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 '
-                                      f'--runtime "<flags>" --against {default}'}
+                'checks': [], 'next': record_cmd(suite, candidate, against=default)}
     (sh, ph), side = max(matched, key=lambda kv: max(r['i'] for r in kv[1][default] + kv[1][candidate]))
     d, c = latest_config(side[default]), latest_config(side[candidate])
     dl, cl = d[-1], c[-1]
@@ -462,6 +508,7 @@ def verdict(suite, rows, default, candidate):
                       f' (needs {int((1 - FASTER) * 100)} % and more than the {spread:g} s spread)' if spread is not None
                       else ' (needs two saved runs per side to measure the spread)')})
     base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
+            'default_stack': dl['stack'], 'candidate_stack': cl['stack'],
             'default': {'passed': dl['passed'], 'total': dl['total'], 'seconds': dmed, 'runs': druns},
             'candidate': {'passed': cl['passed'], 'total': cl['total'], 'seconds': cmed, 'runs': cruns}}
     unchecked = [f'{short(m)}: {r["unverified"][0]}' for m, r in ((default, dl), (candidate, cl)) if not r['verified']]
@@ -471,10 +518,10 @@ def verdict(suite, rows, default, candidate):
         return {**base, 'verdict': 'unverified', 'tone': 'warn',
                 'why': 'No verdict: a run whose settings were not checked against its model card and its server '
                        'tests the setup, not the model.',
-                'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 --against {default}'}
+                'next': record_cmd(suite, candidate, cl, default)}
     if not checks[1]['ok']:
         return {**base, 'verdict': 'needs runs', 'tone': 'warn', 'why': 'A verdict needs two runs of each side.',
-                'next': f'python3 benchmarks/record.py {suite} --model {candidate} --repeat 2 --runtime "<flags>"'}
+                'next': record_cmd(suite, candidate, cl)}
     if not (checks[2]['ok'] and checks[3]['ok']):
         return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'The candidate misses cases the '
                 'default passes.', 'next': ''}
