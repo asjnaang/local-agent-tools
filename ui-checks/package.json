@@ -8,5 +8,8 @@
     "check": "node check.cjs",
     "baseline": "playwright test --update-snapshots"
   },
-  "devDependencies": {"@playwright/test": "1.65.0"}
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "jsdom": "31.3.0"
+  }
 }
