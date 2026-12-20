@@ -180,7 +180,16 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertIn('Commands are not on PATH', result.stdout)
         self.assertIn('Why did these tests fail?', result.stdout)
 
+    def mac(self):
+        """Report Darwin to install.sh, so its Mac-only model step shows on any test host."""
+        fake = self.home / 'fake-mac'
+        fake.mkdir(exist_ok=True)
+        (fake / 'uname').write_text('#!/bin/sh\necho Darwin\n')
+        (fake / 'uname').chmod(0o755)
+        self.env['PATH'] = f"{fake}:{self.env['PATH']}"
+
     def test_public_setup_does_not_offer_or_enable_autorepair(self):
+        self.mac()
         code, out = self.run_interactive('--no-rules', answers='\n' * 8)
         self.assertEqual(code, 0, out)
         self.assertNotIn('Turn on the health check?', out)
@@ -210,6 +219,16 @@ class InstallWrapperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('except: on-device model runtime', result.stdout)
         self.assertNotIn('All set', result.stdout)
+
+    def test_linux_is_not_offered_the_mac_model_runtime(self):
+        fake = self.home / 'fake-linux'
+        fake.mkdir()
+        (fake / 'uname').write_text('#!/bin/sh\necho Linux\n')
+        (fake / 'uname').chmod(0o755)
+        self.env['PATH'] = f"{fake}:{self.env['PATH']}"
+        code, out = self.run_interactive('--no-rules', answers='\n' * 8)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('Install the model runtime', out)
 
 
 if __name__ == '__main__':

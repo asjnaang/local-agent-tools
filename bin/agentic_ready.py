@@ -85,7 +85,8 @@ def core_checks():
     if rt and os.access(rt / 'bin/native-vision', os.X_OK):
         add('native vision', True)
     else:
-        add('native vision', True, 'Native OCR needs macOS 26 and its SDK. Embedded PDF text still works.',
+        add('native vision', True, ('Native OCR needs macOS 26 and its SDK.' if sys.platform == 'darwin' else
+                                    'Native OCR is macOS only.') + ' Embedded PDF text still works.',
             status='unavailable')
     llm = Path(os.environ.get('AGENTIC_LLM_HOME', HOME / '.local/share/agentic-llm'))
     if (llm / '.venv/bin/python').is_file():

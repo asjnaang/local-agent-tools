@@ -84,6 +84,11 @@ fact or returns more tokens than before; a trade-off passes only with a recorded
 You need an Apple Silicon Mac with Apple Command Line Tools (`xcode-select --install`) and
 [uv](https://docs.astral.sh/uv/) (`brew install uv`). No Python setup, no model downloads.
 
+**Linux:** the same commands install the core tools (`agentic-run`, `agentic-code`, `agentic-media`
+for PDF text, `agentic-usage` and the rest); you need [uv](https://docs.astral.sh/uv/) and Python 3.
+On-device OCR and the MLX model runtime are Mac-only and are skipped; to use a model server you
+already run (llama.cpp, Ollama, LM Studio), set `LOCAL_LLM_URL`.
+
 ```bash
 git clone https://github.com/asjnaang/local-agent-tools.git
 cd local-agent-tools
