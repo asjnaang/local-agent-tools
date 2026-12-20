@@ -79,6 +79,13 @@ HTML splits that code across tags.
 **No silent regressions.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before; a trade-off passes only with a recorded, reviewed reason.
 
+**Already using RTK?** Keep it; the two cover different ground. RTK shortens shell output
+(git, test runners, `ls`, `grep`) through a Bash hook. These tools cover what it leaves alone:
+PDFs, screenshots, video, office files, code structure and the agent's own whole-file reads. The
+hooks don't overlap: RTK's matches Bash and the optional read guard (`--guard`) matches Read
+([test](tests/test_rtk_side_by_side.py)). RTK's docs say it leaves commands it has no filter for,
+such as `agentic-run -- pytest`, unchanged; either one can shorten a test run.
+
 ## Install in one minute
 
 You need an Apple Silicon Mac with Apple Command Line Tools (`xcode-select --install`) and
