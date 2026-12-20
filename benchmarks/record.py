@@ -262,9 +262,7 @@ def eyes_model():
     sys.path.insert(0, str(ROOT / 'bin'))
     try:
         import eyes_client
-        import llm_client
-        models = llm_client.served_models(eyes_client.eyes_url()) or []
-        return models[0] if models else None
+        return eyes_client.model()  # the loaded one: a server also lists cached models it has not loaded
     except Exception:  # noqa: BLE001  the run itself reports a missing eyes server
         return None
 

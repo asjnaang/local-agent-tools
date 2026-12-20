@@ -291,6 +291,22 @@ def model_for(url):
     return MODEL or llm_client.pick_model('agent', url=url)
 
 
+def eyes_routing(forced):
+    """(url, model) for the decisions when --eyes is on and LOCAL_LLM_URL is unset. One model decides and sees
+    (a second resident model pushed the top RAM tier into swap, measured), unless ASK_MODEL forces another
+    model: that one stays on its own server (url None), because sending it to the vision server makes the server
+    unload the vision model and load a second copy of the text model."""
+    try:
+        seen = eyes_client.model()
+    except RuntimeError:
+        if forced:
+            return None, forced  # the eyes report themselves unavailable per step; the decisions still run
+        raise
+    if forced and forced != seen:
+        return None, forced
+    return eyes_client.eyes_url(), seen
+
+
 MODEL_TIME = {'seconds': 0.0, 'calls': 0, 'eyes': 0.0}  # per scenario: how much of a run is waiting on the local model
 
 
@@ -483,10 +499,10 @@ def main():
                          'screenshots and records unexpected changes as observations; screenshots stay on this Mac')
     a = ap.parse_args()
     if a.eyes and not os.environ.get('LOCAL_LLM_URL'):
-        # One model decides and sees: a second resident model pushed the top RAM tier into swap (measured).
         global MODEL
-        os.environ['LOCAL_LLM_URL'] = eyes_client.eyes_url()
-        MODEL = MODEL or eyes_client.model()
+        url, MODEL = eyes_routing(MODEL)
+        if url:
+            os.environ['LOCAL_LLM_URL'] = url
     if not (a.url or a.cdp):
         ap.error("give --url or --cdp")
     if a.trust_js and a.cdp and not a.isolated:

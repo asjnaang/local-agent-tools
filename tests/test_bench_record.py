@@ -196,3 +196,12 @@ class EfficiencyScoring(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EyesModelTests(unittest.TestCase):
+    def test_the_loaded_eyes_model_is_recorded_not_the_first_listed(self):
+        import io
+        import json
+        listing = {'data': [{'id': 'org/Ocr-4bit', 'loaded': False}, {'id': 'org/Eyes-4bit', 'loaded': True}]}
+        with mock.patch('urllib.request.urlopen', lambda *a, **k: io.BytesIO(json.dumps(listing).encode())):
+            self.assertEqual(record.eyes_model(), 'org/Eyes-4bit')

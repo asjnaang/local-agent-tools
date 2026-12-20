@@ -34,3 +34,29 @@ class WaitReadyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EyesRoutingTests(unittest.TestCase):
+    """With --eyes, one model decides and sees only when no other model was forced: a forced text model sent to the
+    vision server made it unload its vision model and load a second copy of the text model."""
+    def route(self, forced, loaded='org/Eyes-4bit', down=False):
+        mod = load()
+        def seen(base=None):
+            if down:
+                raise RuntimeError('no vision model')
+            return loaded
+        with mock.patch.object(mod.eyes_client, 'model', seen), \
+                mock.patch.object(mod.eyes_client, 'eyes_url', lambda: 'http://127.0.0.1:8091/v1'):
+            return mod.eyes_routing(forced)
+
+    def test_no_forced_model_lets_the_eyes_model_decide(self):
+        self.assertEqual(self.route(None), ('http://127.0.0.1:8091/v1', 'org/Eyes-4bit'))
+
+    def test_a_forced_text_model_stays_on_its_own_server(self):
+        self.assertEqual(self.route('org/Text-4bit'), (None, 'org/Text-4bit'))
+
+    def test_forcing_the_eyes_model_itself_uses_the_eyes_server(self):
+        self.assertEqual(self.route('org/Eyes-4bit'), ('http://127.0.0.1:8091/v1', 'org/Eyes-4bit'))
+
+    def test_a_forced_model_keeps_working_when_the_eyes_are_down(self):
+        self.assertEqual(self.route('org/Text-4bit', down=True), (None, 'org/Text-4bit'))
