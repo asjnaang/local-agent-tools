@@ -86,5 +86,33 @@ class MachineProfileTests(unittest.TestCase):
         self.assertFalse(saved['apple_models']['system']['ready'])
 
 
+class VisionBackendTests(unittest.TestCase):
+    """agentic-media vision --backend auto follows what this machine has."""
+    def pick(self, ready_sequence, backend='auto', model=None):
+        import media_local
+        profiles = iter([{'apple_models': {'cli': True, 'system': {'ready': r, 'detail': 'modelNotReady'}}}
+                         for r in ready_sequence])
+        with mock.patch.object(mp, 'load', side_effect=lambda refresh=False: next(profiles)) as load:
+            return media_local.vision_backend(backend, model), load
+
+    def test_auto_uses_apple_when_ready_without_rechecking(self):
+        backend, load = self.pick([True])
+        self.assertEqual(backend, 'apple')
+        self.assertEqual(load.call_count, 1)
+
+    def test_auto_rechecks_once_when_saved_profile_says_not_ready(self):
+        self.assertEqual(self.pick([False, True])[0], 'apple')
+
+    def test_auto_explains_what_is_missing(self):
+        with self.assertRaises(RuntimeError) as caught:
+            self.pick([False, False])
+        self.assertIn('modelNotReady', str(caught.exception))
+        self.assertIn('--backend lmstudio --model ID', str(caught.exception))
+
+    def test_explicit_choices_win(self):
+        self.assertEqual(self.pick([], model='worker')[0], 'lmstudio')
+        self.assertEqual(self.pick([], backend='apple')[0], 'apple')
+
+
 if __name__ == '__main__':
     unittest.main()

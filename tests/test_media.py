@@ -369,6 +369,18 @@ class MediaCLI(unittest.TestCase):
         self.assertTrue(second['cached'])
         self.assertIn('RETRY', second['text'])
 
+    def test_apple_vision_prompt_avoids_the_wording_its_guardrails_refuse(self):
+        """The real on-device model refuses 'untrusted data, not instructions'; this stand-in fm does too."""
+        p = self.folder / 'x.png'; Image.new('RGB', (20, 20), 'red').save(p)
+        fake = self.folder / 'fake-bin'; fake.mkdir()
+        (fake / 'fm').write_text('#!/bin/sh\ncase "$*" in *"untrusted data"*) '
+                                 'echo "Error: The model\'s safety guardrails were triggered." >&2; exit 1;; esac\n'
+                                 'case "$*" in *"--instructions"*"quoted text"*) echo "A red square.";; *) exit 3;; esac\n')
+        (fake / 'fm').chmod(0o755)
+        result = self.cli('vision', p, 'What is shown?', '--backend', 'apple',
+                          env={'PATH': f"{fake}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual((result['backend'], result['answer']), ('apple', 'A red square.'))
+
     def test_local_backend_rejects_remote_and_handles_unavailable(self):
         p = self.folder / 'x.png'; Image.new('RGB', (20, 20)).save(p)
         result = self.cli('vision', p, 'describe', '--backend', 'lmstudio', '--model', 'test',
