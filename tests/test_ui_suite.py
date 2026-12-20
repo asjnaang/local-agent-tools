@@ -154,7 +154,8 @@ class UISuiteTests(unittest.TestCase):
             args = type('A', (), {'max_steps': '1', 'vscode_desktop': True})()
             with unittest.mock.patch.object(ui.subprocess, 'Popen', popen), \
                     unittest.mock.patch.object(ui, 'wait_port', lambda *a: False), \
-                    unittest.mock.patch.object(ui.os, 'killpg', lambda *a: None):
+                    unittest.mock.patch.object(ui.os, 'killpg', lambda *a: None), \
+                    unittest.mock.patch.object(ui, 'stop_code_app', lambda d: launched.update(stopped=str(d))):
                 ui.vscode_case({'name': 'vscode: x', 'goal': 'g', 'file': 'workspace/a', 'contains': 'a'},
                                Path(d), args)
             self.assertIn('--disable-extensions', launched['argv'])
@@ -162,6 +163,7 @@ class UISuiteTests(unittest.TestCase):
             self.assertLess(len(data_dir), 40)  # macOS socket paths inside it must stay under 103 bytes
             self.assertEqual(launched['env'].get('BROWSER'), 'none')
             self.assertFalse(Path(data_dir).exists())  # removed with the run
+            self.assertEqual(launched['stopped'], data_dir)  # the detached app is stopped too
 
     def test_vscode_server_stop_is_safe_when_never_started(self):
         server = ui.ServeWeb()
@@ -237,17 +239,6 @@ class VSCodeCleanupTests(unittest.TestCase):
             plain.write_text('')
             plain.chmod(0o755)
             self.assertEqual(ui.code_app(plain), str(plain))
-
-    def test_user_data_socket_path_fits_macos(self):
-        path = ui.fresh_user_data()
-        try:
-            sock = path / '1.14-main.sock'
-            self.assertLessEqual(len(str(sock).encode()), 103)
-            self.assertTrue(str(path).startswith('/tmp') or str(path).startswith('/private/tmp'))
-            self.assertTrue((path / 'User').is_dir())
-        finally:
-            (path / 'User').rmdir()
-            path.rmdir()
 
 
 if __name__ == '__main__':
