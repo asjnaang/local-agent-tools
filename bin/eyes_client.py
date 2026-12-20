@@ -27,6 +27,8 @@ def model(base=None):
                            '(stop it with `agentic-llm eyes stop`). If it is running, this shell is sandboxed and '
                            'blocks loopback: re-run outside the sandbox.') from None
     loaded = [m['id'] for m in listing if m.get('loaded')]
+    if not loaded and len(listing) == 1 and 'loaded' not in listing[0]:
+        loaded = [listing[0]['id']]  # llama.cpp serves one model and reports no loaded state
     if not loaded:
         raise RuntimeError('The vision server has no model loaded yet; wait for `agentic-llm eyes status` to say running.')
     return loaded[0]

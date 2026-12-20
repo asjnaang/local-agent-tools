@@ -205,3 +205,10 @@ class EyesModelTests(unittest.TestCase):
         listing = {'data': [{'id': 'org/Ocr-4bit', 'loaded': False}, {'id': 'org/Eyes-4bit', 'loaded': True}]}
         with mock.patch('urllib.request.urlopen', lambda *a, **k: io.BytesIO(json.dumps(listing).encode())):
             self.assertEqual(record.eyes_model(), 'org/Eyes-4bit')
+
+    def test_a_server_that_reports_no_loaded_state_names_its_one_model(self):
+        import io
+        import json
+        listing = {'data': [{'id': 'org/Eyes-GGUF:Q4'}]}  # llama.cpp lists the model it serves, with no "loaded"
+        with mock.patch('urllib.request.urlopen', lambda *a, **k: io.BytesIO(json.dumps(listing).encode())):
+            self.assertEqual(record.eyes_model(), 'org/Eyes-GGUF:Q4')
