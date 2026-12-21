@@ -269,7 +269,9 @@ class WebSearchTest(unittest.TestCase):
         home = self.tmp / 'searxng-home'
         (home / '.venv/bin').mkdir(parents=True)
         (home / 'bin').mkdir()
-        os.symlink(sys.executable, home / '.venv/bin/python')
+        # A wrapper, not a symlink: a linked venv interpreter may not start outside its venv.
+        (home / '.venv/bin/python').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (home / '.venv/bin/python').chmod(0o755)
         (home / 'fixture.json').write_text(SEARXNG)
         # A stand-in for searxng_serve.py: answers /healthz and one search on the asked port, then exits.
         (home / 'bin/searxng_serve.py').write_text(
@@ -290,7 +292,8 @@ class WebSearchTest(unittest.TestCase):
             port = probe.getsockname()[1]
         code, out, _ = self.search('deploy timeout default', url=f'http://127.0.0.1:{port}',
                                    extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
-        self.assertEqual(code, 0, out)
+        log = (home / 'serve.log').read_text() if (home / 'serve.log').exists() else 'no serve.log'
+        self.assertEqual(code, 0, f'{out}\n{log}')
         self.assertEqual(out['results'][0]['url'], 'https://docs.example.org/deploy/timeouts/')
         # Only the set-up local address is started; any other URL is left alone.
         code, out, _ = self.search('x', url='http://127.0.0.1:9',
