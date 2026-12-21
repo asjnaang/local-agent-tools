@@ -162,7 +162,7 @@ None requested (owner, 2026-12-21).
 
 ## Status
 - [x] 7 Web text: UTF-8 pages that declare no charset are read as UTF-8
-- [ ] 8 Search benchmark in CI, reference route without ripgrep
+- [x] 8 Search benchmark in CI, reference route without ripgrep
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
@@ -177,11 +177,17 @@ None requested (owner, 2026-12-21).
 | Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
 | `agentic-media websearch` from a local SearXNG, measured on a fixture | efficiency `media: websearch` 812 tokens against 5,536 raw; `record.py efficiency --base origin/ui-suite-on-main` 10/10 (base 9/10: no command); live SearXNG not reachable from this host | done on the fixture; live not verified |
 | Research recipe with word-for-word quote checks and copies counted once | `references/research.md`; `agentic-media quote-check`, 4 tests on saved pages; efficiency 10/10 and traps 15/23 as before against the base | done on saved pages; not used in a live research session |
+| Tested beyond its own repo and as installed (added 2026-12-21 at the owner's request) | Installed into a clean home with `./install.sh`; installed `agentic-code search` on pallets/click, 293 history queries it was never built on: 176 in the top 5 against rg's 9, 46,474 against 3,053,675 tokens; Python's standard library (571 files, 15,671 definitions): first search 2.2 s, then 0.27 s, 9.1 MB cache; installed `websearch` and `quote-check` end to end against local servers | done |
 | Full suite and benchmarks, no regression | 685 tests (final state, 3c81760): 5 fail, the same 5 on `origin/ui-suite-on-main` on this host (no ast-grep on this host, home folder name, macOS-only native vision, savings `refs` rows that need ast-grep, a diagrams timeout); `record.py search`, `efficiency`, `traps` against that base: no regression | done |
 | Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
 ## Left for later
+- A real SearXNG on this host: no Docker daemon, and installing SearXNG from source was refused by this host's safety
+  check; a real web page: this host's network refuses them. Both are in the Mac sanity list.
+- Very large repositories: first search grows with the number of files (about 2 s per 15,000 definitions here) and
+  the cache with them (9 MB for 571 files); with ast-grep installed, other languages run one ast-grep per file on the
+  first search. Time one large TypeScript repo on the Mac.
 - A `savings.py` row ("find the code for a described behaviour") and the README headline numbers: regenerate on the
   Mac, where every row runs (this host lacks ast-grep and the browser rows), so the published total stays true.
 - `websearch` in the rules block every agent reads: only after a live SearXNG run on the Mac shows it works.

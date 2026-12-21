@@ -6,7 +6,8 @@ The corpus is this tree's bin/ and scripts/. A case passes when a target definit
 results (5 unless the case says otherwise); tokens are the characters/4 of the text an agent reads.
 
 The route is `agentic-code search` when this tree has it, else the route an agent had before it: `rg -n -i` on the
-query's words, with results taken as the distinct enclosing functions in output order. So `record.py search --base`
+query's words over the tracked files in path order (done in Python, so it needs no ripgrep), with results taken
+as the distinct enclosing functions in output order. So `record.py search --base`
 compares the new command with grep on the same cases. A case whose target no longer exists in this tree is skipped.
 
     python3 benchmarks/search/run.py [--verbose] [--compare] [--route search|rg] [--json-out FILE] [--min-cases N]
@@ -71,19 +72,26 @@ def search_route(query, limit):
 
 
 def rg_route(query):
-    words = [w for w in re.findall(r'[a-z0-9][a-z0-9_-]{2,}', query.lower()) if w not in STOP] or [query]
-    args = ['rg', '-n', '-i', '--no-heading', '--color', 'never', '--sort', 'path'] + sum((['-e', w] for w in words), [])
-    text = subprocess.run(args + ['--', *CORPUS], cwd=ROOT, capture_output=True, text=True, timeout=300).stdout
-    found = []
-    for line in text.splitlines():
-        match = re.match(r'([^:]+\.py):(\d+):', line)
-        if not match:
-            continue
-        name = enclosing(defs_of(match.group(1)), int(match.group(2)))
-        target = name and f'{match.group(1)}::{name}'
-        if target and target not in found:
-            found.append(target)
-    return found, text
+    """What `rg -n -i -e WORD ... bin scripts --sort path` prints, in plain Python over the tracked files, so the
+    reference route runs the same on any machine (CI runners have no ripgrep)."""
+    words = [w for w in re.findall(r'[a-z0-9][a-z0-9_-]{2,}', query.lower()) if w not in STOP] or [query.lower()]
+    files = subprocess.run(['git', 'ls-files', '--', *CORPUS], cwd=ROOT, capture_output=True, text=True,
+                           check=True).stdout.split()
+    lines, found = [], []
+    for path in sorted(files):
+        try:
+            text = (ROOT / path).read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue  # rg skips binary files too
+        for number, line in enumerate(text.splitlines(), 1):
+            low = line.lower()
+            if any(w in low for w in words):
+                lines.append(f'{path}:{number}:{line}')
+                name = enclosing(defs_of(path), number) if path.endswith('.py') else None
+                target = name and f'{path}::{name}'
+                if target and target not in found:
+                    found.append(target)
+    return found, '\n'.join(lines) + ('\n' if lines else '')
 
 
 def score(case, route):
