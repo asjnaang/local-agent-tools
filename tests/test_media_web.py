@@ -201,3 +201,70 @@ class TrapValidityTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+SEARXNG = (ROOT / 'benchmarks/fixtures/searxng-results.json').read_text()
+
+
+class WebSearchTest(unittest.TestCase):
+    """websearch: a local SearXNG's results, short, one page once, failures named."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.tmp))
+
+    def search(self, *args, body=SEARXNG, status=200, content_type='application/json', url=None, extra=None):
+        """(exit code, parsed JSON, raw stdout) of `media.py websearch` against a fake SearXNG."""
+        server = None
+        if url is None:
+            server = Server(body, content_type=content_type, status=status)
+            self.addCleanup(server.close)
+            url = server.url.rsplit('/deploy/', 1)[0]
+        env = {k: v for k, v in os.environ.items() if k != 'AGENTIC_SEARXNG_ALLOW_REMOTE'}
+        env.update({'AGENTIC_MEDIA_HOME': str(self.tmp), 'AGENTIC_SEARXNG_URL': url, **(extra or {})})
+        r = subprocess.run([sys.executable, str(ROOT / 'bin/media.py'), 'websearch', *args], capture_output=True,
+                           text=True, env=env, timeout=60)
+        return r.returncode, json.loads(r.stdout or r.stderr), r.stdout
+
+    def test_one_page_under_several_addresses_shows_once_with_engines_merged(self):
+        code, out, _ = self.search('deploy timeout default')
+        self.assertEqual(code, 0, out)
+        first = out['results'][0]
+        self.assertEqual(first['url'], 'https://docs.example.org/deploy/timeouts/')
+        self.assertEqual(first['addresses'], 3)
+        self.assertEqual(first['engines'], ['brave', 'duckduckgo', 'qwant', 'startpage'])
+        self.assertEqual(first['published'], '2026-11-02')
+        self.assertNotIn('timeouts', ' '.join(r['url'] for r in out['results'][1:]))
+        self.assertEqual(out['failed_engines'], ['bing: timeout', 'google: Suspended: access denied'])
+
+    def test_output_is_bounded_and_far_smaller_than_the_raw_json(self):
+        code, out, stdout = self.search('deploy timeout default', '--limit', '5', '--chars', '120')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r['rank'] for r in out['results']], [1, 2, 3, 4, 5])
+        self.assertEqual(out['more_results'], 17)
+        self.assertTrue(all(len(r['snippet']) <= 121 for r in out['results']))
+        self.assertLess(len(stdout), len(SEARXNG) / 5)
+
+    def test_json_off_down_remote_and_empty_are_clear(self):
+        code, out, _ = self.search('x', status=403, body='forbidden', content_type='text/plain')
+        self.assertEqual(code, 1)
+        self.assertIn('formats', out['error'])
+        code, out, _ = self.search('x', url='http://127.0.0.1:9')
+        self.assertIn('No SearXNG at http://127.0.0.1:9', out['error'])
+        code, out, _ = self.search('x', url='https://searx.example.org')
+        self.assertIn('Refusing a non-local SearXNG', out['error'])
+        code, out, _ = self.search('x', body='<html>not json</html>', content_type='text/html')
+        self.assertIn('did not answer JSON', out['error'])
+        empty = json.dumps({'results': [], 'unresponsive_engines': [['brave', 'timeout']]})
+        code, out, _ = self.search('x', body=empty)
+        self.assertEqual(code, 0)
+        self.assertEqual(out['results'], [])
+        self.assertIn('every engine failed', out['warning'])
+        code, out, _ = self.search('   ')
+        self.assertEqual(code, 1)
+
+    def test_page_key_keeps_real_differences(self):
+        self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org:8443/x'), media_web.page_key('https://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org/x'), media_web.page_key('https://b.org/x'))
