@@ -111,7 +111,7 @@ None requested (owner, 2026-12-21).
 | 2 | R8: syntax error file, non-code file, empty query, stop-words-only query | `test_broken_and_other_language_files_still_search_and_prose_is_skipped`, `test_empty_or_stop_word_queries_are_errors_and_no_match_exits_one` |
 | 2 | R9: cache key is the resolved search folder; a corrupt cache file is rebuilt; an unwritable cache dir still answers | `test_cache_is_keyed_by_resolved_root_and_survives_corruption_and_no_write_access` |
 | 2 | fresh run, then cached run: same results | `test_fresh_and_cached_runs_agree` |
-| 3 | docs match the shipped flags (help text vs README) | |
+| 3 | docs match the shipped flags (help text vs README) | `agentic-code search --help` lists `--limit` and `--json`, the only flags the README, router and rules name; the router's numbers (38 of 46, ~320 against ~18,000 tokens) recomputed from `run.py --json-out` for both routes |
 | 4 | no embedding URL: keyword results unchanged; remote URL refused unless allowed; server down: keyword results with a notice | |
 
 `python3 <skill>/scripts/plan_check.py docs/plans/smart-search.md` must pass before each item commit.
@@ -119,13 +119,14 @@ None requested (owner, 2026-12-21).
 ## Status
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
-- [ ] 3 Docs
+- [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
 - [ ] 4 Embedding fusion (conditional)
 
 ## Results
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
+| Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
 ## Left for later
