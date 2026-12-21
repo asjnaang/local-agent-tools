@@ -57,14 +57,15 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
 | Where the session scan lives | `agentic-usage secrets`: it already parses sessions and works outside a git repo; it imports item 1's patterns | default |
 | Adopt Stroq instead | No: Node 22 and a full policy engine; we need two stdlib checks | default |
 | Local implementation route ("cloud plans, local implements") | Its own plan, `docs/plans/local-implement.md`, written when the owner confirms the decision rule (see Left for later) | default (it is larger than items 1-4 together and needs an owner decision) |
-| Plan check | The `branch-loop` skill and its `plan_check.py` are not on the cloud host; run `python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` on the Mac before the first item commit | default |
+| Plan check | `python3 <branch-loop skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` passes (exit 0, 2026-12-21, on the cloud host after the owner's skills were linked) | default |
 
 ## Review
 A separate agent reviewed the first draft against the code at 1c0beff. Fixed from it: two wrong line references;
 how new key patterns must end; `.git/config` command keys and more install and agent-start vectors for item 2; exit
 rules that avoid firing on every JavaScript repo; item 3's overstated premise and local sessions; item 4's memory
 budget (Metal working set, recurrent and sliding-window state, quantization overhead, peak memory); a misread of the
-89 vs 58 minute source; overclaims in the table; item 5 (local implementation) moved to its own plan.
+89 vs 58 minute source; overclaims in the table; item 5 (local implementation) moved to its own plan. All findings
+were accepted; none rejected. A second review by another agent is requested by the owner before building.
 
 ## Items (one commit each)
 1. **Key patterns.** Add these shapes to `PATTERNS['token']` in `bin/agentic_leaks.py`: `sk-ant-(api03|admin01)-…`,
@@ -138,7 +139,7 @@ budget (Metal working set, recurrent and sliding-window state, quantization over
 | 3 | malformed JSONL line; key in an unsent field; local session | skipped; not reported; labelled local |
 | 4 | model not downloaded; config without KV fields; MoE config | clear error; clear error; experts do not change KV |
 
-`python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit (on the Mac).
+`python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit.
 
 ## Status
 - [ ] 1 Key patterns
