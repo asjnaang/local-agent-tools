@@ -29,9 +29,7 @@ an MCP server (a CLI has no per-turn tool cost); any install that downloads weig
 - [x] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
 
 ## Analysis
-Research behind this branch (projects, stars, licences, what was ruled out):
-`AIRepoEssentails/AgentBox/temp/local-agent-tools/smart-search-research.md` in the prompts repo, branch
-`temp-local-agent-tools`. Summary: qmd (32k stars, MIT) shows keyword + vector + rank fusion working for local docs;
+Research behind this branch (projects, stars, licences, what was ruled out), in summary: qmd (32k stars, MIT) shows keyword + vector + rank fusion working for local docs;
 SearXNG is the backend for local web search; the rest were apps, cloud-key tools or stale.
 
 What the repo does today:
