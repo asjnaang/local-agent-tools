@@ -1,6 +1,6 @@
 # Plan: ideas from Hacker News local AI threads
 
-Branch: `hn-local-ai-ideas` from `origin/main` (1c0beff) · Started: 2026-12-21 · State: plan only, nothing built
+Branch: `hn-local-ai-ideas` from `origin/main` (1c0beff) · Started: 2026-12-21 · State: building (owner: "work on all the things you can", 2026-12-21)
 
 ## Goal
 Turn what people running local AI and coding agents reported on Hacker News between 2026-10-21 and 2026-12-21 into
@@ -14,9 +14,9 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
 | # | Change | What gets better | How we know |
 | --- | --- | --- | --- |
 | 1 | Key patterns for today's API keys | `agentic-leaks` (pre-commit hook where `install-hooks` was run, `--files`, `--history`) stops missing 7 common key families | tests with keys built at run time |
-| 2 | `agentic-guard inspect DIR` | an agent or user learns, in one bounded call and before running anything, what a copied, zipped or cloned folder would execute on a git command, agent start, install or open | fixture tests, a traps case, a false-positive count on popular clean repos; tokens compared with a manual audit of the same files |
+| 2 | `agentic-guard inspect DIR` (v1: what runs without an install step) | an agent or user learns, in one bounded call and before running anything, what a copied, zipped or cloned folder would execute on a git command or when an agent starts in it, and whether its code runs decoded payloads | fixture tests, a traps case, a typical JavaScript repo with a husky `prepare` script exits 0 |
 | 3 | `agentic-usage secrets` | you learn which keys went to a cloud model in a past session, so you can rotate them | fixture sessions; no key text ever printed |
-| 4 | `agentic-llm doctor --context N` | you know before a long local run whether its context fits the GPU memory budget, instead of finding out by swapping or crashing halfway (expected to save failed runs; not measured by this plan) | estimate vs peak memory measured on the Mac |
+| 4 | `agentic-llm doctor --context N` | you know before a long local run whether its context fits the GPU memory budget, instead of finding out by swapping or crashing halfway (expected to save failed runs; not measured by this plan) | hybrid, dense and sliding-window config fixtures against hand-computed KV sizes; the old dense formula fails the hybrid fixture |
 | 5 | Docs | agents pick the new commands from the router skill and rules block | hygiene and docs tests |
 
 ## Done when
@@ -50,6 +50,14 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
   guide's browser calculator (`docs/learn/learn.js:127`) uses 2 x layers x KV heads x head dim x context x sequences
   x bits / 8, which ignores hybrid and sliding-window layers and quantization overhead.
 
+### Risks
+- R1: a new key pattern fires on text that is not a key (docs, fixtures, near misses).
+- R2: session files change shape between harness versions, or a field the scan reads is missing.
+- R3: `inspect` flags ordinary repos (husky `prepare`, pytest `conftest.py`), so users learn to ignore it.
+- R4: a memory estimate that is mostly weights hides a wrong KV formula (23 GB weights vs ~0.64 GB FP16 KV at 32k for
+  the default model: 10 of 40 layers hold a KV cache).
+- R5: adding a CLI mode to `agentic-guard` breaks its stdin hook mode.
+
 ## Decisions
 | Question | Answer | By |
 | --- | --- | --- |
@@ -57,6 +65,10 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
 | Where the session scan lives | `agentic-usage secrets`: it already parses sessions and works outside a git repo; it imports item 1's patterns | default |
 | Adopt Stroq instead | No: Node 22 and a full policy engine; we need two stdlib checks | default |
 | Local implementation route ("cloud plans, local implements") | Its own plan, `docs/plans/local-implement.md`, written when the owner confirms the decision rule (see Left for later) | default (it is larger than items 1-4 together and needs an owner decision) |
+| Build order | 1 key patterns, 2 session secrets (needs 1), 3 inspect (runs only), 4 context estimator, 5 docs | owner's reviewer, accepted |
+| `inspect` scope | v1 reports only what runs without an install or trust step, plus code that runs decoded payloads; install scripts, `.envrc`, VS Code tasks, `conftest.py` and long base64 move to Left for later | owner's reviewer, accepted (R3) |
+| `secrets --since` | a date (YYYY-MM-DD) like every other `agentic-usage` subcommand; default 30 days ago | owner's reviewer, accepted |
+| Key shapes | lengths and suffixes from gitleaks' rules (MIT), ended by `(?![\w-])` | owner's reviewer, accepted |
 | Plan check | `python3 <branch-loop skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` passes (exit 0, 2026-12-21, on the cloud host after the owner's skills were linked) | default |
 
 ## Review
@@ -65,86 +77,92 @@ how new key patterns must end; `.git/config` command keys and more install and a
 rules that avoid firing on every JavaScript repo; item 3's overstated premise and local sessions; item 4's memory
 budget (Metal working set, recurrent and sliding-window state, quantization overhead, peak memory); a misread of the
 89 vs 58 minute source; overclaims in the table; item 5 (local implementation) moved to its own plan. All findings
-were accepted; none rejected. A second review by another agent is requested by the owner before building.
+were accepted; none rejected. Second review, by the owner's agent on the Mac (2026-12-21), with every "today" claim re-run at HEAD: accepted:
+key shapes from gitleaks (it catches 8 of 9 synthetic keys and misses Anthropic's), `inspect` narrowed to what runs
+with decoded-payload code now exiting 1, `alias.*` with `!`, `includeIf.*.path`, `diff.external`, `core.askPass`
+added; argv parsed before stdin; `--since` as a date; Grok text from `chat_history.jsonl`; KV fields under
+`text_config`, OptiQ's `kv_config.json`, mlx-lm's quantized-KV start (5000 tokens); the budget from
+`max_recommended_working_set_size`; the 15%-of-total Mac check replaced by KV-only checks (R4); risks R1-R5 added.
+Adjusted: the reviewer's "prefer Claude api-request lines" is not built: no such lines were available to test
+here, so the scan reads message content only and names that limit. Rejected: none.
 
 ## Items (one commit each)
-1. **Key patterns.** Add these shapes to `PATTERNS['token']` in `bin/agentic_leaks.py`: `sk-ant-(api03|admin01)-…`,
-   `sk-(proj|svcacct|admin)-…`, `AIza` + 35, `(sk|rk)_live_…`, `hf_…`, `glpat-…`, `xoxe-…`. End each new alternative
-   with `(?![A-Za-z0-9_-])`, not `\b`, because these keys can end in `-` or `_` and `\b` then fails before a quote.
-   Findings still print the rule, never the text. Why: the commit check is the last stop before a key is public, and
-   the keys agents handle most today pass it. Check: `tests.test_agentic_leaks` builds each key at run time (no key
-   text in the repo), including one ending in `-` before a quote, inside JSON, a URL and a `.env` line, and a
-   too-short near miss; existing tests, `tests.test_public_hygiene` and `agentic-leaks --files` on this repo stay clean.
-2. **`agentic-guard inspect DIR`.** Lists, with file:line, a kind and a severity, what the folder would execute.
-   Severity `runs` (exit 1):
-   - on any git command in a copied or zipped folder (a clone copies none of these): executable non-`*.sample`
-     files in `.git/hooks/` and in the `core.hooksPath` directory; command-valued keys in `.git/config` and
-     `config.worktree` (`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `filter.*.clean|smudge|process`,
-     `diff.*.textconv`, `credential.helper`, `gpg.program`), following `include.path` only inside DIR;
-   - when an agent starts in the folder: `hooks`, `statusLine` and `apiKeyHelper` in `.claude/settings.json` and
-     `.claude/settings.local.json`; `hooks` and `mcpServers` in `.gemini/settings.json`; command servers in `.mcp.json`,
-     `.cursor/mcp.json` and `.vscode/mcp.json`; `.devcontainer` `initializeCommand` (runs on the host).
-   Severity `install` (reported, exit unchanged): `package.json` `preinstall`, `install`, `postinstall`, `prepare`;
-   `.yarnrc.yml` `yarnPath`; `.pnpmfile.cjs`; `.npmrc` `node-options` and `script-shell`; `binding.gyp`; `setup.py`;
-   an in-tree build backend (`backend-path` in `pyproject.toml`); `conftest.py`; top-level files named like standard
-   library modules (`json.py`, which run on `python -c` or `-m` from that folder); devcontainer `postCreateCommand`
-   and `postStartCommand`.
-   Severity `after-trust` (reported): `.envrc` (needs `direnv allow`); `.vscode/tasks.json` tasks with
-   `runOn: folderOpen` (need Workspace Trust and allowed automatic tasks).
-   Severity `suspicious` (reported, never changes the exit code): `eval`, `exec`, `new Function` or `child_process`
-   fed by base64 or hex decoding; base64 string literals over 500 characters in source files; hidden Unicode
-   (bidirectional or tag characters) in `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and `.claude/commands|skills`, the
-   route for hidden instructions to an agent.
+1. **Key patterns.** Add to `PATTERNS['token']` in `bin/agentic_leaks.py`, with gitleaks' lengths and suffixes:
+   `sk-ant-(api03|admin01)-` + 93 + `AA`; `sk-(proj|svcacct|admin)-` + 58-74 + `T3BlbkFJ` + 58-74; `AIza` + 35;
+   `(sk|rk)_live_` + 10-99; `hf_` + 34 letters; `glpat-` + 20, and the routable `glpat-…` + `.` + 9; `xoxe-` digit `-`
+   + 146. Each ends with `(?![\w-])`. Findings still print the rule, never the text. Why: the commit check is the last
+   stop before a key is public, and the keys agents handle most today pass it. Check: `tests.test_agentic_leaks`
+   builds each key at run time (no key text in the repo): before a quote, at end of line, inside JSON, a URL and a
+   `.env` line, one ending in `-`, and a one-character-short near miss for each (R1); `agentic-leaks --files` on this
+   repo stays clean.
+2. **`agentic-usage secrets [--since YYYY-MM-DD] [--cwd DIR] [--harness …] [--json]`.** Default since: 30 days ago.
+   Reads only what is sent to the model: Claude `message.content` (text, tool inputs, tool results) of user and
+   assistant lines, Codex message, function-call and function-output payloads, Grok `*/*/chat_history.jsonl`
+   content, tool calls and results. Not Claude `toolUseResult` copies, snapshots or summaries. Matches item 1's
+   patterns and private keys; prints harness, session id, date, file and line, where (user, assistant, tool input,
+   tool result) and the rule, never the value, with "rotate this key" advice. A session whose models are all
+   non-cloud ids is marked "local model" and does not set the exit code; others exit 1. Why: a key in the message
+   content of a session sent to a cloud endpoint was very likely sent to the provider, and today nothing tells you.
+   Check: tests with Claude, Codex and Grok fixture JSONL: a key in each sent place is found, one in each unsent field
+   is not, a local-model session is marked and exits 0, a malformed line is skipped (R2), and no key text reaches
+   stdout or stderr. Known limits: a key wrapped across a line break in pasted text; images; request bodies stored
+   outside message content.
+3. **`agentic-guard inspect DIR [--json]`** (v1). Lists, with file:line, what would run without an install or trust
+   step. Exit 1 on any finding, 0 when clean, 2 on a usage error:
+   - git, in a copied or zipped folder (a clone copies none of these): executable non-`*.sample` files in
+     `.git/hooks/` and in the `core.hooksPath` directory; command-valued keys in `.git/config` and `config.worktree`
+     (`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.askPass`, `diff.external`,
+     `filter.*.clean|smudge|process`, `diff.*.textconv`, `credential.helper`, `gpg.program`, `gpg.*.program`,
+     `alias.*` starting with `!`), following `include.path` and `includeIf.*.path` only inside DIR;
+   - agent start: `hooks`, `statusLine` and `apiKeyHelper` in `.claude/settings.json` and `.claude/settings.local.json`;
+     `hooks` and `mcpServers` in `.gemini/settings.json`; servers with a `command` in `.mcp.json`, `.cursor/mcp.json`
+     and `.vscode/mcp.json`; `.devcontainer` `initializeCommand` (runs on the host); hidden Unicode (bidirectional or
+     tag characters) in `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and `.claude/commands|skills`;
+   - decoded payloads: `eval`, `exec`, `Function` or `child_process` on the same line as base64, hex or char-code
+     decoding, in source files (skips `node_modules`, `.git`, vendored folders; files over 1 MB).
    Stdlib, Python 3.9, no network; never runs, imports or sources anything from DIR; does not follow symlinks out of
-   DIR; bounded text or `--json`. Why: in one call, before anything runs, the user or agent learns whether a folder
-   they were sent will execute code on its own, on any harness, without opening each file. Check:
-   `tests.test_agentic_guard` on a fixture with one of each kind and on a clean repo (no findings), hook-mode tests
-   unchanged; a "sent repo" case in `benchmarks/traps/run.py`; a false-positive count recorded for about 10 popular
-   clean repos (the `install` findings expected, no `runs` findings); an efficiency case comparing `inspect` output
-   with a manual audit that reads the same candidate files.
-3. **`agentic-usage secrets [--since DAYS] [--cwd DIR]`.** Default `--since 30`. Streams the session files and
-   matches item 1's patterns and private keys only in the content that is sent to the model: user and assistant
-   message content, tool inputs and tool results inside messages; not raw `toolUseResult` copies, file-history
-   snapshots or summaries. Prints harness, session id, date, JSONL line, where it appeared and the rule, never the
-   value, with "rotate this key" advice; a session whose model or base URL is loopback is labelled "local, not sent";
-   exit 1 on a finding in a sent session. Why: a key in message content of a session sent to a cloud endpoint was very
-   likely sent to the provider, and today nothing tells you. Check: tests with Claude, Codex and Grok fixture JSONL, a
-   key in each sent place and in each unsent field (only the sent ones reported), a local session, an assertion that
-   no key text reaches stdout or stderr, and a 200 MB generated fixture under 30 s. Known limit: a key wrapped across a
-   line break in pasted text is missed.
-4. **`agentic-llm doctor --context N [--model ID] [--kv-bits 16|8|4]`.** From the model's `config.json` in the HF
-   cache and its snapshot it estimates, for context N: weights; KV cache of full-attention layers (sliding-window
-   layers in `layer_types` hold at most their window); the fixed recurrent state of linear-attention layers; a
-   quantized KV cache at about 8.5 or 4.5 bits per element (group scales and biases at group size 64); the MTP head
-   where the model ships one; and prefill working memory for one `prefill_step_size` chunk. It compares the total with
-   the GPU budget, Metal's recommended working-set size (lower than RAM by default; `iogpu.wired_limit_mb` when set),
-   not with free RAM, and prints each part, "fits" or "does not fit", and the largest context that fits. The learn
-   page calculator is left as is and the CLI says it extends it. Why: a long local run that swaps or dies halfway
-   wastes the run and sends the work back to the cloud; this answers before starting. Check: unit tests with dense,
-   hybrid (linear plus full attention) and sliding-window config fixtures against hand-computed numbers; on the Mac,
-   the estimate against peak memory (`mx.get_peak_memory()`, not RSS) for the default model at 32k and 64k context,
-   within 15%.
-5. **Docs** for items 1-4 only: README command table, router skill recipes ("before opening a folder you were sent",
+   DIR; bounded output. The command line is parsed before stdin, so hook mode (no arguments) is unchanged. Why: in one
+   call, before anything runs, the user or agent learns whether a folder they were sent will execute code on its own,
+   on any harness. Check: `tests.test_agentic_guard` on a fixture with one of each finding, a clean repo, and a
+   typical JavaScript repo with a husky `prepare` script and a `conftest.py` (exit 0, R3); hook-mode tests unchanged
+   plus one hook call with no arguments (R5); a "sent folder" case in `benchmarks/traps/run.py`.
+4. **`agentic-llm doctor --context N [--model ID|PATH] [--kv-bits 16|8|4]`.** From the snapshot's `config.json`
+   (fields under `text_config` when present), `kv_config.json` (OptiQ's per-layer KV bits) and the weights size
+   (`model.safetensors.index.json` `total_size`, else file sizes) it estimates: weights; KV cache of full-attention
+   layers; sliding-window layers at most their window; the fixed state of linear-attention layers; quantized KV at
+   bits + 0.5 per element (group scales and biases at group size 64), applied only past mlx-lm's quantized-KV start
+   (5000 tokens). Prefill working memory is not counted (stated in the output). The budget is Metal's
+   `max_recommended_working_set_size` when MLX is importable (on Linux or without MLX: 75% of RAM, marked as a
+   guess). Prints each part, "fits" or "does not fit", and the largest context that fits; exit 1 when it does not
+   fit. The learn page calculator is unchanged; the CLI says it extends it. Why: a long local run that swaps or dies
+   halfway wastes the run and sends the work back to the cloud; this answers before starting. Check: unit tests with
+   a hybrid fixture shaped like the default model (40 layers, 10 full-attention, 2 KV heads, head dim 256: FP16 KV at
+   32,768 tokens is 640 MiB, and 64k minus 32k is another 640 MiB, which the old dense formula gets 4x wrong, R4),
+   a dense and a sliding-window fixture, `kv_config.json` bits, and a missing-model error. Peak memory on the Mac is
+   a one-off note in Results, not a gate.
+5. **Docs** for what shipped: README command table, router skill recipes ("before opening a folder you were sent",
    "did a key reach a cloud model", "will this context fit"), `rules/local-agent-tools.md`, CHANGELOG,
-   `docs/BACKLOG.md`. Check: `tests.test_public_hygiene`, `tests.test_learn_docs` where touched; each `--help` matches
-   what the docs name.
+   `docs/BACKLOG.md`. Check: `tests.test_public_hygiene` (no new findings), `tests.test_learn_docs` where touched;
+   each `--help` matches what the docs name.
 
 ## Variant paths
 | Item | Path | Test or observation |
 | --- | --- | --- |
-| 1 | key at end of line, before a quote, inside a URL, JSON string, `.env` line; a near miss | finding / no finding |
-| 2 | symlink pointing outside DIR; unreadable file; huge minified file; `include.path` outside DIR | not followed; reported and skipped; bounded time; not followed, reported |
-| 2 | invalid `package.json` or `settings.json` | reported unreadable, rest still checked |
-| 2 | DIR is not a git repo, or is a bare repo | no git section / bare config still checked |
-| 3 | malformed JSONL line; key in an unsent field; local session | skipped; not reported; labelled local |
-| 4 | model not downloaded; config without KV fields; MoE config | clear error; clear error; experts do not change KV |
+| 1 | R1: key before a quote, at end of line, inside JSON, a URL, a `.env` line, ending in `-`; one character short | |
+| 2 | R2: malformed JSONL line; missing `message`; key in `toolUseResult` only; Grok and Codex shapes; local-model session | |
+| 2 | no key text in stdout or stderr, also with `--json` | |
+| 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | |
+| 3 | R5: hook mode with no arguments still reads stdin and answers as before | |
+| 3 | symlink out of DIR; `include.path` outside DIR; invalid JSON settings; not a git folder | |
+| 4 | R4: hybrid fixture KV at 32k and 64k-32k against hand numbers; dense and sliding-window fixtures; `kv_config.json` bits | |
+| 4 | model not downloaded; config without KV fields | |
 
 `python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit.
 
 ## Status
 - [ ] 1 Key patterns
-- [ ] 2 agentic-guard inspect
-- [ ] 3 agentic-usage secrets
+- [ ] 2 agentic-usage secrets
+- [ ] 3 agentic-guard inspect (v1)
 - [ ] 4 agentic-llm doctor --context
 - [ ] 5 Docs
 
@@ -152,6 +170,10 @@ were accepted; none rejected. A second review by another agent is requested by t
 None yet.
 
 ## Left for later
+- **`inspect` install and trust vectors** (npm lifecycle scripts incl. `prepublish`, `.yarnrc.yml` `yarnPath`,
+  `.pnpmfile.cjs`, `.npmrc`, `binding.gyp`, `setup.py`, in-tree build backends, `conftest.py`, stdlib-shadowing files,
+  `.envrc`, VS Code `folderOpen` tasks, long base64): add when a real sent-repo case shows up in field reports
+  (IMPROVE.md inputs 1-3); they fire on most ordinary repos (R3).
 - **Local implementation route** (HN 50806994, 50381045): a `record.py implement` suite (a new model suite kind next
   to `traps-model`) to decide whether spec'd single-function edits can move from the cloud to the local model. Its
   own plan, `docs/plans/local-implement.md`, must settle: at least 20 cases from commits whose test fails at the parent
