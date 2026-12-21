@@ -847,6 +847,12 @@ class SecretsTests(unittest.TestCase):
              "message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}]}},
             {"type": "user", "sessionId": "s1", "message": {"content": [
                 {"type": "image", "source": {"type": "base64", "data": self.key}}]}}])
+        header = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        write_jsonl(self.claude / "proj/keys.jsonl", [
+            {"type": "user", "sessionId": "k1", "timestamp": stamp, "cwd": "/w/keys",
+             "message": {"content": f"docs say a key starts with {header}"}},  # a header alone is not a key
+            {"type": "assistant", "sessionId": "k1", "message": {"model": "claude-x", "content": [
+                {"type": "text", "text": header + "\n" + "b3BlbnNz" * 8}]}}])
         write_jsonl(self.claude / "proj/old.jsonl", [
             {"type": "user", "sessionId": "old", "timestamp": "2026-01-02T00:00:00Z", "cwd": "/w/app",
              "message": {"content": self.key}}])
@@ -888,11 +894,12 @@ class SecretsTests(unittest.TestCase):
             ("claude", "s1", 3, "tool input", "cloud model"),
             ("codex", "c1", 3, "tool result", "cloud model"),
             ("grok", "g1", 1, "tool input", "cloud model"),
-            ("claude", "l1", 1, "user", "local model")})
+            ("claude", "l1", 1, "user", "local model"),
+            ("claude", "k1", 2, "assistant", "cloud model")})
 
     def test_since_and_cwd_filter_and_text_names_the_rotation(self):
         text = self.run_secrets("--since", "2026-12-01").stdout
-        self.assertIn("4 key(s) sent to a cloud model, 1 to a local model", text)
+        self.assertIn("5 key(s) sent to a cloud model, 1 to a local model", text)
         self.assertIn("Rotate each key", text)
         everything = json.loads(self.run_secrets("--since", "2026-01-01", "--json").stdout)["findings"]
         self.assertIn("old", {f["session"] for f in everything})

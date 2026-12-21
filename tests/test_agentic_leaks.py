@@ -137,6 +137,8 @@ class AgenticLeaks(unittest.TestCase):
             'gitlab': 'gl' + 'pat-' + d[:20],
             'gitlab routable': 'gl' + 'pat-' + d[:40] + '.01' + 'a1b2c3d',
             'slack refresh': 'xo' + 'xe-1-' + 'AB12' * 36 + 'CD',
+            'stripe prod': 'sk' + '_prod_' + a[:30],
+            'slack config access': 'xo' + 'xe.xo' + 'xp-1-' + 'AB12' * 41,  # found by the older xoxp- rule
         }
         for name, key in keys.items():
             for text in (f'KEY="{key}"', f'{key}\n', f'{{"key": "{key}"}}', f'https://x.test/?k={key}&a=1',
@@ -145,8 +147,10 @@ class AgenticLeaks(unittest.TestCase):
             short = {'openai project': 'sk-' + 'proj-' + d[:57] + 'T3Blbk' + 'FJ' + d[:58],
                      'openai service': 'sk-' + 'svcacct-' + a[:58] + 'T3Blbk' + 'FJ' + a[:57],
                      'stripe': 'sk' + '_live_' + a[:9], 'stripe restricted': 'rk' + '_live_' + a[:9],
+                     'stripe prod': 'sk' + '_prod_' + a[:9],
                      'gitlab routable': 'gl' + 'pat-' + d[:40] + '.01' + 'a1b2c3'}.get(name, key[:-1])
-            self.assertFalse(rx.search(f'KEY="{short}"'), f'{name} near miss matched')
+            if name != 'slack config access':  # its xoxp- part is a Slack token at any length
+                self.assertFalse(rx.search(f'KEY="{short}"'), f'{name} near miss matched')
         self.assertFalse(rx.search('see https://example.test/docs/hf_tokens and sk-ant-api03-REDACTED'))
 
     def test_outside_a_repo_exits_2(self):

@@ -1520,7 +1520,10 @@ def secret_rules():
     if here not in sys.path:
         sys.path.insert(0, here)
     import agentic_leaks
-    return [(label, re.compile(agentic_leaks.PATTERNS[label])) for label in ("token", "private key")]
+    # A key header alone is common in docs and tool output (both real-log private-key hits on the owner's Mac were
+    # headers only), so here a private key needs at least 40 characters of its base64 body after the header.
+    body = agentic_leaks.PATTERNS["private key"] + r"(?:\s|\\n)*[A-Za-z0-9+/=]{40}"
+    return [("token", re.compile(agentic_leaks.PATTERNS["token"])), ("private key", re.compile(body))]
 
 
 def strings(value):

@@ -40,7 +40,7 @@ PATTERNS = {
     # with (?![\w-]) rather than \b, which fails before a quote after such a key.
     'token': r'\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{32,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b'
              r'|\b(?:sk-ant-(?:api03|admin01)-[\w-]{93}AA|sk-(?:proj|svcacct|admin)-[\w-]{58,74}T3BlbkFJ[\w-]{58,74}'
-             r'|AIza[\w-]{35}|[sr]k_live_[A-Za-z0-9]{10,99}|hf_[A-Za-z]{34}|glpat-[\w-]{20}|glpat-[\w-]{27,300}\.[0-9a-z]{9}'
+             r'|AIza[\w-]{35}|[sr]k_(?:live|prod)_[A-Za-z0-9]{10,99}|hf_[A-Za-z]{34}|glpat-[\w-]{20}|glpat-[\w-]{27,300}\.[0-9a-z]{9}'
              r'|xoxe-\d-[A-Za-z0-9]{146})(?![\w-])',
 }
 LOCAL_ONLY = ('temp/', 'outputs/', 'artifacts/')
