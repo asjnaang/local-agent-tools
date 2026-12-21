@@ -120,5 +120,25 @@ class PrePublishTests(unittest.TestCase):
         self.assertEqual(hook.returncode, 0, hook.stderr)
 
 
+    def test_a_new_branch_checks_only_commits_the_remote_does_not_have(self):
+        # A merge the hosting site committed under its own identity is already on the remote's main.
+        self.commit('merged.md', 'merged\n', 'Merge #1', email='noreply' + '@' + 'github.com')
+        self.git('update-ref', 'refs/remotes/public/main', 'HEAD')
+        self.git('checkout', '-q', '-b', 'feature')
+        self.commit('ok.md', 'ok\n', 'ok')
+        zero = '0' * 40
+
+        def push():
+            tip = self.git('rev-parse', 'HEAD').strip()
+            return subprocess.run(['python3', str(self.repo / 'scripts/pre_publish_check.py'), '--hook', 'public', 'url'],
+                                  input=f'refs/heads/feature {tip} refs/heads/feature {zero}\n', env=self.env,
+                                  capture_output=True, text=True)
+        result = push()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.commit('bad.md', 'bad\n', 'bad', email='someone' + '@' + 'example.com')
+        result = push()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('not the publishing identity', result.stderr)
+
 if __name__ == '__main__':
     unittest.main()
