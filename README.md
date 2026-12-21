@@ -166,7 +166,7 @@ you use to start your agent. You can also call a tool by its full path.
 
 | | Task | Start here | Requirements |
 | --- | --- | --- | --- |
-| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, `search "what it does"` when you can describe code but not name it, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
 | 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
@@ -204,12 +204,15 @@ and the task.
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
 agentic-code refs parse_config src           # who calls it and where it is defined, matched by name
+agentic-code search "retry a failed upload" src  # code you can describe but not name, best 5 first
 agentic-code diff                            # changed files with counts; then: diff src/app.py --hunk 2
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index
 agentic-media pages report.pdf 2,5 --chars 6000
 agentic-media render report.pdf 2 /tmp/page2.png
+agentic-media websearch "deploy timeout default"   # a local SearXNG's results, short; then: web URL
+agentic-media quote-check "QUOTE" URL1 URL2    # word for word in each page? copies of one story count once
 agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task

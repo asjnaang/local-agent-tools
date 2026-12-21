@@ -76,6 +76,40 @@ def cases(tmp):
     yield ('media: sheet', run(media + ['sheet', str(tmp / 'sheet.png'), *(str(tmp / f's{i}.png') for i in range(3))],
                                env=menv), ['"output"', 'sheet.png'])
     yield ('media: info', run(media + ['info', str(tmp / 's0.png')], env=menv), ['"width":1200'])
+    with searxng(ROOT / 'benchmarks/fixtures/searxng-results.json') as url:  # 24 results, 3 addresses of one page
+        yield ('media: websearch', run(media + ['websearch', 'deploy timeout default'],
+                                       env={**menv, 'AGENTIC_SEARXNG_URL': url}),
+               ['https://docs.example.org/deploy/timeouts/', '"addresses":3', 'google: Suspended', '"more_results":14'])
+
+
+class searxng:
+    """A loopback stand-in for a local SearXNG that answers every search with one saved JSON response."""
+
+    def __init__(self, fixture):
+        import http.server
+        import threading
+        body = fixture.read_bytes()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def __enter__(self):
+        return f'http://127.0.0.1:{self.httpd.server_port}'
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
 
 
 def normalize(text, temp):

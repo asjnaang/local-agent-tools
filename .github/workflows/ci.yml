@@ -25,13 +25,14 @@ jobs:
         run: .venv/bin/python -m unittest discover -s tests
       - name: Licences of default dependencies
         run: .venv/bin/python scripts/check-licenses.py
-      - name: Efficiency and trap benchmarks, paired against the base commit
+      - name: Efficiency, trap and code-search benchmarks, paired against the base commit
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
           .venv/bin/python benchmarks/record.py efficiency --base "$BASE" --no-save
           .venv/bin/python benchmarks/record.py traps --base "$BASE" --no-save
+          .venv/bin/python benchmarks/record.py search --base "$BASE" --no-save
 
   optional-profiles:
     # The web, office and diagrams traps skip when their opt-in tools are missing, so the test job cannot

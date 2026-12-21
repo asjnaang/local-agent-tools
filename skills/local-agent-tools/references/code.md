@@ -14,6 +14,7 @@ agentic-code outline src/app.py              # definitions with line ranges
 agentic-code symbol parse_config src         # one definition, numbered, capped
 agentic-code symbol Parser.parse src --max-lines 80
 agentic-code refs parse_config src           # who calls it / where defined: defs + calls, capped
+agentic-code search "retry a failed upload" src  # name unknown: ranked definitions + best line
 agentic-code diff                            # every changed file with +/- counts; renames, binaries, deletions named
 agentic-code diff src/app.py --hunk 2        # one file's diff, or one hunk; --staged, --rev REV
 agentic-run -- npm test                      # full log on disk, bounded summary
@@ -25,6 +26,14 @@ For a small diff, `git diff --name-status` then `git diff -- FILE` is cheaper (2
 changed file). `agentic-code diff` pays off on a large diff, a conflict or CRLF/control characters: list
 first, then ask for the file or hunk you need. Output over `--max-lines` (200) or `--limit` (100 files) says how much was left out and
 how to get it; a renamed file is found by either name.
+
+When you can describe the code but not name it, `agentic-code search "DESCRIPTION" PATH` ranks every
+definition by the description's words (identifiers split, words stemmed, the name counting most) and prints
+the top 5 with line ranges and the best matching line. On this repo's own commit subjects it finds a changed
+function in its top 5 for 38 of 46, against none for `rg` on the same words read in path order, at about 320
+tokens a query against about 18,000. It matches words, not meaning: a description that shares no word with the code ("which
+destination means this computer" for `is_loopback`) finds nothing useful, and no result does not prove the
+code is absent. A query that is exactly a name shows only that name's definitions; use `refs` for callers.
 
 `agentic-code` uses Python's parser for `.py`, installed ast-grep syntax trees
 for JS/TS, Kotlin, Swift, Go, Rust, Java, shell, Ruby and C/C++, and a labelled

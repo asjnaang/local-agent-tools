@@ -10,6 +10,7 @@ never committed) and fails on any regression against a reference run.
 | `cost.py` | The savings tasks in dollars; recorded sessions priced; paired live runs (pass rate, turns, $ per task) | an API key for `live` only | ~1 s (`live`: minutes, spends up to `--budget`) |
 | `traps` | Tools on files built to fool them (Word, PDF, images, video, logs, code) | ffmpeg for video | ~1 min |
 | `ask` | The local model answering real repo questions through `ask-local` | a model server | ~3 min/run |
+| `search` | `agentic-code search` on 46 of this repo's commit subjects (the functions each commit changed) and 5 traps; a target must be in the top 5. Without the command it scores `rg` on the same words. `search/embed_eval.py` scores embeddings on the same cases | nothing (`embed_eval.py`: a local embedding server) | ~10 s |
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
 | `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
 | `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
@@ -20,6 +21,7 @@ never committed) and fails on any regression against a reference run.
 ```sh
 python3 benchmarks/record.py efficiency --base origin/main    # every change: paired run on this machine
 python3 benchmarks/record.py traps --base origin/main
+python3 benchmarks/record.py search --base origin/main    # code search: agentic-code search against rg
 python3 benchmarks/record.py traps-model --model ID --repeat 2 --runtime "ENGINE FLAGS" [--against DEFAULT_ID]
 python3 benchmarks/record.py compare --suite traps-model DEFAULT_ID CANDIDATE_ID   # side-by-side matrix
 python3 benchmarks/record.py ui --model ID --repeat 2 --runtime "ENGINE FLAGS"   # UI agents; skips what this Mac cannot run

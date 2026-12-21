@@ -566,3 +566,122 @@ class DiffEdgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SearchTests(unittest.TestCase):
+    """`search` ranks definitions by a description; results follow the files, never a stale cache."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.cache = self.tmp / "cache"
+        self.env = {**os.environ, "XDG_CACHE_HOME": str(self.cache)}
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+
+    def search(self, *args, cwd=None):
+        proc = subprocess.run([sys.executable, str(SCRIPT), "search", *args], cwd=cwd or self.repo,
+                              capture_output=True, text=True, env=self.env)
+        return proc
+
+    def found(self, query, *paths):
+        proc = self.search("--json", query, *(paths or ["."]))
+        if proc.returncode == 1:
+            return []
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return [(r["path"], r["name"]) for r in json.loads(proc.stdout)["results"]]
+
+    def write(self, name, text, bump=0):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + bump))
+        return path
+
+    def test_description_finds_the_definition_by_split_and_stemmed_words(self):
+        self.write("a.py", "def join_hyphenated_words(text):\n    return text.replace('-\\n', '')\n\n"
+                           "def unrelated():\n    return 1\n")
+        self.assertEqual(self.found("joining words that were hyphenated")[0], ("a.py", "join_hyphenated_words"))
+
+    def test_edits_renames_and_deletions_are_seen_after_a_cached_search(self):
+        path = self.write("a.py", "def foo():\n    return 'widget'\n")
+        self.assertEqual(self.found("widget"), [("a.py", "foo")])
+        self.write("a.py", "def bar():\n    return 'widget'\n", bump=10_000_000)
+        self.assertEqual(self.found("widget"), [("a.py", "bar")])
+        path.unlink()
+        self.assertEqual(self.search("widget").returncode, 1)
+
+    def test_fresh_and_cached_runs_agree(self):
+        self.write("a.py", "def load_settings():\n    '''Read settings from disk.'''\n")
+        self.write("b.py", "def save_settings():\n    '''Write settings to disk.'''\n")
+        first = self.search("--json", "read settings").stdout
+        self.assertTrue(any(self.cache.rglob("*.json")))
+        self.assertEqual(self.search("--json", "read settings").stdout, first)
+
+    def test_two_files_with_the_same_name_are_separate_results(self):
+        self.write("one/a.py", "def load():\n    return 'config file'\n")
+        self.write("two/a.py", "def load():\n    return 'config file'\n")
+        self.assertEqual(sorted(self.found("load config file")), [("one/a.py", "load"), ("two/a.py", "load")])
+
+    def test_an_exact_name_ranks_its_definition_first(self):
+        self.write("a.py", "def check_endpoint(url):\n    return url\n")
+        self.write("b.py", "def caller():\n" + "    check_endpoint(1)  # check endpoint again\n" * 30)
+        self.assertEqual(self.found("check_endpoint"), [("a.py", "check_endpoint")])
+        proc = self.search("check_endpoint")
+        self.assertIn("callers: agentic-code refs check_endpoint", proc.stdout)
+        self.assertEqual(len(proc.stdout.splitlines()), 3)
+
+    def test_methods_are_their_own_results_and_a_class_keeps_only_its_own_lines(self):
+        self.write("a.py", "class Store:\n    '''Keeps records.'''\n    def flush_rows(self):\n"
+                           "        return 'flush'\n")
+        found = self.found("flush rows")
+        self.assertEqual(found[0], ("a.py", "Store.flush_rows"))
+        self.assertNotIn(("a.py", "Store"), found)
+
+    def test_output_is_bounded_and_names_one_matching_line(self):
+        for i in range(20):
+            self.write(f"m{i}.py", f"def parse_{i}():\n    return 'parse the header {'x' * 400}'\n")
+        proc = self.search("--limit", "3", "parse header")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        self.assertEqual(len(lines), 1 + 3 * 2)
+        self.assertTrue(lines[0].startswith("3 of 20 matching definitions"))
+        self.assertTrue(all(len(line) < 260 for line in lines))
+
+    def test_broken_and_other_language_files_still_search_and_prose_is_skipped(self):
+        self.write("broken.py", "def half_written(:\n    return 'gizmo'\n")
+        self.write("a.js", "function renderGizmo() {\n  return 'gizmo';\n}\n")
+        self.write("notes.md", "gizmo gizmo gizmo\n")
+        found = self.found("gizmo")
+        self.assertIn(("a.js", "renderGizmo"), found)
+        self.assertNotIn("notes.md", [p for p, _ in found])
+
+    def test_empty_or_stop_word_queries_are_errors_and_no_match_exits_one(self):
+        self.write("a.py", "def foo():\n    return 1\n")
+        for query in ("", "the of and"):
+            proc = self.search(query)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("no searchable words", proc.stderr)
+        self.assertEqual(self.search("zebra").returncode, 1)
+        self.assertEqual(self.search("foo", "missing-dir").returncode, 2)
+
+    def test_cache_is_keyed_by_resolved_root_and_survives_corruption_and_no_write_access(self):
+        self.write("x/src/a.py", "def alpha():\n    return 'beacon'\n")
+        self.write("y/src/b.py", "def beta():\n    return 'beacon'\n")
+        self.assertEqual(self.found("beacon", "x/src"), [("x/src/a.py", "alpha")])
+        proc = self.search("--json", "beacon", "src", cwd=self.repo / "y")
+        self.assertEqual([(r["path"], r["name"]) for r in json.loads(proc.stdout)["results"]], [("src/b.py", "beta")])
+        for cache in self.cache.rglob("*.json"):
+            cache.write_text("{not json")
+        self.assertEqual(self.found("beacon", "x/src"), [("x/src/a.py", "alpha")])
+        blocked = self.tmp / "blocked"
+        blocked.write_text("a file where the cache folder would go")
+        self.env["XDG_CACHE_HOME"] = str(blocked)
+        self.assertEqual(self.found("beacon", "x/src"), [("x/src/a.py", "alpha")])
+
+    def test_ranking_needs_no_sqlite_and_parses_as_python_3_9(self):
+        import ast
+        source = SCRIPT.read_text()
+        ast.parse(source, feature_version=(3, 9))
+        self.assertNotIn("sqlite", source)
