@@ -7,6 +7,7 @@ match cites the page URL and the character offset that `web TARGET --offset N` r
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -268,3 +269,112 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
             **({'warning': 'No results; ' + ('every engine failed.' if failed and not order else
                                             'try other words.')} if not order else {}),
             'next': 'web URL reads one result as main text; search "terms" --file URL finds one fact in it.'}
+
+
+FOLD = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'", '\u2032': "'",
+                      '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u2033': '"', '\u00ab': '"', '\u00bb': '"',
+                      '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2212': '-',
+                      '\u00a0': ' ', '\u2026': '...'})
+COPY_SIMILARITY = 0.6  # share of 5-word shingles two texts have in common to count as copies of one text
+
+
+def folded(text):
+    """(folded text, original offset of each folded character): typography, spacing and case do not count."""
+    out, where, space = [], [], False
+    for index, char in enumerate(text):
+        piece = char.translate(FOLD).lower()
+        for c in piece:
+            if c.isspace() or c in '*_`#>':  # markdown emphasis and spacing differ between a page and a quote
+                if not space and out:
+                    out.append(' ')
+                    where.append(index)
+                space = True
+            else:
+                out.append(c)
+                where.append(index)
+                space = False
+    return ''.join(out).strip(), where
+
+
+def shingles(text, size=5):
+    words = folded(text)[0].split()
+    return {' '.join(words[i:i + size]) for i in range(max(1, len(words) - size + 1))}
+
+
+def bare(word):
+    """A word without the punctuation around it: '"extension' and 'year",' compare as words."""
+    return word.strip('\'".,;:!?()[]{}')
+
+
+def closest(quote_words, page_words):
+    """The longest run of the quote's words, in order, found in the page: (words matched, start index)."""
+    best, at = 0, 0
+    positions = {}
+    for i, word in enumerate(page_words):
+        positions.setdefault(word, []).append(i)
+    for q in range(len(quote_words)):
+        for start in positions.get(quote_words[q], []):
+            n = 0
+            while q + n < len(quote_words) and start + n < len(page_words) and page_words[start + n] == quote_words[q + n]:
+                n += 1
+            if n > best:
+                best, at = n, start
+    return best, at
+
+
+def quote_check(quote, targets, chars=300):
+    """Is QUOTE word for word in each source? Typography, spacing and case are folded; nothing else is. A missing
+    quote names the closest passage. Sources whose main texts are mostly the same (copies of one story) are grouped,
+    so `independent_sources` counts texts, not addresses."""
+    bounded(chars, minimum=80, maximum=2000)
+    needle, _ = folded(quote)
+    if len(needle.split()) < 3:
+        raise ValueError('Quote must have at least 3 words')
+    rows, texts = [], {}
+    for target in dict.fromkeys(targets):
+        try:
+            out, page = index_web(target)
+        except (ValueError, ConnectionError, OSError, RuntimeError) as error:
+            rows.append({'source': target, 'error': str(error)})
+            continue
+        text = page['text']
+        hay, where = folded(text)
+        texts[target] = text
+        row = {'source': target, 'title': out['title'], **({'stale': True} if out.get('stale') else {})}
+        found = hay.find(needle)
+        if found >= 0:
+            start = where[found]
+            end = where[min(found + len(needle), len(where)) - 1] + 1
+            row.update(found=True, offset=start, text=text[start:end])
+        else:
+            tokens = list(re.finditer(r'\S+', hay))
+            words = [bare(w) for w in needle.split()]
+            matched, at = closest(words, [bare(t.group()) for t in tokens])
+            row.update(found=False, matched_words=f'{matched} of {len(words)}')
+            if matched:
+                start = where[tokens[at].start()]
+                row.update(offset=start, closest=' '.join(text[max(0, start - 40):start + chars].split()))
+        rows.append(row)
+    groups = {}
+    sets = {t: shingles(x) for t, x in texts.items()}
+    order = list(texts)
+    parent = {t: t for t in order}
+
+    def root(t):
+        while parent[t] != t:
+            t = parent[t]
+        return t
+    for i, a in enumerate(order):
+        for b in order[i + 1:]:
+            union = len(sets[a] | sets[b]) or 1
+            if len(sets[a] & sets[b]) / union >= COPY_SIMILARITY:
+                parent[root(b)] = root(a)
+    for t in order:
+        groups.setdefault(root(t), []).append(t)
+    copies = [g for g in groups.values() if len(g) > 1]
+    holding = {root(r['source']) for r in rows if r.get('found')}
+    return {'quote': quote, 'sources': rows, 'found_in': sum(1 for r in rows if r.get('found')),
+            'independent_sources': len(holding),
+            **({'copies': copies} if copies else {}),
+            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text count '
+                    'once in independent_sources.'}

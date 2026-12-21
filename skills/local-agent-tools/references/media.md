@@ -19,6 +19,9 @@ named in `failed_engines`. On a saved 24-result response it returns 812 tokens a
 Then `web URL` reads the one page you need. It needs SearXNG running locally with JSON on (`search: formats:
 [html, json]` in its settings.yml) at `AGENTIC_SEARXNG_URL` (default `http://127.0.0.1:8888`); a non-local
 instance is refused unless `AGENTIC_SEARXNG_ALLOW_REMOTE=1`. `--time-range day|month|year`, `--language`.
+Quotes: `agentic-media quote-check "QUOTE" URL [URL ...]` says whether a quote is word for word in each page
+(typography, spacing and case folded), shows the closest passage when it is not, and groups pages that are copies
+of one text so `independent_sources` counts them once. The steps around it: [research](research.md).
 Office files: `agentic-media index|search` also read `.docx`, `.pptx`, `.xlsx` and `.epub` through MarkItDown;
 a match cites its slide, sheet or section. Hidden sheets are not indexed and are named in `hidden_sheets`.
 Needs the optional MarkItDown package: `agentic-tools install --profile office --apply`; without it, `.docx` and `.epub`

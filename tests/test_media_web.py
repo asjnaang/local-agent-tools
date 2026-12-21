@@ -268,3 +268,72 @@ class WebSearchTest(unittest.TestCase):
         self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))
         self.assertNotEqual(media_web.page_key('https://a.org:8443/x'), media_web.page_key('https://a.org/x'))
         self.assertNotEqual(media_web.page_key('https://a.org/x'), media_web.page_key('https://b.org/x'))
+
+
+STORY = ('<p>The city council voted on Tuesday to extend the night bus service to every district from March. '
+         'The mayor said the \u201cextension will cost about 4 million a year\u201d and would be paid from parking fees. '
+         'Riders had asked for later buses for three years, and a petition gathered more than 20,000 names. '
+         'The transport office will publish the new timetable in February, after a review of driver rotas.</p>'
+         '<p>Opposition members said the parking fees were already promised to road repairs and asked for a '
+         'second vote once the budget is final. The council rejected that request by twelve votes to nine.</p>')
+OTHER = ('<p>Road crews began repairs on the harbour bridge this week. The engineer said the extension will cost '
+         'about 4 million a year in closures, a figure the port disputes, and the work runs until the summer. '
+         'Lorries will use the eastern ring road while the deck is replaced section by section.</p>'
+         '<p>Shops near the bridge asked for help with lost trade, and the port offered free parking at weekends.</p>')
+
+
+def page(body, site):
+    nav = ''.join(f'<a href="/{site}/{i}">{site} section {i}</a>' for i in range(12))
+    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{site} news</title></head><body><nav>{nav}</nav><main><article>'
+            f'<h1>Night buses</h1>{body}</article></main><footer>{site} footer, all rights reserved</footer>'
+            '</body></html>')
+
+
+@unittest.skipUnless(HAVE_TRAFILATURA, 'needs trafilatura (agentic-tools install --profile web --apply)')
+class QuoteCheckTest(unittest.TestCase):
+    """quote-check: word for word or not, closest passage when not, copies of one story count once."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.tmp))
+        for name, body, site in (('a.html', STORY, 'citypaper'), ('copy.html', STORY, 'wirefeed'),
+                                 ('other.html', OTHER, 'harbourtimes')):
+            (self.tmp / name).write_text(page(body, site))
+
+    def check(self, quote, *names):
+        return media('quote-check', quote, *(self.tmp / n for n in names), home=self.tmp / 'home')
+
+    def test_typography_spacing_and_case_fold_but_words_do_not(self):
+        code, out = self.check('the "Extension will cost about\n4 million a year"', 'a.html')
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out['sources'][0]['found'])
+        self.assertIn('\u201cextension will cost about 4 million a year\u201d', out['sources'][0]['text'])
+        code, out = self.check('the extension will cost roughly 4 million a year', 'a.html')
+        row = out['sources'][0]
+        self.assertFalse(row['found'])
+        self.assertEqual(row['matched_words'], '4 of 9')
+        self.assertIn('extension will cost about 4 million', row['closest'])
+        self.assertIn('The mayor said the', row['closest'])  # 40 characters of lead-in before the match
+
+    def test_an_invented_quote_is_not_found_anywhere(self):
+        code, out = self.check('the council promised free buses for students', 'a.html', 'copy.html')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out['found_in'], 0)
+        self.assertEqual(out['independent_sources'], 0)
+
+    def test_a_syndicated_copy_counts_once_and_a_shared_phrase_in_another_story_counts_twice(self):
+        code, out = self.check('will cost about 4 million a year', 'a.html', 'copy.html', 'other.html')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out['found_in'], 3)
+        self.assertEqual(out['independent_sources'], 2)
+        self.assertEqual([sorted(Path(p).name for p in g) for g in out['copies']], [['a.html', 'copy.html']])
+
+    def test_an_unreadable_source_is_reported_and_the_rest_still_checked(self):
+        (self.tmp / 'empty.html').write_text('<html><body></body></html>')
+        code, out = self.check('voted on Tuesday to extend the night bus service', 'empty.html', 'a.html')
+        self.assertEqual(code, 0, out)
+        self.assertIn('error', out['sources'][0])
+        self.assertTrue(out['sources'][1]['found'])
+        code, out = self.check('two words', 'a.html')
+        self.assertEqual(code, 1)
+        self.assertIn('at least 3 words', out['error'])

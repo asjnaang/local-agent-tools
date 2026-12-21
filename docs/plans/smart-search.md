@@ -7,7 +7,7 @@ Let an agent find the code for a described behaviour ("where do we refuse a mode
 call that returns a few ranked definitions, instead of grepping the words and reading long output. Measure it on
 queries nobody wrote for it, and add meaning-based (embedding) search only if it beats keyword search there.
 
-Non-goals: a research recipe (see Left for later); changing the default model stack;
+Non-goals: changing the default model stack;
 an MCP server (a CLI has no per-turn tool cost); any install that downloads weights or starts a service.
 
 ## Done when
@@ -23,6 +23,8 @@ an MCP server (a CLI has no per-turn tool cost); any install that downloads weig
       shipped as opt-in, or left for later with the exact command to run on the Mac.
 - [x] `agentic-media websearch QUERY` returns a short, de-duplicated result list from a local SearXNG, with failed
       engines named and a clear setup error when SearXNG is not running or JSON is off; measured on a fixture.
+- [x] A research recipe: every quote a summary leans on is checked word for word against the page it cites, and
+      copies of one text count as one source; tested on saved pages.
 - [x] Full test suite, `record.py efficiency` and `record.py traps` against `origin/ui-suite-on-main` pass with no regression.
 - [x] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
 
@@ -79,6 +81,10 @@ Risks:
 - R9: the cache is shared by two checkouts with the same folder name, or is corrupt or unwritable.
 - R11: the same page under several addresses (http/https, www, tracking parameters, a trailing slash) fills the list.
 - R12: SearXNG not running, JSON format off (403), a non-local instance, an empty result list, engines that failed.
+- R13: a quote that differs only in typography (curly quotes, dashes, line breaks, case) must still match; a
+  paraphrase or an invented quote must not, and the closest real passage must be shown.
+- R14: a syndicated copy (same story, different site chrome) must count as the same source; two different
+  articles that share a phrase must not.
 - R10: base runs (`--base`) have no `search` command; the suite must report that as failed cases, not crash.
 
 ## Decisions
@@ -91,7 +97,8 @@ Risks:
 | Embeddings | Opt-in only, through a loopback OpenAI-compatible `/v1/embeddings` URL; never downloads a model | default (AGENTS.md) |
 | Web search | On this branch as item 5 | owner (keep building on this branch, 2026-12-21) |
 | Web search backend | A local SearXNG only (`AGENTIC_SEARXNG_URL`, default http://127.0.0.1:8888); a remote instance needs `AGENTIC_SEARXNG_ALLOW_REMOTE=1` | default (queries can be private) |
-| Research recipe | Separate branch | default |
+| Research recipe | On this branch as item 6, tested on saved pages | owner ("Build it now", 2026-12-21) |
+| Recipe shape | A router recipe plus one deterministic check, `agentic-media quote-check`; no new research app | default (hyperresearch, mole and wigolo all verify quotes verbatim; last30days and hyperresearch merge copies) |
 | Adversarial review | No review, build it (2026-12-21) | owner |
 | Exact identifier query | Show only the definitions with that name and point to `refs` for callers | default (record.py flagged 49 -> 271 tokens on `check_endpoint`) |
 | Base tree without the command | Score the `rg` words route instead of failing, so the base is the route agents had | default (record.py flags a pass over a reference tool error) |
@@ -113,6 +120,9 @@ None requested (owner, 2026-12-21).
    Changed 2026-12-21: this host cannot reach Hugging Face, so no embedding model can run here. Item 4 is now the
    measurement only: `benchmarks/search/embed_eval.py` scores keyword, vector and fused ranking on the suite against
    any local `/v1/embeddings` server. Fusion goes into `agentic-code search` only after that run on the Mac wins.
+6. Research recipe: `agentic-media quote-check "QUOTE" SOURCE...` (word-for-word check with typography folded,
+   closest passage when missing, sources that are copies of one text grouped) and a router recipe (plan where to look,
+   websearch, read, extract with quotes, quote-check, count independent sources) · check: `tests.test_media_web`.
 5. `agentic-media websearch QUERY`: a local SearXNG's JSON cut to rank, title, URL and a short snippet, the same page
    under several addresses shown once, failed engines named, setup errors spelled out; router recipe, README,
    CHANGELOG; efficiency case on a fixture · check: `tests.test_media_web`, `record.py efficiency --base`.
@@ -120,6 +130,9 @@ None requested (owner, 2026-12-21).
 ## Variant paths
 | Item | Path | Test or observation |
 | --- | --- | --- |
+| 6 | R13: typography-only differences match; paraphrase and invented quotes fail with the closest passage | `test_typography_spacing_and_case_fold_but_words_do_not` (curly quotes, a line break and case match; "roughly" for "about" fails with "4 of 9" and the real passage), `test_an_invented_quote_is_not_found_anywhere`. The first run caught punctuation stuck to words (`"extension`) hiding the closest passage |
+| 6 | R14: a syndicated copy counts once; two articles sharing one phrase count twice | `test_a_syndicated_copy_counts_once_and_a_shared_phrase_in_another_story_counts_twice` (same story under two sites' navigation; a third story repeats one phrase) |
+| 6 | a source that cannot be read (404, not HTML) is reported and the rest are still checked | `test_an_unreadable_source_is_reported_and_the_rest_still_checked` (an empty page; a two-word quote is refused) |
 | 5 | R11: one page under http, https, www, utm and trailing-slash addresses shows once, with its engines merged | `test_one_page_under_several_addresses_shows_once_with_engines_merged`; `test_page_key_keeps_real_differences` (a query string, a port or another host stay apart) |
 | 5 | R12: SearXNG down, JSON off (403), remote URL refused, empty results, failed engines named | `test_json_off_down_remote_and_empty_are_clear` (also a page that is not JSON, and a blank query) |
 | 5 | output bounded by `--limit` and snippet length; tokens against the raw JSON on the fixture | `test_output_is_bounded_and_far_smaller_than_the_raw_json`; efficiency case `media: websearch`: 812 tokens against 5,536 for the raw response |
@@ -145,6 +158,7 @@ None requested (owner, 2026-12-21).
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
 - [x] 5 agentic-media websearch: a local SearXNG's results, short and de-duplicated (not yet run against a live SearXNG)
+- [x] 6 Research recipe and quote-check: quotes checked word for word, copies of one story counted once (saved pages only)
 - [x] 4 Embedding measurement: embed_eval.py scores keyword, vector and fused ranking against a local embedding server (fusion itself waits for the Mac run)
 
 ## Results
@@ -153,6 +167,7 @@ None requested (owner, 2026-12-21).
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
 | Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
 | `agentic-media websearch` from a local SearXNG, measured on a fixture | efficiency `media: websearch` 812 tokens against 5,536 raw; `record.py efficiency --base origin/ui-suite-on-main` 10/10 (base 9/10: no command); live SearXNG not reachable from this host | done on the fixture; live not verified |
+| Research recipe with word-for-word quote checks and copies counted once | `references/research.md`; `agentic-media quote-check`, 4 tests on saved pages; efficiency 10/10 and traps 15/23 as before against the base | done on saved pages; not used in a live research session |
 | Full suite and benchmarks, no regression | 677 tests: 5 fail, the same 5 on `origin/ui-suite-on-main` on this host (no ast-grep on this host, home folder name, macOS-only native vision, savings `refs` rows that need ast-grep, a diagrams timeout); `record.py search`, `efficiency`, `traps` against that base: no regression | done |
 | Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
@@ -171,4 +186,3 @@ None requested (owner, 2026-12-21).
 - `tests/test_public_hygiene` fails on this host on the base too: its home folder name matches a word the PDF fixture
   writes. Host-only, not a product problem.
 - A live `agentic-media websearch` run against a real SearXNG on the Mac: this host's network refuses search engines.
-- Local research recipe (plan sources first, verbatim quote check, merge copies): after web search lands.
