@@ -148,7 +148,7 @@ here, so the scan reads message content only and names that limit. Rejected: non
 ## Variant paths
 | Item | Path | Test or observation |
 | --- | --- | --- |
-| 1 | R1: key before a quote, at end of line, inside JSON, a URL, a `.env` line, ending in `-`; one character short | |
+| 1 | R1: key before a quote, at end of line, inside JSON, a URL, a `.env` line, ending in `-`; one character short | `test_current_api_key_families_are_tokens_and_near_misses_are_not` (fails on the old pattern: every family missed); `agentic-leaks --files` on this repo: same 6 host-only findings as before |
 | 2 | R2: malformed JSONL line; missing `message`; key in `toolUseResult` only; Grok and Codex shapes; local-model session | |
 | 2 | no key text in stdout or stderr, also with `--json` | |
 | 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | |
@@ -160,7 +160,7 @@ here, so the scan reads message content only and names that limit. Rejected: non
 `python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit.
 
 ## Status
-- [ ] 1 Key patterns
+- [x] 1 Key patterns
 - [ ] 2 agentic-usage secrets
 - [ ] 3 agentic-guard inspect (v1)
 - [ ] 4 agentic-llm doctor --context
