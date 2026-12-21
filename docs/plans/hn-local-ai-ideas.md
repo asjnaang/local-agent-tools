@@ -1,6 +1,6 @@
 # Plan: ideas from Hacker News local AI threads
 
-Branch: `hn-local-ai-ideas` from `origin/main` (1c0beff) · Started: 2026-12-21 · State: building (owner: "work on all the things you can", 2026-12-21)
+Branch: `hn-local-ai-ideas` from `origin/main` (1c0beff) · Started: 2026-12-21 · State: built; Mac checks in Results still open
 
 ## Goal
 Turn what people running local AI and coding agents reported on Hacker News between 2026-10-21 and 2026-12-21 into
@@ -20,9 +20,9 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
 | 5 | Docs | agents pick the new commands from the router skill and rules block | hygiene and docs tests |
 
 ## Done when
-- [ ] Items 1-5 are committed one per commit, each with its own check passing.
-- [ ] Full test suite, `record.py efficiency` and `record.py traps` against `origin/main` pass with no regression.
-- [ ] README, router skill, rules block, CHANGELOG and `docs/BACKLOG.md` describe what shipped and its measured limits.
+- [x] Items 1-5 are committed one per commit, each with its own check passing.
+- [x] Full test suite, `record.py efficiency` and `record.py traps` against `origin/main` pass with no regression.
+- [x] README, router skill, rules block, CHANGELOG and `docs/BACKLOG.md` describe what shipped and its measured limits.
 
 ## Analysis
 
@@ -167,7 +167,22 @@ here, so the scan reads message content only and names that limit. Rejected: non
 - [x] 5 Docs
 
 ## Results
-None yet.
+Checked 2026-12-21 on the cloud host (Linux, Python 3.12 venv; no MLX, no session logs, no OCR):
+- Done when 1, items committed one per commit: b3be547 (keys), 20764f5 (secrets), 9559f39 (inspect),
+  8485355 (context fit), d724e66 (docs); each item's own tests listed in Variant paths pass.
+- Done when 2: full suite 700 tests, the same 6 host-only failures as `origin/main` and nothing new (base 686 tests:
+  `test_native` needs macOS, `test_public_hygiene` reads this host's home folder in `tests/pdf_fixture.py:29`,
+  `test_search_bench` needs full history, plus three tools missing here). `record.py efficiency --base origin/main`:
+  10/10, 1,438 tokens, same as base, no regressions. `record.py traps --base origin/main`: 16/24 against 15/24, the
+  new `guard: sent folder` case passes, no regressions (the other 8 need OCR, media or ast-grep, missing here).
+- Done when 3: README, router skill, rules block (one row), `references/code.md`, `local-llm` skill, catalog,
+  CHANGELOG and `docs/BACKLOG.md` updated.
+- `inspect` on ten popular repositories: nine clean; the MCP servers repository has a real Claude Code
+  `SessionStart` hook. On a security tool's repository it lists 15 lines that run decoded payloads; they are that
+  tool's own test vectors, which is what the check is meant to show.
+- Not verified here: the Metal budget from `mx.device_info()` and peak memory of the default model at 32k and 64k
+  (needs the Mac); `secrets` on real Claude, Codex and Grok logs (none on this host; fixtures follow the shapes the
+  existing parsers read); whether each agent asks for workspace trust before running project hooks or MCP servers.
 
 ## Left for later
 - **`inspect` install and trust vectors** (npm lifecycle scripts incl. `prepublish`, `.yarnrc.yml` `yarnPath`,
