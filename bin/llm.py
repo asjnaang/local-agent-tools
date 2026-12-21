@@ -6,7 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from llm_common import hub_cache, redact
+from llm_common import hub_cache, llm_home, redact
+from llm_context import context_fit, fit_text
 from llm_compact import SCHEMA, compact, validate_compact
 from llm_eval import score_files
 from llm_generate import generate_json
@@ -20,7 +21,10 @@ DEFAULT_SUITE = Path(__file__).resolve().parents[1] / "benchmarks/compact/cases"
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agentic-llm")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor")
+    doc = sub.add_parser("doctor", help="runtime and model checks; with --context, whether that context fits in memory")
+    doc.add_argument("--context", type=int, help="tokens to check (prints a memory estimate; exit 1 when it does not fit)")
+    doc.add_argument("--model", help="hub id or snapshot folder (default: the agent model the roster recommends here)")
+    doc.add_argument("--kv-bits", type=int, choices=[4, 8, 16], help="KV cache bits (default: the model's kv_config.json, else 16)")
     roster = sub.add_parser("roster")
     roster.add_argument("--ram-gb", type=int)
     roster.add_argument("--task", choices=["compact", "extract", "classify", "rewrite", "agent", "vision", "video"], default="compact")
@@ -114,7 +118,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parser().parse_args(argv)
         exit_code = 0
-        if args.command == "doctor":
+        if args.command == "doctor" and args.context:
+            ram = detect_ram_gb()
+            model = args.model or recommend(ram, "agent")["recommended"]
+            result = context_fit(model, args.context, hub_cache(), args.kv_bits,
+                                 llm_home() / ".venv/bin/python", ram)
+            result["summary"] = fit_text(result)
+            exit_code = 0 if result["fits"] else 1
+        elif args.command == "doctor":
             result = doctor()
         elif args.command == "roster":
             result = load_roster()

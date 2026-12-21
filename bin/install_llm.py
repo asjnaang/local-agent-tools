@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402
-MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py')
+MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py', 'llm_context.py')
 SKILLS = ('local-llm', 'local-compact', 'local-compact-test')
 
 

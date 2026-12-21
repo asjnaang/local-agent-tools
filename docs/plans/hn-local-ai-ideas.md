@@ -154,8 +154,8 @@ here, so the scan reads message content only and names that limit. Rejected: non
 | 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | `InspectTests.test_ordinary_repos_are_clean`; 10 popular repos (express, requests, flask, axios, got, husky, fastapi, MCP servers, vscode-remote-try-node, prettier): 9 clean, 1 true finding (a `SessionStart` hook in the MCP servers repo) |
 | 3 | R5: hook mode with no arguments still reads stdin and answers as before | `InspectTests.test_hook_mode_without_arguments_still_reads_stdin` and the 12 existing `GuardTests` unchanged |
 | 3 | symlink out of DIR; `include.path` outside DIR; invalid JSON settings; not a git folder | `test_links_out_of_the_folder_bad_json_and_odd_git_layouts` (also a `.git` file pointing out and a bare repo); `test_every_auto_run_vector_is_listed_and_nothing_runs` (a marker file proves nothing ran); traps case `guard: sent folder` |
-| 4 | R4: hybrid fixture KV at 32k and 64k-32k against hand numbers; dense and sliding-window fixtures; `kv_config.json` bits | |
-| 4 | model not downloaded; config without KV fields | |
+| 4 | R4: hybrid fixture KV at 32k and 64k-32k against hand numbers; dense and sliding-window fixtures; `kv_config.json` bits | `tests.test_llm_context` (640 MiB at 32k and +640 MiB to 64k; quantized 4-bit with group overhead and the 5000-token start; dense, sliding-window and interval configs; largest fit at the exact edge) |
+| 4 | model not downloaded; config without KV fields | `test_snapshot_fit_largest_context_and_missing_model`, `test_cli_prints_json_with_a_summary_and_exits_on_the_fit`, `test_dense_and_sliding_window_configs` (ValueError) |
 
 `python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit.
 
@@ -163,7 +163,7 @@ here, so the scan reads message content only and names that limit. Rejected: non
 - [x] 1 Key patterns
 - [x] 2 agentic-usage secrets
 - [x] 3 agentic-guard inspect (v1)
-- [ ] 4 agentic-llm doctor --context
+- [x] 4 agentic-llm doctor --context
 - [ ] 5 Docs
 
 ## Results
