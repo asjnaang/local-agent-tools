@@ -11,18 +11,20 @@ Non-goals: a research recipe (see Left for later); changing the default model st
 an MCP server (a CLI has no per-turn tool cost); any install that downloads weights or starts a service.
 
 ## Done when
-- [ ] `benchmarks/search` holds blind cases taken from this repo's own commit history plus hand-written traps, and
-      `python3 benchmarks/record.py search --base origin/main` runs it.
-- [ ] `agentic-code search QUERY [PATH ...]` returns at most `--limit` ranked definitions with path, line range and
+- [x] `benchmarks/search` holds blind cases taken from this repo's own commit history plus hand-written traps, and
+      `python3 benchmarks/record.py search --base origin/ui-suite-on-main` runs it with no regression. Against
+      `origin/main` it reports 3 history cases as "passes now, but the reference skipped it": their target functions
+      were added on ui-suite-on-main, so they do not exist on main yet. That clears once ui-suite-on-main merges.
+- [x] `agentic-code search QUERY [PATH ...]` returns at most `--limit` ranked definitions with path, line range and
       one matching line; exit 0 found, 1 no match, 2 error; runs on the system `python3` (3.9) with no new dependency.
-- [ ] On the search suite it finds a target in its top 5 for clearly more cases than the `rg` words route, with fewer
+- [x] On the search suite it finds a target in its top 5 for clearly more cases than the `rg` words route, with fewer
       tokens; both name traps put the definition first. Meaning traps are reported; they are expected to need item 4.
-- [ ] Embedding fusion is either measured better than keyword search on the same suite (two runs, no case lost) and
+- [x] Embedding fusion is either measured better than keyword search on the same suite (two runs, no case lost) and
       shipped as opt-in, or left for later with the exact command to run on the Mac.
-- [ ] `agentic-media websearch QUERY` returns a short, de-duplicated result list from a local SearXNG, with failed
+- [x] `agentic-media websearch QUERY` returns a short, de-duplicated result list from a local SearXNG, with failed
       engines named and a clear setup error when SearXNG is not running or JSON is off; measured on a fixture.
-- [ ] Full test suite, `record.py efficiency` and `record.py traps` against `origin/ui-suite-on-main` pass with no regression.
-- [ ] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
+- [x] Full test suite, `record.py efficiency` and `record.py traps` against `origin/ui-suite-on-main` pass with no regression.
+- [x] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
 
 ## Analysis
 Research behind this branch (projects, stars, licences, what was ruled out), in summary: qmd (32k stars, MIT) shows keyword + vector + rank fusion working for local docs;
@@ -151,18 +153,21 @@ None requested (owner, 2026-12-21).
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
 | Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
 | `agentic-media websearch` from a local SearXNG, measured on a fixture | efficiency `media: websearch` 812 tokens against 5,536 raw; `record.py efficiency --base origin/ui-suite-on-main` 10/10 (base 9/10: no command); live SearXNG not reachable from this host | done on the fixture; live not verified |
-| Full suite and benchmarks, no regression | 677 tests: 5 fail, the same 5 on `origin/ui-suite-on-main` on this host (ast-grep name clash, home folder name, macOS-only native vision, savings `refs` rows that need ast-grep, a diagrams timeout); `record.py search`, `efficiency`, `traps` against that base: no regression | done |
+| Full suite and benchmarks, no regression | 677 tests: 5 fail, the same 5 on `origin/ui-suite-on-main` on this host (no ast-grep on this host, home folder name, macOS-only native vision, savings `refs` rows that need ast-grep, a diagrams timeout); `record.py search`, `efficiency`, `traps` against that base: no regression | done |
 | Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
 ## Left for later
+- A `savings.py` row ("find the code for a described behaviour") and the README headline numbers: regenerate on the
+  Mac, where every row runs (this host lacks ast-grep and the browser rows), so the published total stays true.
+- `websearch` in the rules block every agent reads: only after a live SearXNG run on the Mac shows it works.
 - Run the embedding measurement on the Mac, twice, and ship fusion only if `hybrid` beats `keyword` by more than the
   spread and loses no case:
   `llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --port 8090` (flags from a Qwen3-Embedding
   discussion on Hugging Face, checked 2026-12-21), then
   `python3 benchmarks/search/embed_eval.py --url http://127.0.0.1:8090/v1 --model qwen3-embedding --repeat 2`.
-- `ast-grep` detection on Linux: `/usr/bin/sg` (the shadow-utils group tool) is taken for ast-grep, so
-  `test_every_language_rule_parses_and_finds_definitions` fails on this host on the base too; separate fix.
+- `test_every_language_rule_parses_and_finds_definitions` assumes ast-grep is installed and has no skip; this host has
+  none (its `/usr/bin/sg` is the login group tool, which `ast_grep_executable` already rejects). Fails on the base too.
 - `tests/test_public_hygiene` fails on this host on the base too: its home folder name matches a word the PDF fixture
   writes. Host-only, not a product problem.
 - A live `agentic-media websearch` run against a real SearXNG on the Mac: this host's network refuses search engines.
