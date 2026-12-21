@@ -16,7 +16,7 @@ import warnings
 from media_common import BASE, bounded, cache_json, source
 import media_pdf
 
-EXTRACTOR = 'web1'  # bump when extraction output changes; old caches are then ignored
+EXTRACTOR = 'web2'  # bump when extraction output changes; old caches are then ignored
 MAX_BYTES = 20 * 1024 * 1024  # larger downloads are cut and flagged, never silently
 SECTION_CHARS = 3000  # search unit; a match's offset still points into the whole text
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
@@ -68,6 +68,12 @@ def extract(raw, charset=None):
         raw = b''
     import lxml.etree
     import lxml.html
+    if not charset and b'charset' not in raw[:4096].lower():
+        try:  # no header or meta names a charset: valid UTF-8 is UTF-8 (lxml would read it as Latin-1)
+            raw.decode('utf-8')
+            charset = 'utf-8'
+        except UnicodeDecodeError:
+            pass
     try:
         parser = lxml.html.HTMLParser(encoding=charset) if charset else None
         tree = lxml.html.document_fromstring(raw, parser=parser)

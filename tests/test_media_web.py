@@ -328,6 +328,22 @@ class QuoteCheckTest(unittest.TestCase):
         self.assertEqual(out['independent_sources'], 2)
         self.assertEqual([sorted(Path(p).name for p in g) for g in out['copies']], [['a.html', 'copy.html']])
 
+    def test_utf8_without_a_declared_charset_reads_as_utf8_from_a_file_and_a_server(self):
+        bare = page(STORY, 'citypaper').replace('<meta charset="utf-8">', '')
+        (self.tmp / 'bare.html').write_text(bare, encoding='utf-8')
+        server = Server(bare.encode('utf-8'), content_type='text/html')  # no charset in the header either
+        self.addCleanup(server.close)
+        for source in (self.tmp / 'bare.html', server.url):
+            code, out = media('quote-check', 'the \u201cextension will cost about 4 million a year\u201d', source,
+                              home=self.tmp / 'home')
+            self.assertEqual(code, 0, out)
+            self.assertTrue(out['sources'][0]['found'], out['sources'][0])
+            self.assertIn('\u201cextension', out['sources'][0]['text'])
+        latin = page('<p>Caf\xe9 prices rose by a third over the winter months.</p>', 'x').replace('<meta charset="utf-8">', '')
+        (self.tmp / 'latin.html').write_bytes(latin.encode('latin-1'))
+        code, out = media('quote-check', 'Caf\xe9 prices rose by a third', self.tmp / 'latin.html', home=self.tmp / 'home')
+        self.assertTrue(out['sources'][0]['found'], out)
+
     def test_an_unreadable_source_is_reported_and_the_rest_still_checked(self):
         (self.tmp / 'empty.html').write_text('<html><body></body></html>')
         code, out = self.check('voted on Tuesday to extend the night bus service', 'empty.html', 'a.html')
