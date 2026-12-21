@@ -68,6 +68,7 @@ hunt; a sandbox or firewall (the harness's job); any install that downloads weig
 | Build order | 1 key patterns, 2 session secrets (needs 1), 3 inspect (runs only), 4 context estimator, 5 docs | owner's reviewer, accepted |
 | `inspect` scope | v1 reports only what runs without an install or trust step, plus code that runs decoded payloads; install scripts, `.envrc`, VS Code tasks, `conftest.py` and long base64 move to Left for later | owner's reviewer, accepted (R3) |
 | `secrets --since` | a date (YYYY-MM-DD) like every other `agentic-usage` subcommand; default 30 days ago | owner's reviewer, accepted |
+| `--context` KV bits | 16-bit unless `--kv-bits`; a shipped `kv_config.json` is reported only, because plain mlx-lm 0.32 does not apply it | owner's agent's Mac measurement |
 | Key shapes | lengths and suffixes from gitleaks' rules (MIT), ended by `(?![\w-])` | owner's reviewer, accepted |
 | Plan check | `python3 <branch-loop skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` passes (exit 0, 2026-12-21, on the cloud host after the owner's skills were linked) | default |
 
@@ -85,6 +86,13 @@ added; argv parsed before stdin; `--since` as a date; Grok text from `chat_histo
 `max_recommended_working_set_size`; the 15%-of-total Mac check replaced by KV-only checks (R4); risks R1-R5 added.
 Adjusted: the reviewer's "prefer Claude api-request lines" is not built: no such lines were available to test
 here, so the scan reads message content only and names that limit. Rejected: none.
+Third review, the owner's agent cross-checking PR #12 on the Mac (2026-12-21), all accepted: the traps case read the
+terminal under base tools (now given empty stdin); `inspect` followed a `.git` link out of the folder and crashed, and
+missed a hook that is a link (both fixed and tested); the context estimate grew 0.22 GiB from 32k to 64k where peak
+memory grew 2.69 GiB (now counts one prefill chunk's attention and assumes 16-bit KV, since plain mlx-lm ignores
+`kv_config.json`); a key header alone counted as a private key in `secrets` (now needs the key body); minified files
+gave a false positive (now skipped and counted); `inspect --help` exited 2; Stripe `_prod_` keys were missed. The
+Slack `xoxe.xoxp-` token it named is already found by the older `xoxp-` rule.
 
 ## Items (one commit each)
 1. **Key patterns.** Add to `PATTERNS['token']` in `bin/agentic_leaks.py`, with gitleaks' lengths and suffixes:
@@ -150,11 +158,15 @@ here, so the scan reads message content only and names that limit. Rejected: non
 | --- | --- | --- |
 | 1 | R1: key before a quote, at end of line, inside JSON, a URL, a `.env` line, ending in `-`; one character short | `test_current_api_key_families_are_tokens_and_near_misses_are_not` (fails on the old pattern: every family missed); `agentic-leaks --files` on this repo: same 6 host-only findings as before |
 | 2 | R2: malformed JSONL line; missing `message`; key in `toolUseResult` only; Grok and Codex shapes; local-model session | `SecretsTests.test_finds_keys_in_sent_content_only_with_place_and_rule` (a bad line, a `toolUseResult`-only key, an image block and a Codex `event_msg` copy are not reported; Claude, Codex, Grok and a local session are); `test_no_logs_or_no_keys_is_a_clean_exit` |
+| 2 | a private-key header alone vs a header with its body | `test_finds_keys_in_sent_content_only_with_place_and_rule` (session k1: header in the user message not reported, header and body reported) |
 | 2 | no key text in stdout or stderr, also with `--json`; `--since` and `--cwd` | `run_secrets` asserts on every call; `test_since_and_cwd_filter_and_text_names_the_rotation`; a 200 MB generated log scanned in 5.9 s on the cloud host |
 | 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | `InspectTests.test_ordinary_repos_are_clean`; 10 popular repos (express, requests, flask, axios, got, husky, fastapi, MCP servers, vscode-remote-try-node, prettier): 9 clean, 1 true finding (a `SessionStart` hook in the MCP servers repo) |
 | 3 | R5: hook mode with no arguments still reads stdin and answers as before | `InspectTests.test_hook_mode_without_arguments_still_reads_stdin` and the 12 existing `GuardTests` unchanged |
+| 3 | `.git` linked out of DIR; a hook that is a link inside or outside DIR; minified files; `--help` | `test_symlinked_git_folder_and_hooks`, `test_minified_files_are_skipped_and_counted_and_help_works` |
+| 3 | traps case with an open terminal under base tools | `record.py traps --base origin/main` with stdin held open by a pipe: before the fix the base side timed out and exited 2; after it, 16/24 against 15/24 |
 | 3 | symlink out of DIR; `include.path` outside DIR; invalid JSON settings; not a git folder | `test_links_out_of_the_folder_bad_json_and_odd_git_layouts` (also a `.git` file pointing out and a bare repo); `test_every_auto_run_vector_is_listed_and_nothing_runs` (a marker file proves nothing ran); traps case `guard: sent folder` |
 | 4 | R4: hybrid fixture KV at 32k and 64k-32k against hand numbers; dense and sliding-window fixtures; `kv_config.json` bits | `tests.test_llm_context` (640 MiB at 32k and +640 MiB to 64k; quantized 4-bit with group overhead and the 5000-token start; dense, sliding-window and interval configs; largest fit at the exact edge) |
+| 4 | Mac measurement: 32k and 64k peak memory and their difference | `test_prefill_scores_and_the_mac_measurement` (24.80 and 27.49 GiB within 2%, +2.69 GiB within 5%; the KV-only estimate it replaces grew 0.22 GiB); fixture checked against the default model's published config (16 query heads, 2 KV heads of 256, 30 linear and 10 full-attention layers) |
 | 4 | model not downloaded; config without KV fields | `test_snapshot_fit_largest_context_and_missing_model`, `test_cli_prints_json_with_a_summary_and_exits_on_the_fit`, `test_dense_and_sliding_window_configs` (ValueError) |
 
 `python3 <skill>/scripts/plan_check.py docs/plans/hn-local-ai-ideas.md` must pass before each item commit.
@@ -188,6 +200,13 @@ Checked 2026-12-21 on the cloud host (Linux, Python 3.12 venv; no MLX, no sessio
   print 2-33 more tokens: the suite searches the live `bin/` and `scripts/`, so any added definition changes what
   ranks 6-10 and the match counts in the header (case 2873eac: only results 6-10 and the header differ). The tool
   did not change; owner decision on pinning the search corpus is in Left for later.
+- On the owner's Mac (their agent, 2026-12-21): full suite on the branch with only a lock collision from parallel
+  runs failing (passes alone); efficiency 10/10, 1,438 tokens as on main; traps 27/27 against 26/27;
+  `check-fresh-install.sh --like-new-mac` passes; all `bin/` files import on Python 3.9; hook mode unchanged on three
+  events. `doctor --context` there: budget 51.84 GiB from Metal's recommended working set. mlx-lm 0.32.0 with FP16
+  KV: peak 24.80 GiB at 32k, 27.49 GiB at 64k. `secrets --since 2026-11-21`: 166 files in 4 s, one real token found
+  (the owner was told to rotate it), two header-only private-key false positives (fixed), one AWS key id inside a
+  presigned URL. `inspect` over 10 local repos: findings real except one minified file (fixed).
 - Not verified here: the Metal budget from `mx.device_info()` and peak memory of the default model at 32k and 64k
   (needs the Mac); `secrets` on real Claude, Codex and Grok logs (none on this host; fixtures follow the shapes the
   existing parsers read); whether each agent asks for workspace trust before running project hooks or MCP servers.

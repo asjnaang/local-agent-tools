@@ -19,8 +19,8 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   commits whose test fails at the parent, diff answers, fixed sampling) decides whether spec'd single-function edits
   move from the cloud to the local model; the owner sets the pass rate. Plan details are in the plan's Left for later.
 - **8-bit KV cache on the GGUF route**: a promotion candidate under the benchmark rule, never a default change alone.
-- **`agentic-llm doctor --context` against measured peak memory** on the Mac (`mx.get_peak_memory()` at 32k and 64k
-  with the default model): a one-off note, not a gate; prefill memory is not in the estimate yet.
+- **`agentic-llm doctor --context` with quantized KV**: measured with FP16 KV on the Mac (within 1% at 32k and 64k); a
+  run with `optiq serve` and its `kv_config.json` is still to measure before `--kv-bits 4` can be trusted.
 
 ## Candidates measured, not built yet (2026-12-15)
 
