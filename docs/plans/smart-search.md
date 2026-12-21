@@ -85,6 +85,9 @@ Risks:
   paraphrase or an invented quote must not, and the closest real passage must be shown.
 - R14: a syndicated copy (same story, different site chrome) must count as the same source; two different
   articles that share a phrase must not.
+- R15: a page that declares no charset (no header, no meta) and is UTF-8 is read as Latin-1, so a quote with curly
+  marks or accents is never found. Found by running the installed tools against a local server, 2026-12-21.
+- R16: CI runners have no ripgrep, so the benchmark's reference route must not need it.
 - R10: base runs (`--base`) have no `search` command; the suite must report that as failed cases, not crash.
 
 ## Decisions
@@ -120,6 +123,8 @@ None requested (owner, 2026-12-21).
    Changed 2026-12-21: this host cannot reach Hugging Face, so no embedding model can run here. Item 4 is now the
    measurement only: `benchmarks/search/embed_eval.py` scores keyword, vector and fused ranking on the suite against
    any local `/v1/embeddings` server. Fusion goes into `agentic-code search` only after that run on the Mac wins.
+7. Web text: a page with no declared charset that is valid UTF-8 is read as UTF-8 · check: `tests.test_media_web`.
+8. CI runs `record.py search --base`; the reference route is plain Python over tracked files · check: run.py twice.
 6. Research recipe: `agentic-media quote-check "QUOTE" SOURCE...` (word-for-word check with typography folded,
    closest passage when missing, sources that are copies of one text grouped) and a router recipe (plan where to look,
    websearch, read, extract with quotes, quote-check, count independent sources) · check: `tests.test_media_web`.
@@ -130,6 +135,8 @@ None requested (owner, 2026-12-21).
 ## Variant paths
 | Item | Path | Test or observation |
 | --- | --- | --- |
+| 7 | R15: UTF-8 page with no declared charset, from a file and from a server; a Latin-1 page still reads as Latin-1 | `test_utf8_without_a_declared_charset_reads_as_utf8_from_a_file_and_a_server`: fails on the old code ("6 of 9", mojibake in the closest passage), passes now; extractor version bumped so old cached text is not reused |
+| 8 | R16: the reference route runs without ripgrep and matches it | same score on repeated runs (1/51); on one query 110,170 characters against rg's 110,199 (rg also reads untracked files); `tests.test_search_bench` passes |
 | 6 | R13: typography-only differences match; paraphrase and invented quotes fail with the closest passage | `test_typography_spacing_and_case_fold_but_words_do_not` (curly quotes, a line break and case match; "roughly" for "about" fails with "4 of 9" and the real passage), `test_an_invented_quote_is_not_found_anywhere`. The first run caught punctuation stuck to words (`"extension`) hiding the closest passage |
 | 6 | R14: a syndicated copy counts once; two articles sharing one phrase count twice | `test_a_syndicated_copy_counts_once_and_a_shared_phrase_in_another_story_counts_twice` (same story under two sites' navigation; a third story repeats one phrase) |
 | 6 | a source that cannot be read (404, not HTML) is reported and the rest are still checked | `test_an_unreadable_source_is_reported_and_the_rest_still_checked` (an empty page; a two-word quote is refused) |
@@ -154,6 +161,8 @@ None requested (owner, 2026-12-21).
 `python3 <skill>/scripts/plan_check.py docs/plans/smart-search.md` must pass before each item commit.
 
 ## Status
+- [x] 7 Web text: UTF-8 pages that declare no charset are read as UTF-8
+- [ ] 8 Search benchmark in CI, reference route without ripgrep
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
