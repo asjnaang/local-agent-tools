@@ -2,10 +2,13 @@
 
 `web` accepts a URL or a saved .html file. The text is indexed with the PDFs, so `search` finds it and each
 match cites the page URL and the character offset that `web TARGET --offset N` reads from.
+`websearch QUERY` asks a local SearXNG (JSON format on) and returns a short result list; `web URL` reads one.
 """
 import hashlib
 import json
+import os
 import urllib.error
+import urllib.parse
 import urllib.request
 import warnings
 
@@ -17,6 +20,10 @@ MAX_BYTES = 20 * 1024 * 1024  # larger downloads are cut and flagged, never sile
 SECTION_CHARS = 3000  # search unit; a match's offset still points into the whole text
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 HTML_TYPES = ('text/html', 'application/xhtml+xml')
+SEARXNG_URL = 'http://127.0.0.1:8888'  # SearXNG's own default port; its Docker image publishes 8080
+SEARXNG_SETUP = ('Start a local SearXNG with JSON on (settings.yml: search: formats: [html, json]) and set '
+                 'AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
 
@@ -177,3 +184,87 @@ def search_web(query, target, limit=5, chars=600):
             **{k: out[k] for k in ('stale', 'fetch_error', 'warning', 'download_truncated') if k in out},
             'coverage_note': 'Main text only: navigation, headers, footers and scripts were removed.',
             'next': 'web TARGET --offset N reads on from a match.'}
+
+
+def page_key(url):
+    """One key for one page: scheme, a leading www., a trailing slash, the fragment and tracking parameters dropped."""
+    parts = urllib.parse.urlsplit(url.strip())
+    host = (parts.hostname or '').lower()
+    host = host[4:] if host.startswith('www.') else host
+    if parts.port and parts.port not in (80, 443):
+        host += f':{parts.port}'
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if not k.lower().startswith(TRACKING)]
+    return host + (parts.path.rstrip('/') or '/') + ('?' + urllib.parse.urlencode(sorted(query)) if query else '')
+
+
+def web_search(query, limit=8, chars=240, time_range=None, language=None, url=None):
+    """A local SearXNG's results, cut to rank, title, URL, snippet and engines; one page under several addresses
+    shows once with its engines merged. Engines that failed are named, never hidden."""
+    bounded(limit, maximum=30)
+    bounded(chars, minimum=40, maximum=1000)
+    if not query.strip():
+        raise ValueError('Empty query')
+    from llm_client import is_loopback
+    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or SEARXNG_URL).rstrip('/')
+    parts = urllib.parse.urlsplit(base)
+    if parts.scheme not in ('http', 'https') or parts.username or parts.password:
+        raise ValueError(f'Unsupported SearXNG URL: {base}')
+    if not is_loopback(base) and os.environ.get('AGENTIC_SEARXNG_ALLOW_REMOTE') != '1':
+        raise ValueError(f'Refusing a non-local SearXNG ({parts.hostname}): it would see every query. '
+                         'Set AGENTIC_SEARXNG_ALLOW_REMOTE=1 only if you mean to send them there.')
+    params = {'q': query, 'format': 'json', 'categories': 'general'}
+    if time_range:
+        params['time_range'] = time_range
+    if language:
+        params['language'] = language
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if is_loopback(base) else \
+        urllib.request.build_opener()
+    request = urllib.request.Request(base + '/search?' + urllib.parse.urlencode(params),
+                                     headers={'User-Agent': 'agentic-media/1 (+local search)',
+                                              'Accept': 'application/json'})
+    try:
+        with opener.open(request, timeout=60) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 403:
+            raise ValueError(f'SearXNG at {base} refused format=json (HTTP 403): add json to search: formats: '
+                             'in its settings.yml and restart it') from None
+        raise ValueError(f'HTTP {error.code} from SearXNG at {base}') from None
+    except (urllib.error.URLError, OSError) as error:
+        raise ConnectionError(f'No SearXNG at {base} ({getattr(error, "reason", error)}). {SEARXNG_SETUP}') from None
+    except ValueError:
+        raise ValueError(f'SearXNG at {base} did not answer JSON. {SEARXNG_SETUP}') from None
+    pages, order = {}, []
+    for row in data.get('results') or []:
+        link = row.get('url')
+        if not link:
+            continue
+        key = page_key(link)
+        engines = row.get('engines') or ([row['engine']] if row.get('engine') else [])
+        if key in pages:
+            seen = pages[key]
+            seen['engines'] = sorted(set(seen['engines']) | set(engines))
+            seen['addresses'] += 1
+            continue
+        snippet = ' '.join(str(row.get('content') or '').split())
+        pages[key] = {'title': ' '.join(str(row.get('title') or '').split()), 'url': link,
+                      'snippet': snippet[:chars] + ('…' if len(snippet) > chars else ''),
+                      'engines': sorted(set(engines)), 'addresses': 1,
+                      **({'published': str(row['publishedDate'])[:10]} if row.get('publishedDate') else {})}
+        order.append(key)
+    results = []
+    for rank, key in enumerate(order[:limit], 1):
+        page = pages[key]
+        if page['addresses'] == 1:
+            page.pop('addresses')
+        results.append({'rank': rank, **page})
+    failed = [f'{name}: {why}' for name, why in (data.get('unresponsive_engines') or [])]
+    answers = [' '.join(str(a.get('answer') if isinstance(a, dict) else a).split())[:chars]
+               for a in (data.get('answers') or [])][:2]
+    return {'query': query, 'results': results, 'more_results': max(0, len(order) - limit),
+            **({'answers': answers} if answers else {}),
+            **({'failed_engines': failed} if failed else {}),
+            **({'warning': 'No results; ' + ('every engine failed.' if failed and not order else
+                                            'try other words.')} if not order else {}),
+            'next': 'web URL reads one result as main text; search "terms" --file URL finds one fact in it.'}

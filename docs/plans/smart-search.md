@@ -7,7 +7,7 @@ Let an agent find the code for a described behaviour ("where do we refuse a mode
 call that returns a few ranked definitions, instead of grepping the words and reading long output. Measure it on
 queries nobody wrote for it, and add meaning-based (embedding) search only if it beats keyword search there.
 
-Non-goals: web search (SearXNG) and a research recipe (see Left for later); changing the default model stack;
+Non-goals: a research recipe (see Left for later); changing the default model stack;
 an MCP server (a CLI has no per-turn tool cost); any install that downloads weights or starts a service.
 
 ## Done when
@@ -19,6 +19,8 @@ an MCP server (a CLI has no per-turn tool cost); any install that downloads weig
       tokens; both name traps put the definition first. Meaning traps are reported; they are expected to need item 4.
 - [ ] Embedding fusion is either measured better than keyword search on the same suite (two runs, no case lost) and
       shipped as opt-in, or left for later with the exact command to run on the Mac.
+- [ ] `agentic-media websearch QUERY` returns a short, de-duplicated result list from a local SearXNG, with failed
+      engines named and a clear setup error when SearXNG is not running or JSON is off; measured on a fixture.
 - [ ] Full test suite, `record.py efficiency` and `record.py traps` against `origin/ui-suite-on-main` pass with no regression.
 - [ ] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
 
@@ -52,6 +54,15 @@ Measured before building (throwaway scripts, 2026-12-21, this tree):
 - The committed suite (`make_cases.py`, which keeps `main` out of targets but keeps the commit when another
   function remains) has 46 history cases; with the 5 traps the `rg` route (output sorted by path, so runs repeat) scores 1 of 51.
 
+Web search (added 2026-12-21, owner: keep building on this branch):
+- SearXNG's JSON response (`searx/webutils.py:get_json_response`, read at searxng 7338ddb) is `query`, `results`,
+  `answers`, `corrections`, `infoboxes`, `suggestions` and `unresponsive_engines` as `[engine, message]` pairs; a
+  result carries `url`, `title`, `content`, `engines`, `positions`, `score`, `publishedDate`
+  (`searx/result_types/_base.py`). JSON is off by default (`search.formats: [html]` in `settings.yml`), and a format
+  that is off answers 403. The default port in `settings.yml` is 8888 (the Docker image publishes 8080, the same as
+  `SIDEKICK_PORT`'s default).
+- Reuse: `media_web.web_page` reads a result's page; `llm_client.is_loopback` for the local-only check.
+
 Risks:
 - R1: the blind cases favour keyword search, because a commit subject often reuses words of the code it changed.
   Traps with no shared words are needed before any claim about embeddings.
@@ -64,6 +75,8 @@ Risks:
   and a shrunken run must fail `--min-cases`.
 - R8: a file that does not parse, an unsupported language, an empty query or a query of only stop words.
 - R9: the cache is shared by two checkouts with the same folder name, or is corrupt or unwritable.
+- R11: the same page under several addresses (http/https, www, tracking parameters, a trailing slash) fills the list.
+- R12: SearXNG not running, JSON format off (403), a non-local instance, an empty result list, engines that failed.
 - R10: base runs (`--base`) have no `search` command; the suite must report that as failed cases, not crash.
 
 ## Decisions
@@ -74,7 +87,9 @@ Risks:
 | Index cache | One JSON file per resolved set of search folders under the user cache dir, entries keyed by path, size and mtime | default |
 | Benchmark cases | Frozen JSON generated from commit history by a committed script, plus hand traps | default |
 | Embeddings | Opt-in only, through a loopback OpenAI-compatible `/v1/embeddings` URL; never downloads a model | default (AGENTS.md) |
-| Web search, research recipe | Separate branches after this one | default |
+| Web search | On this branch as item 5 | owner (keep building on this branch, 2026-12-21) |
+| Web search backend | A local SearXNG only (`AGENTIC_SEARXNG_URL`, default http://127.0.0.1:8888); a remote instance needs `AGENTIC_SEARXNG_ALLOW_REMOTE=1` | default (queries can be private) |
+| Research recipe | Separate branch | default |
 | Adversarial review | No review, build it (2026-12-21) | owner |
 | Exact identifier query | Show only the definitions with that name and point to `refs` for callers | default (record.py flagged 49 -> 271 tokens on `check_endpoint`) |
 | Base tree without the command | Score the `rg` words route instead of failing, so the base is the route agents had | default (record.py flags a pass over a reference tool error) |
@@ -96,10 +111,16 @@ None requested (owner, 2026-12-21).
    Changed 2026-12-21: this host cannot reach Hugging Face, so no embedding model can run here. Item 4 is now the
    measurement only: `benchmarks/search/embed_eval.py` scores keyword, vector and fused ranking on the suite against
    any local `/v1/embeddings` server. Fusion goes into `agentic-code search` only after that run on the Mac wins.
+5. `agentic-media websearch QUERY`: a local SearXNG's JSON cut to rank, title, URL and a short snippet, the same page
+   under several addresses shown once, failed engines named, setup errors spelled out; router recipe, README,
+   CHANGELOG; efficiency case on a fixture · check: `tests.test_media_web`, `record.py efficiency --base`.
 
 ## Variant paths
 | Item | Path | Test or observation |
 | --- | --- | --- |
+| 5 | R11: one page under http, https, www, utm and trailing-slash addresses shows once, with its engines merged | `test_one_page_under_several_addresses_shows_once_with_engines_merged`; `test_page_key_keeps_real_differences` (a query string, a port or another host stay apart) |
+| 5 | R12: SearXNG down, JSON off (403), remote URL refused, empty results, failed engines named | `test_json_off_down_remote_and_empty_are_clear` (also a page that is not JSON, and a blank query) |
+| 5 | output bounded by `--limit` and snippet length; tokens against the raw JSON on the fixture | `test_output_is_bounded_and_far_smaller_than_the_raw_json`; efficiency case `media: websearch`: 812 tokens against 5,536 for the raw response |
 | 1 | R1: traps whose words are absent from the target | `test_meaning_traps_share_no_word_stem_with_their_target` (it caught two drafts that shared `addre` and `file`) |
 | 1 | R7: a case whose target no longer exists is skipped, counted, and `--min-cases` fails a shrunken run | `test_a_vanished_target_is_skipped_not_passed`, `test_a_shrunken_run_fails_min_cases`, `test_every_target_exists_in_this_tree` |
 | 1 | R10: base tree without the command: cases fail with a reason, the runner exits cleanly | Changed to: without the command the runner scores the `rg` words route (what an agent had), so `--base` compares search with grep. Observed on this tree before item 2: `route=rg correct=1/51`; rg runs with `--sort path` because its default order changed the score between runs (2 then 3 of 51) |
@@ -121,6 +142,7 @@ None requested (owner, 2026-12-21).
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
+- [x] 5 agentic-media websearch: a local SearXNG's results, short and de-duplicated (not yet run against a live SearXNG)
 - [x] 4 Embedding measurement: embed_eval.py scores keyword, vector and fused ranking against a local embedding server (fusion itself waits for the Mac run)
 
 ## Results
@@ -128,6 +150,8 @@ None requested (owner, 2026-12-21).
 | --- | --- | --- |
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
 | Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
+| `agentic-media websearch` from a local SearXNG, measured on a fixture | efficiency `media: websearch` 812 tokens against 5,536 raw; `record.py efficiency --base origin/ui-suite-on-main` 10/10 (base 9/10: no command); live SearXNG not reachable from this host | done on the fixture; live not verified |
+| Full suite and benchmarks, no regression | 677 tests: 5 fail, the same 5 on `origin/ui-suite-on-main` on this host (ast-grep name clash, home folder name, macOS-only native vision, savings `refs` rows that need ast-grep, a diagrams timeout); `record.py search`, `efficiency`, `traps` against that base: no regression | done |
 | Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
@@ -141,6 +165,5 @@ None requested (owner, 2026-12-21).
   `test_every_language_rule_parses_and_finds_definitions` fails on this host on the base too; separate fix.
 - `tests/test_public_hygiene` fails on this host on the base too: its home folder name matches a word the PDF fixture
   writes. Host-only, not a product problem.
-- Local web search through SearXNG (`agentic-media websearch`): needs a live test on the Mac; this host's network
-  refuses search engines.
+- A live `agentic-media websearch` run against a real SearXNG on the Mac: this host's network refuses search engines.
 - Local research recipe (plan sources first, verbatim quote check, merge copies): after web search lands.
