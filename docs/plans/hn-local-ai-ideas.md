@@ -151,9 +151,9 @@ here, so the scan reads message content only and names that limit. Rejected: non
 | 1 | R1: key before a quote, at end of line, inside JSON, a URL, a `.env` line, ending in `-`; one character short | `test_current_api_key_families_are_tokens_and_near_misses_are_not` (fails on the old pattern: every family missed); `agentic-leaks --files` on this repo: same 6 host-only findings as before |
 | 2 | R2: malformed JSONL line; missing `message`; key in `toolUseResult` only; Grok and Codex shapes; local-model session | `SecretsTests.test_finds_keys_in_sent_content_only_with_place_and_rule` (a bad line, a `toolUseResult`-only key, an image block and a Codex `event_msg` copy are not reported; Claude, Codex, Grok and a local session are); `test_no_logs_or_no_keys_is_a_clean_exit` |
 | 2 | no key text in stdout or stderr, also with `--json`; `--since` and `--cwd` | `run_secrets` asserts on every call; `test_since_and_cwd_filter_and_text_names_the_rotation`; a 200 MB generated log scanned in 5.9 s on the cloud host |
-| 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | |
-| 3 | R5: hook mode with no arguments still reads stdin and answers as before | |
-| 3 | symlink out of DIR; `include.path` outside DIR; invalid JSON settings; not a git folder | |
+| 3 | R3: husky `prepare` and `conftest.py` only: exit 0 | `InspectTests.test_ordinary_repos_are_clean`; 10 popular repos (express, requests, flask, axios, got, husky, fastapi, MCP servers, vscode-remote-try-node, prettier): 9 clean, 1 true finding (a `SessionStart` hook in the MCP servers repo) |
+| 3 | R5: hook mode with no arguments still reads stdin and answers as before | `InspectTests.test_hook_mode_without_arguments_still_reads_stdin` and the 12 existing `GuardTests` unchanged |
+| 3 | symlink out of DIR; `include.path` outside DIR; invalid JSON settings; not a git folder | `test_links_out_of_the_folder_bad_json_and_odd_git_layouts` (also a `.git` file pointing out and a bare repo); `test_every_auto_run_vector_is_listed_and_nothing_runs` (a marker file proves nothing ran); traps case `guard: sent folder` |
 | 4 | R4: hybrid fixture KV at 32k and 64k-32k against hand numbers; dense and sliding-window fixtures; `kv_config.json` bits | |
 | 4 | model not downloaded; config without KV fields | |
 
@@ -162,7 +162,7 @@ here, so the scan reads message content only and names that limit. Rejected: non
 ## Status
 - [x] 1 Key patterns
 - [x] 2 agentic-usage secrets
-- [ ] 3 agentic-guard inspect (v1)
+- [x] 3 agentic-guard inspect (v1)
 - [ ] 4 agentic-llm doctor --context
 - [ ] 5 Docs
 

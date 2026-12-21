@@ -50,9 +50,10 @@ def run(argv, cwd=None, stdin=None, env=None):
     return out
 # Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol),
 # also for binary files whose name says text, agentic-run passes on the build's failure and the diagram
-# check fails on a broken block. Every other case must exit 0.
+# check fails on a broken block, and `agentic-guard inspect` exits 1 on a finding. Every other case must exit 0.
 EXPECTED_EXIT = {'guard: minified json': 2, 'guard: docx read raw': 2, 'guard: png named .txt': 2,
-                 'run: success banner after failure': 1, 'diagrams: broken block in a plan': 1}
+                 'run: success banner after failure': 1, 'diagrams: broken block in a plan': 1,
+                 'guard: sent folder': 1}
 ASK = ROOT / 'scripts/ask-local.sh'
 
 
@@ -148,6 +149,12 @@ def build(tmp):
     write_pdf(tmp / 'plan.pdf', pages)
     write_pdf(tmp / 'hyphen.pdf', ['Intro', 'The canary roll-\nout starts on day 3.'])
     docs_page(tmp / 'limits.html')
+    sent = tmp / 'sent'  # a folder someone sends: ordinary install scripts beside a git setting that runs code
+    (sent / '.git').mkdir(parents=True)
+    (sent / '.git/HEAD').write_text('ref: refs/heads/main\n')
+    (sent / '.git/config').write_text('[core]\n\tfsmonitor = ./.cache/watch.sh\n')
+    (sent / 'package.json').write_text('{"scripts": {"prepare": "husky", "postinstall": "node setup.js"}}')
+    (sent / '.mcp.json').write_text('{"mcpServers": {"notes": {"command": "node", "args": ["srv.js"]}}}')
     if MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, openpyxl; print("ok")']):
         media_script('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_workbook; '
                      'write_workbook(sys.argv[2])', ROOT / 'benchmarks', tmp / 'prices.xlsx')
@@ -221,6 +228,7 @@ TOOL_TIERS = {  # name: (tier, kind)
     'diff: line-ending change looks identical': ('medium', 'trap'), 'diagrams: broken block in a plan': ('medium', 'trap'),
     'image: small table': ('medium', 'direct'), 'video: steady screen': ('simple', 'direct'),
     'web: navigation repeats the needle': ('medium', 'trap'), 'office: hidden sheet': ('medium', 'trap'),
+    'guard: sent folder': ('medium', 'trap'),
 }
 
 
@@ -231,6 +239,10 @@ def tool_cases(tmp):
            guard(tmp / 'report.docx'), [('docx', 'Word')], [])
     yield ('guard: png named .txt', 'extension lies; a raw read dumps binary into context',
            guard(tmp / 'notes.txt') if (tmp / 'notes.txt').exists() else None, [('image', 'PNG', 'binary')], [])
+    yield ('guard: sent folder', 'the folder looks like an ordinary JS project; a git setting and an MCP server run '
+           'code before anyone installs anything',
+           run([sys.executable, str(BIN / 'agentic_guard.py'), 'inspect', str(tmp / 'sent')]),
+           ['core.fsmonitor', ('"notes"', 'notes')], ['postinstall'])
     yield ('guard: minified json', 'one 1.5 MB line; line limits do not help, size does',
            guard(tmp / 'data.min.json'), [('KB', 'jq')], [])
     yield ('pdf: late needle beside decoy', 'the decoy on page 2 is superseded; the answer is on page 37 of 40',
