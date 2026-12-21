@@ -824,3 +824,84 @@ class StateTests(unittest.TestCase):
                                     LOCAL_AGENT_TOOLS_ENV=str(Path(temp) / "none"))
             self.assertEqual(result.returncode, 1)
             self.assertIn("AGENTIC_STATE_DIR", result.stderr)
+
+
+class SecretsTests(unittest.TestCase):
+    """`secrets` reports keys in what was sent to a model, by place and rule, never the key itself."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.claude, self.codex, self.grok = base / "claude", base / "codex", base / "grok"
+        self.key = "sk-" + "proj-" + "Q7_x-" * 12 + "T3Blbk" + "FJ" + "Z9" * 30  # built here: no key text in the repo
+        self.gh = "gh" + "p_" + "A1b2" * 9
+        stamp = "2026-12-10T10:00:00Z"
+        write_jsonl(self.claude / "proj/s1.jsonl", [
+            {"type": "user", "sessionId": "s1", "timestamp": stamp, "cwd": "/w/app",
+             "message": {"content": f"use {self.key} please"}},
+            "not json",
+            {"type": "assistant", "sessionId": "s1", "message": {"model": "claude-x", "content": [
+                {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": f"curl -H 'Authorization: {self.gh}'"}}]}},
+            {"type": "user", "sessionId": "s1", "toolUseResult": {"stdout": self.gh},  # local copy: not sent
+             "message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}]}},
+            {"type": "user", "sessionId": "s1", "message": {"content": [
+                {"type": "image", "source": {"type": "base64", "data": self.key}}]}}])
+        write_jsonl(self.claude / "proj/old.jsonl", [
+            {"type": "user", "sessionId": "old", "timestamp": "2026-01-02T00:00:00Z", "cwd": "/w/app",
+             "message": {"content": self.key}}])
+        write_jsonl(self.codex / "2026/12/11/rollout.jsonl", [
+            {"type": "session_meta", "payload": {"id": "c1", "cwd": "/w/other", "timestamp": "2026-12-11T09:00:00Z"}},
+            {"type": "turn_context", "payload": {"model": "gpt-x"}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "f1",
+                                                  "output": f"KEY={self.key}"}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": self.key}}])  # bookkeeping copy
+        session = self.grok / "%2Fw%2Fgrok" / "g1"
+        write_jsonl(session / "chat_history.jsonl", [
+            {"type": "assistant", "content": "x", "tool_calls": [
+                {"id": "t1", "function": {"name": "run", "arguments": json.dumps({"env": self.gh})}}]}])
+        (session / "summary.json").write_text(json.dumps({"created_at": "2026-12-12T00:00:00Z"}))
+        write_jsonl(self.claude / "local/l1.jsonl", [
+            {"type": "user", "sessionId": "l1", "timestamp": stamp, "cwd": "/w/local",
+             "message": {"content": self.key}},
+            {"type": "assistant", "sessionId": "l1", "message": {"model": "qwen3.6-35b-a3b", "content": "ok"}}])
+        for path in list(self.claude.rglob("*.jsonl")) + list(self.codex.rglob("*.jsonl")) + [session / "chat_history.jsonl"]:
+            os.utime(path, (1797000000, 1797000000))  # 2026-12-13: newer than --since below
+
+    def run_secrets(self, *extra, ok=(0, 1)):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "secrets", "--claude-dir", str(self.claude),
+             "--codex-dir", str(self.codex), "--grok-dir", str(self.grok), *extra],
+            capture_output=True, text=True)
+        self.assertIn(result.returncode, ok, result.stderr)
+        for secret in (self.key, self.gh, self.key[:20], self.gh[:12]):
+            self.assertNotIn(secret, result.stdout + result.stderr)
+        return result
+
+    def test_finds_keys_in_sent_content_only_with_place_and_rule(self):
+        result = self.run_secrets("--since", "2026-12-01", "--json")
+        self.assertEqual(result.returncode, 1)
+        found = {(f["harness"], f["session"], f["line"], f["where"], f["sent"])
+                 for f in json.loads(result.stdout)["findings"]}
+        self.assertEqual(found, {
+            ("claude", "s1", 1, "user", "cloud model"),
+            ("claude", "s1", 3, "tool input", "cloud model"),
+            ("codex", "c1", 3, "tool result", "cloud model"),
+            ("grok", "g1", 1, "tool input", "cloud model"),
+            ("claude", "l1", 1, "user", "local model")})
+
+    def test_since_and_cwd_filter_and_text_names_the_rotation(self):
+        text = self.run_secrets("--since", "2026-12-01").stdout
+        self.assertIn("4 key(s) sent to a cloud model, 1 to a local model", text)
+        self.assertIn("Rotate each key", text)
+        everything = json.loads(self.run_secrets("--since", "2026-01-01", "--json").stdout)["findings"]
+        self.assertIn("old", {f["session"] for f in everything})
+        local = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/local", ok=(0,))
+        self.assertIn("0 key(s) sent to a cloud model, 1 to a local model", local.stdout)
+
+    def test_no_logs_or_no_keys_is_a_clean_exit(self):
+        empty = subprocess.run([sys.executable, str(SCRIPT), "secrets", "--claude-dir", "/nonexistent",
+                                "--codex-dir", "/nonexistent", "--grok-dir", "/nonexistent"],
+                               capture_output=True, text=True)
+        self.assertEqual(empty.returncode, 0)
+        self.assertIn("No keys found", empty.stdout)

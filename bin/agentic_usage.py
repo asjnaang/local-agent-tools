@@ -8,6 +8,8 @@ for the large savings a local route measurably made (wins worth keeping).
 until compaction, so it ranks outputs by size x remaining requests. Estimates use
 chars/4 and about 1,500 tokens per image. Only counts, ids, command names, times and
 working directories are printed, never message content.
+`secrets` finds API keys and private keys in what sessions sent to the model, so you know what to rotate. It prints
+where each one is (session, file, line, rule), never the key.
 """
 import argparse
 from datetime import datetime
@@ -1507,6 +1509,148 @@ def repeats_report(args, cwd, min_sessions=2, min_calls=4, limit=10):
                       "record the best one in your field reports (path: agentic-usage state)."}
 
 
+
+# --- secrets: keys that went to a model -------------------------------------------------------------------------
+CLOUD_MODELS = re.compile(r"^(?:claude|anthropic|gpt|chatgpt|o[1-9]|codex|grok|gemini|xai)", re.I)
+
+
+def secret_rules():
+    """Item 1's key patterns plus private keys, from agentic_leaks (one source of truth)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import agentic_leaks
+    return [(label, re.compile(agentic_leaks.PATTERNS[label])) for label in ("token", "private key")]
+
+
+def strings(value):
+    """Every string inside a message part, skipping inline images and documents (base64 is not text)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, dict) and value.get("type") not in ("image", "document", "input_image"):
+        for item in value.values():
+            yield from strings(item)
+
+
+def sent_parts(harness, item):
+    """(where, value) pairs of what this log line sent to the model; nothing for bookkeeping lines."""
+    if harness == "claude":
+        if item.get("type") not in ("user", "assistant"):
+            return []
+        message = item.get("message") if isinstance(item.get("message"), dict) else {}
+        content = message.get("content")  # toolUseResult and snapshots are local copies: not read
+        role = "user" if item["type"] == "user" else "assistant"
+        if not isinstance(content, list):
+            return [(role, content)]
+        kinds = {"tool_use": "tool input", "tool_result": "tool result"}
+        return [(kinds.get(b.get("type"), role) if isinstance(b, dict) else role, b) for b in content]
+    if harness == "codex":
+        payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+        kind = payload.get("type") if item.get("type") == "response_item" else None
+        if kind == "message":
+            return [(payload.get("role") or "message", payload.get("content"))]
+        if kind in ("custom_tool_call", "function_call", "local_shell_call"):
+            return [("tool input", payload.get("input") or payload.get("arguments") or payload.get("action"))]
+        if kind in ("custom_tool_call_output", "function_call_output"):
+            return [("tool result", payload.get("output"))]
+        return []
+    if item.get("type") == "tool_result":  # grok chat_history.jsonl
+        return [("tool result", item.get("content"))]
+    if item.get("type") in ("user", "assistant"):
+        return [(item["type"], item.get("content")), ("tool input", item.get("tool_calls"))]
+    return []
+
+
+def secret_files(args):
+    sources = (("claude", args.claude_dir, "*.jsonl", True), ("codex", args.codex_dir, "*.jsonl", True),
+               ("grok", args.grok_dir, "*/*/chat_history.jsonl", False))
+    for harness, directory, pattern, deep in sources:
+        if args.harness in (harness, "all") and directory.is_dir():
+            for path in sorted(directory.rglob(pattern) if deep else directory.glob(pattern)):
+                yield harness, path
+
+
+def scan_secrets(args, cwd=None):
+    rules, findings, scanned = secret_rules(), [], 0
+    for harness, path in secret_files(args):
+        try:  # a file last written before --since cannot hold a session that started after it
+            if args.since and datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d") < args.since:
+                continue
+        except OSError:
+            continue
+        meta = {"id": path.parent.name if harness == "grok" else path.stem, "start": "", "cwd": "",
+                "models": set()}
+        if harness == "grok":
+            meta["cwd"] = unquote(path.parent.parent.name)
+        hits = []
+        try:
+            stream = path.open(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with stream:
+            for number, line in enumerate(stream, 1):
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(item, dict):
+                    continue
+                payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+                message = item.get("message") if isinstance(item.get("message"), dict) else {}
+                if harness == "codex" and item.get("type") == "session_meta":
+                    meta.update(id=payload.get("id") or meta["id"], start=payload.get("timestamp") or "",
+                                cwd=payload.get("cwd") or "")
+                model = message.get("model") or (payload.get("model") if item.get("type") == "turn_context" else None)
+                if model:
+                    meta["models"].add(model)
+                if harness == "claude":
+                    meta["id"] = item.get("sessionId") or meta["id"]
+                    if not meta["start"] and item.get("timestamp"):
+                        meta.update(start=item["timestamp"], cwd=item.get("cwd") or "")
+                for where, value in sent_parts(harness, item):
+                    for text in strings(value):
+                        for label, rx in rules:
+                            if rx.search(text):
+                                hits.append({"line": number, "where": where, "rule": label})
+        if harness == "grok":
+            try:
+                meta["start"] = json.loads((path.parent / "summary.json").read_text()).get("created_at") or ""
+            except (OSError, ValueError):
+                pass
+        scanned += 1
+        if args.since and (meta["start"] or "")[:10] < args.since and meta["start"]:
+            continue
+        if cwd and not (meta["cwd"] == cwd or meta["cwd"].startswith(cwd.rstrip("/") + "/")):
+            continue
+        local = bool(meta["models"]) and not any(CLOUD_MODELS.match(m) for m in meta["models"])
+        unique = {(h["line"], h["where"], h["rule"]) for h in hits}
+        for line_no, where, rule in sorted(unique):
+            findings.append({"harness": harness, "session": meta["id"], "date": (meta["start"] or "")[:10],
+                             "file": str(path), "line": line_no, "where": where, "rule": rule,
+                             "sent": "local model" if local else "cloud model"})
+    return {"since": args.since, "files_scanned": scanned, "findings": findings}
+
+
+def secrets_text(result):
+    found = result["findings"]
+    sent = [f for f in found if f["sent"] == "cloud model"]
+    if not found:
+        return (f"No keys found in what {result['files_scanned']} session file(s) sent to a model"
+                f"{' since ' + result['since'] if result['since'] else ''}.")
+    lines = [f"{len(sent)} key(s) sent to a cloud model, {len(found) - len(sent)} to a local model "
+             f"(since {result['since']}; {result['files_scanned']} session files):"]
+    for f in found[:60]:
+        lines.append(f"  {f['harness']} {f['session']} {f['date'] or '?'} {f['file']}:{f['line']} "
+                     f"{f['where']}, {f['rule']}{'' if f['sent'] == 'cloud model' else ' (local model)'}")
+    if len(found) > 60:
+        lines.append(f"  ... {len(found) - 60} more (--json lists all)")
+    lines.append("Rotate each key at its provider: it was in the model's context. The session file still holds it;"
+                 " delete or redact the file if you keep these logs. Keys only, never values, are shown.")
+    return "\n".join(lines)
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1543,8 +1687,13 @@ def main(argv=None):
     review.add_argument("--save", action="store_true",
                         help="append this retro to the machine-local history for trend comparison")
     review.add_argument("--json", action="store_true", help="print JSON")
+    secrets = commands.add_parser("secrets", help="find API keys and private keys that sessions sent to a model")
+    secrets.add_argument("--since", help="earliest session start date, YYYY-MM-DD (default: 30 days ago)")
+    secrets.add_argument("--cwd", help="only sessions started in this directory or below")
+    secrets.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    secrets.add_argument("--json", action="store_true", help="print JSON")
     home = Path.home()
-    for sub in (summary, tools, review, rep):
+    for sub in (summary, tools, review, rep, secrets):
         sub.add_argument("--claude-dir", type=Path, default=Path(
             os.environ.get("CLAUDE_CONFIG_DIR", home / ".claude")).expanduser() / "projects")
         sub.add_argument("--codex-dir", type=Path, default=Path(
@@ -1553,12 +1702,20 @@ def main(argv=None):
             os.environ.get("GROK_HOME", home / ".grok")).expanduser() / "sessions")
     args = parser.parse_args(argv)
     args.since = getattr(args, "since", None)
+    if args.command == "secrets" and not args.since:
+        from datetime import timedelta
+        args.since = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
     if args.since:
         try:
             datetime.strptime(args.since, "%Y-%m-%d")
         except ValueError:
             parser.error("--since must be YYYY-MM-DD")
     cwd = str(Path(args.cwd).expanduser().resolve()) if getattr(args, "cwd", None) else None
+
+    if args.command == "secrets":
+        result = scan_secrets(args, cwd)
+        print(json.dumps(result, indent=2) if args.json else secrets_text(result))
+        return 1 if any(f["sent"] == "cloud model" for f in result["findings"]) else 0
 
     if args.command == "state":
         try:
