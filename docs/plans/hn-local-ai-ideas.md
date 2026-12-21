@@ -180,11 +180,23 @@ Checked 2026-12-21 on the cloud host (Linux, Python 3.12 venv; no MLX, no sessio
 - `inspect` on ten popular repositories: nine clean; the MCP servers repository has a real Claude Code
   `SessionStart` hook. On a security tool's repository it lists 15 lines that run decoded payloads; they are that
   tool's own test vectors, which is what the check is meant to show.
+- CI on the PR (macOS runner): 704 tests OK; efficiency 10/10 same as base; traps 21/22 against 20/22. The search
+  suite flagged two things. (1) One history case (6786aff, "Guard bulky reads across supported agent hooks") lost
+  its target from the top 5, because the new inspect functions lived in `agentic_guard.py` and matched "guard" and
+  "hooks". Fixed by moving inspect into `bin/folder_inspect.py`, which the guard loads only for the CLI, so the read
+  hook that runs before every file read loads no extra code: the suite is back to 40/51, as on main. (2) 11 cases
+  print 2-33 more tokens: the suite searches the live `bin/` and `scripts/`, so any added definition changes what
+  ranks 6-10 and the match counts in the header (case 2873eac: only results 6-10 and the header differ). The tool
+  did not change; owner decision on pinning the search corpus is in Left for later.
 - Not verified here: the Metal budget from `mx.device_info()` and peak memory of the default model at 32k and 64k
   (needs the Mac); `secrets` on real Claude, Codex and Grok logs (none on this host; fixtures follow the shapes the
   existing parsers read); whether each agent asks for workspace trust before running project hooks or MCP servers.
 
 ## Left for later
+- **Search suite corpus** (owner's decision): `benchmarks/search/run.py` searches the live tree, so any PR that adds
+  code to `bin/` or `scripts/` can raise its tokens without a change to `agentic-code search`. Proposed: search a
+  snapshot of `bin/` and `scripts/` at `cases.json`'s `generated_at` commit, in its own commit, so the suite measures
+  the tool. It changes an evaluator, so it waits for the owner.
 - **`inspect` install and trust vectors** (npm lifecycle scripts incl. `prepublish`, `.yarnrc.yml` `yarnPath`,
   `.pnpmfile.cjs`, `.npmrc`, `binding.gyp`, `setup.py`, in-tree build backends, `conftest.py`, stdlib-shadowing files,
   `.envrc`, VS Code `folderOpen` tasks, long base64): add when a real sent-repo case shows up in field reports
