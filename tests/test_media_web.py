@@ -263,6 +263,40 @@ class WebSearchTest(unittest.TestCase):
         code, out, _ = self.search('   ')
         self.assertEqual(code, 1)
 
+    def test_installed_searxng_starts_on_demand_and_a_missing_one_says_how_to_set_it_up(self):
+        code, out, _ = self.search('x', url='http://127.0.0.1:9')
+        self.assertIn('--with-websearch', out['error'])
+        home = self.tmp / 'searxng-home'
+        (home / '.venv/bin').mkdir(parents=True)
+        (home / 'bin').mkdir()
+        os.symlink(sys.executable, home / '.venv/bin/python')
+        (home / 'fixture.json').write_text(SEARXNG)
+        # A stand-in for searxng_serve.py: answers /healthz and one search on the asked port, then exits.
+        (home / 'bin/searxng_serve.py').write_text(
+            'import http.server, os, pathlib\n'
+            'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
+            'class H(http.server.BaseHTTPRequestHandler):\n'
+            '    def do_GET(self):\n'
+            '        body = b"ok" if self.path == "/healthz" else (home / "fixture.json").read_bytes()\n'
+            '        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()\n'
+            '        self.wfile.write(body)\n'
+            '    def log_message(self, *a): pass\n'
+            's = http.server.HTTPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H)\n'
+            's.timeout = 20\n'
+            'for _ in range(2): s.handle_request()\n')
+        import socket
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        code, out, _ = self.search('deploy timeout default', url=f'http://127.0.0.1:{port}',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out['results'][0]['url'], 'https://docs.example.org/deploy/timeouts/')
+        # Only the set-up local address is started; any other URL is left alone.
+        code, out, _ = self.search('x', url='http://127.0.0.1:9',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertIn('No SearXNG at http://127.0.0.1:9', out['error'])
+
     def test_page_key_keeps_real_differences(self):
         self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))
         self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))

@@ -7,7 +7,10 @@ match cites the page URL and the character offset that `web TARGET --offset N` r
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
+import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,8 +25,39 @@ SECTION_CHARS = 3000  # search unit; a match's offset still points into the whol
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 HTML_TYPES = ('text/html', 'application/xhtml+xml')
 SEARXNG_URL = 'http://127.0.0.1:8888'  # SearXNG's own default port; its Docker image publishes 8080
-SEARXNG_SETUP = ('Start a local SearXNG with JSON on (settings.yml: search: formats: [html, json]) and set '
-                 'AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+SEARXNG_SETUP = ('Set it up once with local-agent-tools\' ./install.sh --with-websearch (it then starts on demand), '
+                 'or run your own SearXNG with JSON on and set AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+SEARXNG_WAIT = 30  # seconds for a cold SearXNG to answer; it loads its engines first
+
+
+def local_searxng_url():
+    """Where the SearXNG set up by --with-websearch listens (AGENTIC_SEARXNG_PORT moves it)."""
+    return 'http://127.0.0.1:' + str(os.environ.get('AGENTIC_SEARXNG_PORT') or 8888)
+
+
+def searxng_home():
+    return Path(os.environ.get('AGENTIC_SEARXNG_HOME') or Path.home() / '.local/share/agentic-searxng').expanduser()
+
+
+def start_local_searxng(base):
+    """Start the SearXNG that ./install.sh --with-websearch set up, if it is the one asked for; True once it answers.
+    It runs detached and exits by itself after its idle time, so nothing stays behind."""
+    home = searxng_home()
+    python, serve = home / '.venv/bin/python', home / 'bin/searxng_serve.py'
+    if base != local_searxng_url() or not (python.is_file() and serve.is_file()):
+        return False
+    with open(home / 'serve.log', 'ab') as log:
+        subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                         start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + SEARXNG_WAIT
+    while time.monotonic() < deadline:
+        try:
+            with opener.open(base + '/healthz', timeout=2):
+                return True
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    return False
 TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
@@ -213,7 +247,7 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
     if not query.strip():
         raise ValueError('Empty query')
     from llm_client import is_loopback
-    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or SEARXNG_URL).rstrip('/')
+    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or local_searxng_url()).rstrip('/')
     parts = urllib.parse.urlsplit(base)
     if parts.scheme not in ('http', 'https') or parts.username or parts.password:
         raise ValueError(f'Unsupported SearXNG URL: {base}')
@@ -231,8 +265,14 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
                                      headers={'User-Agent': 'agentic-media/1 (+local search)',
                                               'Accept': 'application/json'})
     try:
-        with opener.open(request, timeout=60) as response:
-            data = json.load(response)
+        try:
+            with opener.open(request, timeout=60) as response:
+                data = json.load(response)
+        except urllib.error.URLError as error:
+            if isinstance(error, urllib.error.HTTPError) or not start_local_searxng(base):
+                raise
+            with opener.open(request, timeout=60) as response:
+                data = json.load(response)
     except urllib.error.HTTPError as error:
         if error.code == 403:
             raise ValueError(f'SearXNG at {base} refused format=json (HTTP 403): add json to search: formats: '
