@@ -323,6 +323,36 @@ def page(body, site):
             '</body></html>')
 
 
+class TranslationsTest(unittest.TestCase):
+    """quote-check: translations of one page are one source; different pages on one site are not."""
+
+    def test_translation_key_drops_only_a_language(self):
+        key = media_web.translation_key
+        same = ['https://qwen.readthedocs.io/en/latest/deployment/vllm.html',
+                'https://qwen.readthedocs.io/zh-cn/latest/deployment/vllm.html',
+                'https://qwen.readthedocs.io/zh_CN/latest/deployment/vllm.html',
+                'https://en.qwen.readthedocs.io/latest/deployment/vllm.html',
+                'https://www.qwen.readthedocs.io/latest/deployment/vllm.html?lang=ja']
+        self.assertEqual(len({key(u) for u in same}), 1)
+        different = ['https://qwen.readthedocs.io/en/latest/deployment/vllm.html',
+                     'https://qwen.readthedocs.io/en/latest/deployment/sglang.html',
+                     'https://other.readthedocs.io/en/latest/deployment/vllm.html',
+                     'https://site.org/docs/js/intro', 'https://site.org/docs/py/intro',
+                     'https://site.org/page?id=1', 'https://site.org/page?id=2', 'https://de.org/x']
+        self.assertEqual(len({key(u) for u in different}), len(different))
+        self.assertIsNone(key('/tmp/page.html'))
+
+    def test_a_translation_counts_once(self):
+        texts = {'https://qwen.readthedocs.io/en/latest/a.html': 'Run vllm serve with the default port and flags.',
+                 'https://qwen.readthedocs.io/zh-cn/latest/a.html': '\u4f7f\u7528 vllm serve with the default port \u542f\u52a8',
+                 'https://blog.example.org/post': 'We ran vllm serve with the default port and it worked.'}
+        with mock.patch.object(media_web, 'index_web', lambda t: ({'title': t}, {'text': texts[t]})):
+            out = media_web.quote_check('vllm serve with the default port', list(texts))
+        self.assertEqual(out['found_in'], 3)
+        self.assertEqual(out['independent_sources'], 2)
+        self.assertEqual(out['copies'], [list(texts)[:2]])
+
+
 @unittest.skipUnless(HAVE_TRAFILATURA, 'needs trafilatura (agentic-tools install --profile web --apply)')
 class QuoteCheckTest(unittest.TestCase):
     """quote-check: word for word or not, closest passage when not, copies of one story count once."""

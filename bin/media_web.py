@@ -322,6 +322,29 @@ FOLD = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'"
                       '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2212': '-',
                       '\u00a0': ' ', '\u2026': '...'})
 COPY_SIMILARITY = 0.6  # share of 5-word shingles two texts have in common to count as copies of one text
+LANGUAGES = frozenset('ar bg bn cs da de el en es fa fi fr he hi hu id it ja ko ms nb nl no pl pt ro ru sk sv th tr uk vi zh'
+                      .split())
+LANGUAGE_PARAMS = ('lang', 'hl', 'locale', 'language')
+
+
+def is_language(part):
+    head, _, tail = part.lower().replace('_', '-').partition('-')
+    return head in LANGUAGES and (not tail or tail.isalpha() and 2 <= len(tail) <= 4)
+
+
+def translation_key(source):
+    """The address of a page with its language taken out (en.site/x, site/zh-cn/x, site/x?lang=ja all give site/x),
+    so translations of one page count as one source; None for a local file. Only a known language code is
+    taken out: /docs/js/ and /docs/py/ stay different pages."""
+    parts = urllib.parse.urlsplit(str(source))
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        return None
+    labels = parts.hostname.lower().removeprefix('www.').split('.')
+    if len(labels) > 2 and is_language(labels[0]):
+        labels = labels[1:]
+    path = tuple(p for p in parts.path.split('/') if p and not is_language(p))
+    query = tuple(sorted((k, v) for k, v in urllib.parse.parse_qsl(parts.query) if k.lower() not in LANGUAGE_PARAMS))
+    return '.'.join(labels), parts.port, path, query
 
 
 def folded(text):
@@ -371,7 +394,7 @@ def closest(quote_words, page_words):
 def quote_check(quote, targets, chars=300):
     """Is QUOTE word for word in each source? Typography, spacing and case are folded; nothing else is. A missing
     quote names the closest passage. Sources whose main texts are mostly the same (copies of one story) are grouped,
-    so `independent_sources` counts texts, not addresses."""
+    as are translations of one page (translation_key); `independent_sources` counts texts, not addresses."""
     bounded(chars, minimum=80, maximum=2000)
     needle, _ = folded(quote)
     if len(needle.split()) < 3:
@@ -415,6 +438,11 @@ def quote_check(quote, targets, chars=300):
             union = len(sets[a] | sets[b]) or 1
             if len(sets[a] & sets[b]) / union >= COPY_SIMILARITY:
                 parent[root(b)] = root(a)
+    translations = {}
+    for t in order:  # one page in several languages: its texts differ, its address does not
+        key = translation_key(t)
+        if key and root(translations.setdefault(key, t)) != root(t):
+            parent[root(t)] = root(translations[key])
     for t in order:
         groups.setdefault(root(t), []).append(t)
     copies = [g for g in groups.values() if len(g) > 1]
@@ -422,5 +450,5 @@ def quote_check(quote, targets, chars=300):
     return {'quote': quote, 'sources': rows, 'found_in': sum(1 for r in rows if r.get('found')),
             'independent_sources': len(holding),
             **({'copies': copies} if copies else {}),
-            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text count '
-                    'once in independent_sources.'}
+            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text, and '
+                    'translations of one page, count once in independent_sources.'}
