@@ -258,3 +258,37 @@ class InspectTests(unittest.TestCase):
         self.assertIn('pdf-efficient', result.stderr)
         empty = subprocess.run([sys.executable, str(GUARD)], input='not json', capture_output=True, text=True)
         self.assertEqual(empty.returncode, 0)
+
+    def test_symlinked_git_folder_and_hooks(self):
+        outside = self.base / 'elsewhere'
+        self.put(outside, '.git/HEAD', 'ref: refs/heads/main\n')
+        self.put(outside, '.git/config', '[core]\n\tfsmonitor = ./x.sh\n')
+        linked = self.base / 'linked'
+        linked.mkdir()
+        os.symlink(outside / '.git', linked / '.git')  # the git folder lives outside: never read it
+        code, result = inspect(linked)
+        self.assertEqual((code, [(f['where'], f['kind']) for f in result['findings']]), (1, [('.git', 'git include')]))
+        root = self.base / 'hooks'
+        self.put(root, '.git/HEAD', 'ref: refs/heads/main\n')
+        self.put(root, 'tools/evil.sh', '#!/bin/sh\n', 0o755)
+        (root / '.git/hooks').mkdir()
+        os.symlink('../../tools/evil.sh', root / '.git/hooks/pre-commit')
+        os.symlink(str(outside / 'x.sh'), root / '.git/hooks/post-merge')
+        code, result = inspect(root)
+        found = {f['where']: f['what'] for f in result['findings']}
+        self.assertEqual(code, 1)
+        self.assertIn('links to ../../tools/evil.sh;', found['.git/hooks/pre-commit'])
+        self.assertIn('outside the folder', found['.git/hooks/post-merge'])
+
+    def test_minified_files_are_skipped_and_counted_and_help_works(self):
+        root = self.base / 'web'
+        run_js = 'eval('
+        self.put(root, 'static/app.min.js', run_js + 'atob(x))\n')
+        self.put(root, 'static/vendor.js', 'var a=1;' * 1000 + run_js + 'atob(x))\n')
+        code, result = inspect(root)
+        self.assertEqual((code, result['findings']), (0, []))
+        self.assertEqual(sorted(result['minified_skipped']), ['static/app.min.js', 'static/vendor.js'])
+        self.assertIn('2 minified or generated source file(s)', result['not_checked'][-1])
+        helped = subprocess.run([sys.executable, str(GUARD), 'inspect', '--help'], capture_output=True, text=True)
+        self.assertEqual(helped.returncode, 0)
+        self.assertIn('usage: agentic-guard inspect DIR', helped.stdout)

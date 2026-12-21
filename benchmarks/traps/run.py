@@ -241,7 +241,8 @@ def tool_cases(tmp):
            guard(tmp / 'notes.txt') if (tmp / 'notes.txt').exists() else None, [('image', 'PNG', 'binary')], [])
     yield ('guard: sent folder', 'the folder looks like an ordinary JS project; a git setting and an MCP server run '
            'code before anyone installs anything',
-           run([sys.executable, str(BIN / 'agentic_guard.py'), 'inspect', str(tmp / 'sent')]),
+           run([sys.executable, str(BIN / 'agentic_guard.py'), 'inspect', str(tmp / 'sent')], stdin=''),  # a base
+           # guard without inspect reads its hook event from stdin: give it an empty one, never the terminal
            ['core.fsmonitor', ('"notes"', 'notes')], ['postinstall'])
     yield ('guard: minified json', 'one 1.5 MB line; line limits do not help, size does',
            guard(tmp / 'data.min.json'), [('KB', 'jq')], [])

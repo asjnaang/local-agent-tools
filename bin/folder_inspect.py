@@ -26,6 +26,8 @@ DEVCONTAINERS = ('.devcontainer.json', '.devcontainer/devcontainer.json')
 INSTRUCTION_FILES = ('AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md')
 INSTRUCTION_DIRS = ('.claude/commands', '.claude/skills', '.cursor/rules')
 HIDDEN = re.compile('[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000e0000-\U000e007f]')
+MINIFIED = re.compile(r'(?:\.min|\.bundle|[.-]chunk[.-][0-9a-f]*)\.[cm]?js$', re.I)
+LONG_LINE = 5000  # minified or generated code; skipped and counted
 SOURCE_SUFFIXES = {'.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.py', '.sh', '.bash', '.zsh', '.rb', '.php', '.pl'}
 SKIP_DIRS = {'.git', 'node_modules', 'vendor', 'third_party', '.venv', 'venv', '__pycache__', 'site-packages',
              'dist', 'build', '.tox'}
@@ -42,6 +44,13 @@ def _inside(root, path):
         return True
     except (ValueError, OSError):
         return False
+
+
+def _rel(root, path):
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
 
 
 def _jsonc(text):
@@ -95,7 +104,7 @@ def _git_config(root, path, add, seen, depth=0):
             continue
         name, value = (part.strip() for part in line.split('=', 1))
         key, value = f'{section}.{name}', value.strip('"')
-        where = str(path.relative_to(root)) + f':{number}'
+        where = _rel(root, path) + f':{number}'
         if GIT_INCLUDE_KEYS.match(key):
             target = (path.parent / Path(value).expanduser()) if not value.startswith('~') else Path(value).expanduser()
             if _inside(root, target) and target.is_file():
@@ -119,13 +128,27 @@ def _git_config(root, path, add, seen, depth=0):
 def _git_hooks(root, folder, add):
     if not folder.is_dir():
         return
+    if not _inside(root, folder):
+        add(_rel(root, folder), 'git hook',
+            'the hooks folder links outside the folder; git runs whatever is there, and it was not read')
+        return
     for hook in sorted(folder.iterdir()):
-        if hook.is_file() and not hook.is_symlink() and not hook.name.endswith('.sample') and os.access(hook, os.X_OK):
-            add(str(hook.relative_to(root)), 'git hook', f'{hook.name} runs on the matching git command')
+        if hook.name.endswith('.sample'):
+            continue
+        where = _rel(root, hook)
+        if hook.is_symlink():  # git follows the link: report it, never read the target
+            target = os.readlink(hook)
+            outside = '' if _inside(root, hook) else ', outside the folder'
+            add(where, 'git hook', f'{hook.name} links to {target[:80]}{outside}; git runs it on the matching command')
+        elif hook.is_file() and os.access(hook, os.X_OK):
+            add(where, 'git hook', f'{hook.name} runs on the matching git command')
 
 
 def _git(root, add):
     git = root / '.git'
+    if git.is_symlink() and not _inside(root, git):
+        add('.git', 'git include', 'a link to a git folder outside this folder; its config and hooks were not read')
+        return
     if git.is_file():  # a worktree or submodule: "gitdir: PATH"
         target = Path(git.read_text(errors='replace').partition('gitdir:')[2].strip() or '.')
         git = target if target.is_absolute() else root / target
@@ -190,13 +213,16 @@ def _agents(root, add):
                     f'{len(hidden)} invisible character(s) ({codes}) in text an agent reads as instructions')
 
 
-def _payloads(root, add):
+def _payloads(root, add, skipped):
     count = 0
     for folder, dirs, names in os.walk(root, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for name in sorted(names):
             path = Path(folder) / name
             if path.suffix.lower() not in SOURCE_SUFFIXES or path.is_symlink():
+                continue
+            if MINIFIED.search(name):
+                skipped.append(_rel(root, path))
                 continue
             count += 1
             if count > MAX_FILES:
@@ -207,7 +233,11 @@ def _payloads(root, add):
                 text = path.read_text(errors='replace')
             except OSError:
                 continue
-            for number, line in enumerate(text.splitlines(), 1):
+            lines = text.splitlines()
+            if any(len(line) > LONG_LINE for line in lines):  # minified or generated: every line matches something
+                skipped.append(_rel(root, path))
+                continue
+            for number, line in enumerate(lines, 1):
                 if any(DECODES.search(line, max(0, run.start() - 200), run.start()) if run.group().startswith('|')
                        else DECODES.search(line, run.end(), run.end() + 200) for run in RUNS.finditer(line)):
                     add(f'{path.relative_to(root)}:{number}', 'decoded payload',
@@ -222,10 +252,13 @@ def inspect(folder):
         findings.append({'where': where, 'kind': kind, 'what': what})
     _git(root, add)
     _agents(root, add)
-    truncated = _payloads(root, add)
+    skipped = []
+    truncated = _payloads(root, add, skipped)
     return {'dir': str(root), 'findings': findings, 'truncated_after_files': MAX_FILES if truncated else None,
             'not_checked': ['install scripts (package.json, setup.py, conftest.py, ...)', '.envrc',
-                            'editor tasks that run on folder open', 'binaries']}
+                            'editor tasks that run on folder open', 'binaries']
+            + ([f'{len(skipped)} minified or generated source file(s), e.g. {skipped[0]}'] if skipped else []),
+            'minified_skipped': skipped}
 
 
 def inspect_text(result):
@@ -246,6 +279,9 @@ def inspect_text(result):
 
 
 def inspect_command(argv):
+    if argv[:1] in (['-h'], ['--help']):
+        print(__doc__.strip() + '\n\nusage: agentic-guard inspect DIR [--json]')
+        return 0
     args = [a for a in argv if a != '--json']
     if len(args) != 1 or not Path(args[0]).expanduser().is_dir():
         print('usage: agentic-guard inspect DIR [--json]  (DIR must be a folder)', file=sys.stderr)
