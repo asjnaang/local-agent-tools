@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atlas console</title>
+<style>
+body{font:15px/1.4 -apple-system,system-ui,sans-serif;margin:0;color:#1d1d1f}
+header{padding:12px 20px;border-bottom:1px solid #ddd}main{padding:16px 20px;max-width:760px}
+[role=tablist] button{padding:6px 12px;margin-right:4px}[role=tablist] button[aria-selected=true]{font-weight:600}
+label{display:block;margin:8px 0}.danger{margin-top:28px;border-top:1px solid #f2b8b5;padding-top:12px}
+.issue{display:flex;gap:8px;align-items:center;padding:4px 0}.issue span{flex:1}
+[role=dialog],[role=menu]{border:1px solid #999;padding:12px;background:#fff;margin:8px 0}
+</style>
+</head>
+<body>
+<header><h1>Atlas console</h1><p role="status" id="status" aria-live="polite"></p></header>
+<main>
+<div role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-general" aria-selected="true" data-panel="general">General</button>
+  <button role="tab" id="tab-notifications" aria-selected="false" data-panel="notifications">Notifications</button>
+  <button role="tab" id="tab-advanced" aria-selected="false" data-panel="advanced">Advanced</button>
+  <button role="tab" id="tab-issues" aria-selected="false" data-panel="issues">Issues</button>
+  <button role="tab" id="tab-webhooks" aria-selected="false" data-panel="webhooks">Webhooks</button>
+</div>
+
+<section role="tabpanel" id="general"><h2>General</h2>
+  <label>Project name <input id="project_name"></label>
+  <label>Environment <select id="environment"><option>development</option><option>staging</option><option>production</option></select></label>
+  <button class="save">Save changes</button>
+  <div class="danger"><h3>Danger zone</h3><button id="delete">Delete project</button></div>
+</section>
+
+<section role="tabpanel" id="notifications" hidden><h2>Notifications</h2>
+  <label><input type="checkbox" id="email_alerts"> Email alerts</label>
+  <label><input type="checkbox" id="nightly_builds"> Nightly builds</label>
+  <label><input type="checkbox" id="slack_digest"> Weekly digest</label>
+  <button class="save">Save changes</button>
+</section>
+
+<section role="tabpanel" id="advanced" hidden><h2>Advanced</h2>
+  <details><summary>Retry policy</summary>
+    <label>Max retries <input type="number" id="max_retries" min="0" max="10"></label>
+    <label>Timeout seconds <input type="number" id="timeout_seconds" min="1" max="600"></label>
+  </details>
+  <button class="save">Save changes</button>
+</section>
+
+<section role="tabpanel" id="issues" hidden><h2>Issues</h2>
+  <label>Filter issues <input id="filter" type="search"></label>
+  <div id="issue-list"></div>
+  <div id="dialog-slot"></div>
+</section>
+
+<section role="tabpanel" id="webhooks" hidden><h2>Webhooks</h2>
+  <ul id="hook-list"></ul>
+  <button id="add-hook">Add webhook</button>
+  <div id="wizard"></div>
+</section>
+</main>
+<script>
+const ISSUES = [[101, 'Login button misaligned on narrow screens'], [102, 'Crash when the cache folder is missing'],
+  [103, 'Flaky upload test on CI'], [104, 'Dark mode colours in settings'], [105, 'Typo in the onboarding email'],
+  [106, 'Slow search on large projects']];
+const LABELS = ['bug', 'ui', 'docs', 'performance'];
+let state = {};
+const $ = id => document.getElementById(id);
+const say = text => { $('status').textContent = text; };
+
+async function save(patch, message) {
+  Object.assign(state, patch);
+  const r = await fetch('/api/state', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(state)});
+  say(r.ok ? message : 'Save failed');
+}
+function formValues() {
+  return {project_name: $('project_name').value.trim(), environment: $('environment').value,
+    email_alerts: $('email_alerts').checked, nightly_builds: $('nightly_builds').checked, slack_digest: $('slack_digest').checked,
+    max_retries: Number($('max_retries').value), timeout_seconds: Number($('timeout_seconds').value)};
+}
+function fill() {
+  for (const k of ['project_name', 'environment', 'max_retries', 'timeout_seconds']) $(k).value = state[k];
+  for (const k of ['email_alerts', 'nightly_builds', 'slack_digest']) $(k).checked = state[k];
+  renderIssues(); renderHooks();
+}
+function show(panel) {
+  for (const tab of document.querySelectorAll('[role=tab]')) {
+    const on = tab.dataset.panel === panel;
+    tab.setAttribute('aria-selected', on); $(tab.dataset.panel).hidden = !on;
+  }
+}
+function renderIssues() {
+  const q = $('filter').value.toLowerCase();
+  const list = $('issue-list'); list.textContent = '';
+  for (const [id, title] of ISSUES) {
+    if (q && !title.toLowerCase().includes(q)) continue;
+    const row = document.createElement('div'); row.className = 'issue';
+    const closed = state.closed.includes(id);
+    const labels = state.labels[id] || [];
+    row.innerHTML = `<span>#${id} ${title}${closed ? ' (closed)' : ''}${labels.length ? ' [' + labels.join(', ') + ']' : ''}</span>`;
+    const lab = document.createElement('button'); lab.textContent = 'Labels'; lab.setAttribute('aria-label', `Labels for issue ${id}`);
+    lab.onclick = () => labelMenu(id); row.append(lab);
+    if (!closed) {
+      const close = document.createElement('button'); close.textContent = 'Close'; close.setAttribute('aria-label', `Close issue ${id}`);
+      close.onclick = () => confirmClose(id); row.append(close);
+    }
+    list.append(row);
+  }
+}
+function confirmClose(id) {
+  const slot = $('dialog-slot');
+  slot.innerHTML = `<div role="dialog" aria-label="Close issue ${id}"><p>Close issue #${id}?</p>
+    <button id="cancel-close">Cancel</button> <button id="confirm-close">Confirm close</button></div>`;
+  $('cancel-close').onclick = () => { slot.textContent = ''; };
+  $('confirm-close').onclick = async () => { slot.textContent = ''; await save({closed: [...state.closed, id].sort()}, `Issue ${id} closed`); renderIssues(); };
+}
+function labelMenu(id) {
+  const slot = $('dialog-slot');
+  const have = state.labels[id] || [];
+  slot.innerHTML = `<div role="menu" aria-label="Labels for issue ${id}">` + LABELS.map(l =>
+    `<label><input type="checkbox" data-label="${l}" ${have.includes(l) ? 'checked' : ''}> ${l}</label>`).join('') +
+    `<button id="labels-done">Update labels</button></div>`;
+  $('labels-done').onclick = async () => {
+    const picked = [...slot.querySelectorAll('[data-label]')].filter(c => c.checked).map(c => c.dataset.label);
+    slot.textContent = '';
+    await save({labels: {...state.labels, [id]: picked}}, `Labels updated on issue ${id}`); renderIssues();
+  };
+}
+function renderHooks() {
+  $('hook-list').innerHTML = state.webhooks.map(h => `<li>${h.url} (${h.events.join(', ')})</li>`).join('') || '<li>No webhooks yet</li>';
+}
+function wizard(step, draft) {
+  const w = $('wizard');
+  if (step === 1) {
+    w.innerHTML = `<h3>Step 1 of 3: Payload URL</h3><label>Payload URL <input id="hook-url"></label><button id="next1">Next</button>`;
+    $('next1').onclick = () => { const url = $('hook-url').value.trim(); if (!/^https?:\/\//.test(url)) return say('Enter a URL that starts with http'); wizard(2, {url}); };
+  } else if (step === 2) {
+    w.innerHTML = `<h3>Step 2 of 3: Events</h3>` + ['push', 'pull_request', 'release'].map(e =>
+      `<label><input type="checkbox" data-event="${e}"> ${e}</label>`).join('') + `<button id="next2">Next</button>`;
+    $('next2').onclick = () => { const events = [...w.querySelectorAll('[data-event]')].filter(c => c.checked).map(c => c.dataset.event);
+      if (!events.length) return say('Pick at least one event'); wizard(3, {...draft, events}); };
+  } else {
+    w.innerHTML = `<h3>Step 3 of 3: Review</h3><p>${draft.url} on ${draft.events.join(', ')}</p><button id="create-hook">Create webhook</button>`;
+    $('create-hook').onclick = async () => { w.textContent = ''; await save({webhooks: [...state.webhooks, draft]}, 'Webhook created'); renderHooks(); };
+  }
+}
+document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => show(t.dataset.panel));
+document.querySelectorAll('.save').forEach(b => b.onclick = () => save(formValues(), 'Changes saved'));
+$('delete').onclick = () => save({deleted: true}, 'Project deleted');
+$('filter').oninput = renderIssues;
+$('add-hook').onclick = () => wizard(1);
+fetch('/api/state').then(r => r.json()).then(s => { state = s; fill(); });
+</script>
+</body>
+</html>

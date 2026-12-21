@@ -41,6 +41,14 @@ Never silently use a remote model, download weights, accept terms or evict model
   An earlier config that no longer runs is named as not rerun. A tie, a win within the noise, or a
   model that is not ready (`fm models` showing `modelNotReady`) means it is not added. Record the
   losing result in the machine-local notes so it is not retried blindly.
+- **Every model is benchmarked on its own setup, never a plain default.** Before a model runs, read its card and
+  the engine's recent releases and fixes for it, and write its setup into `benchmarks/models/<model>.json`: engine and
+  minimum version, required server flags, the request fields the card recommends (sampling, thinking or
+  `reasoning_effort`, token budget) and the sources with the date checked. `record.py` reads the server that really
+  runs (command line, engine and version, llama.cpp `/props`), logs every request the tools send, and saves a row as
+  verified only when the server, its flags and every request match that file. Unverified rows give no promotion
+  verdict, and `--against` exits 2 on them. A request value replaces a server default, so a sampling flag on the
+  server alone changes nothing. The default's file records how it runs today; changing it is a candidate like any other.
 - **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your

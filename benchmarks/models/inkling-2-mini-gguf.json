@@ -1,0 +1,32 @@
+{
+ "model": "unsloth/Inkling-2-Mini-GGUF",
+ "served_ids": [],
+ "role": "candidate text and UI-agent model at the card's settings; as the eyes it runs with reasoning effort 0 (see notes)",
+ "engine": "llama.cpp",
+ "engine_min": "",
+ "checked": "2026-12-20",
+ "sources": [
+  "https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+  "https://huggingface.co/thinkingmachines/Inkling-2-Mini/raw/main/generation_config.json",
+  "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF",
+  "https://github.com/ggml-org/llama.cpp/pull/35177",
+  "https://github.com/ggml-org/llama.cpp/issues/32836"
+ ],
+ "server_flags": [
+  "--jinja"
+ ],
+ "request": {
+  "temperature": 1.0,
+  "max_tokens": 8192,
+  "chat_template_kwargs": {
+   "reasoning_effort": 0.9
+  }
+ },
+ "card_says": {
+  "sampling": "generation_config.json: do_sample true, temperature 1.0; no top_p, top_k or min_p given",
+  "thinking": "chat template takes reasoning_effort as a number in [0.0, 0.99], default 0.9",
+  "output": "the card warns of long reasoning loops and recommends limits on output tokens and agent turns",
+  "context": "up to 1M tokens"
+ },
+ "notes": "max_tokens 8192 is a budget choice (the card names none), as for Qwen4. The output cap, not --reasoning-budget, bounds thinking: llama.cpp issue 32836 says the budget re-arms on each thinking block for this model. llama.cpp PR 35177 (merged 2026-12-19, after the local 1.2.0 build) only removes redundant copies in inkling2, a speed change. The eyes client sends its own request (temperature 0, 150 tokens); for the eyes job the server gets --chat-template-kwargs reasoning_effort 0.0 so short answers are not cut mid-thought, the same thinking-off setup Holo4 runs as the eyes."
+}

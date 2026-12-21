@@ -216,7 +216,28 @@ def apply_steps(steps, state):
             return {'exit_code': code, 'results': results}
         if step['kind'] == 'npm':
             (state / step['profile'] / '.agentic-pending.json').unlink()
+            link_commands(step['profile'], state)
     return {'exit_code': 0, 'results': results}
+
+
+ON_PATH = {'browser': ('agent-browser',)}  # commands the recipes name bare, so agents can type them
+
+
+def link_commands(profile, state):
+    """Link a profile's bare-named commands into AGENTIC_BIN_DIR (default ~/.local/bin). Only an absent
+    path, or a link that already points into this profile, is written: a user's own file stays."""
+    bindir = Path(os.environ.get('AGENTIC_BIN_DIR') or Path.home() / '.local/bin')
+    for name in ON_PATH.get(profile, ()):
+        target = state / profile / 'node_modules/.bin' / name
+        link = bindir / name
+        if not target.exists():
+            continue
+        if link.is_symlink() and str(Path(os.readlink(link))).startswith(str(state / profile)):
+            link.unlink()
+        if os.path.lexists(link):
+            continue
+        bindir.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
 
 
 class Parser(argparse.ArgumentParser):

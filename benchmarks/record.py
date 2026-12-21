@@ -2,18 +2,27 @@
 """Run a benchmark, compare it case by case with a reference run and fail on any regression.
 
     python3 benchmarks/record.py efficiency|traps [--base REF] [--no-save] [--accept REASON]
-    python3 benchmarks/record.py ask|traps-model --model ID [--repeat N] [--against ID]
+    python3 benchmarks/record.py ask|traps-model|ui|ui-eyes --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
-    python3 benchmarks/record.py compare --suite ask|traps-model MODEL [MODEL ...]
+    python3 benchmarks/record.py compare --suite ask|traps-model|ui|ui-eyes MODEL [MODEL ...]
 
 Suites: efficiency (tool output tokens on fixtures; every case must pass), traps (files built to fool
 agents and tools; a case failing in the reference is a known failure), ask and traps-model (answers
-of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL).
+of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL), ui and ui-eyes
+(the local UI agents on real tasks, scored on saved app state; ui-eyes adds the vision model, its screenshot
+size set by AGENTIC_EYES_MAX_SIDE and kept in the config).
 
 Model rows carry a config (prompt hash, suite hash, weights revision, --runtime, server build and
 context when reported) and compare only with kept rows of the same config; --against needs the
 same prompt and suite.
+
+Each model runs with its own config file (benchmarks/models/*.json, or --recipe FILE): the card's
+sampling, thinking setting, token budget, required server flags and engine version, with sources.
+The run reads what really serves the model (the listening process's command line, engine and
+version, llama.cpp /props), logs every request the tools send, and marks the row verified only when
+the server, the flags and every request match the config. An unverified row is saved and shown, but
+gives no promotion verdict: with --against it exits 2.
 
 Reference: with --base REF (deterministic suites), the current benchmark also runs against the
 tools at REF in a temporary git worktree on this machine, so the comparison is paired and needs no
@@ -43,6 +52,10 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
+import recipe as recipes  # noqa: E402  each model's own config and what really serves it
+
 ROOT = Path(__file__).resolve().parents[1]
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 SUITES = {  # name: (script relative to the repo, extra args, kind)
@@ -50,7 +63,12 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'traps': ('benchmarks/traps/run.py', ['--group', 'tool'], 'tokens'),
     'ask': ('benchmarks/local-llm/ask_eval.py', [], 'model'),
     'traps-model': ('benchmarks/traps/run.py', ['--group', 'model'], 'model'),
+    'ui': ('benchmarks/ui/run.py', [], 'model'),
+    'ui-eyes': ('benchmarks/ui/run.py', ['--eyes'], 'model'),
+    'ui-vscode': ('benchmarks/ui/run.py', ['--driver', 'vscode'], 'model'),
 }
+UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py')
+SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES}  # task data a suite reads besides its script
 
 
 SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers the suites import from
@@ -58,7 +76,7 @@ SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers 
 
 def suite_hash(suite):
     """The suite script plus the shared scorer modules: a scorer change must change the hash."""
-    files = dict.fromkeys((SUITES[suite][0], *SHARED))
+    files = dict.fromkeys((SUITES[suite][0], *SHARED, *SUITE_FILES.get(suite, ())))
     return hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
 
 
@@ -97,7 +115,35 @@ def machine():
             'ram_gb': int(mem) // 2**30 if mem.isdigit() else None}
 
 
-def run_suite(suite, root=ROOT, env=None):
+ROSTER = ROOT / 'skills/local-agent-tools/references/llm-roster.json'
+JOBS = ('agent', 'vision', 'video', 'compact')
+
+
+def setup_stamp(name=None, ram_gb=None, tested=None, runtime=None):
+    """The benchmark version a run belongs to: the roster's version, its pick per job for this memory, and the
+    NAME given with --setup or BENCH_SETUP (e.g. "2026-12 candidates"). Runs with the same id ran against the
+    same model setup; a roster change, a new pick or a new name starts a new version. The model under test and
+    its runtime are kept beside the id, not in it, so one candidate round stays one version."""
+    picks = {}
+    try:
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import llm_roster
+        roster = llm_roster.load_roster()
+        ram = ram_gb or llm_roster.detect_ram_gb() or 0
+        for job in JOBS:
+            try:
+                picks[job] = (llm_roster.recommend(ram, job, roster) or {}).get('recommended')
+            except Exception:  # noqa: BLE001  an unknown job in an older roster
+                picks[job] = None
+    except Exception:  # noqa: BLE001  a stamp must never stop a run
+        pass
+    roster_hash = hashlib.sha256(ROSTER.read_bytes()).hexdigest()[:10] if ROSTER.is_file() else None
+    key = json.dumps({'roster': roster_hash, 'picks': picks, 'name': name}, sort_keys=True)
+    return {'id': hashlib.sha256(key.encode()).hexdigest()[:8], 'name': name, 'roster': roster_hash,
+            'picks': picks, 'tested': tested, 'runtime': runtime}
+
+
+def run_suite(suite, root=ROOT, env=None, phase=None):
     script, extra, _ = SUITES[suite]
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / 'result.json'
@@ -106,7 +152,8 @@ def run_suite(suite, root=ROOT, env=None):
         if native.is_file() and 'AGENTIC_MEDIA_NATIVE' not in os.environ:
             shared['AGENTIC_MEDIA_NATIVE'] = str(native)
         proc = subprocess.run([sys.executable, str(root / script), *extra, '--json-out', str(out)], cwd=root,
-                              capture_output=True, text=True, env={**os.environ, **shared, **(env or {})})
+                              capture_output=True, text=True,
+                              env={**os.environ, **shared, **(env or {}), **({'BENCH_LIVE_PHASE': phase} if phase else {})})
         if not out.exists():
             print(proc.stdout[-2000:] + proc.stderr[-2000:], file=sys.stderr)
             print(f'record: {suite} produced no result (exit {proc.returncode})', file=sys.stderr)
@@ -141,7 +188,7 @@ def base_result(suite, ref):
             (work / '.venv').symlink_to(ROOT / '.venv')
         shutil.rmtree(work / 'benchmarks', ignore_errors=True)
         shutil.copytree(ROOT / 'benchmarks', work / 'benchmarks', ignore=shutil.ignore_patterns('__pycache__'))
-        data, _ = run_suite(suite, root=work)
+        data, _ = run_suite(suite, root=work, phase=f'base {ref}')
         return {'commit': sha[:7], **tool_result(data)}
     finally:
         subprocess.run(['git', 'worktree', 'remove', '--force', str(work)], cwd=ROOT, capture_output=True)
@@ -186,6 +233,8 @@ def tool_regressions(result, prev, strict):
 
 
 PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
+AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py')
+SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
 
 
 def weights_revision(model):
@@ -208,11 +257,26 @@ def server_facts(url):
     return {'build': props.get('build_info'), 'n_ctx': settings.get('n_ctx') or props.get('n_ctx')}
 
 
+def eyes_model():
+    """The vision model the eyes server has loaded (AGENTIC_EYES_URL or port 8091); None when none answers."""
+    sys.path.insert(0, str(ROOT / 'bin'))
+    try:
+        import eyes_client
+        return eyes_client.model()  # the loaded one: a server also lists cached models it has not loaded
+    except Exception:  # noqa: BLE001  the run itself reports a missing eyes server
+        return None
+
+
 def model_config(suite, model, url, runtime):
     """Everything that changes a model result besides the model itself. Rows compare only on equal configs."""
-    prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in PROMPT_FILES)).hexdigest()[:10]
-    return {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
-            'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+    files = SUITE_PROMPTS.get(suite, PROMPT_FILES)
+    prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
+    config = {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
+              'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+    if suite == 'ui-eyes':  # screenshot size and the vision model are part of what an eyes run measures
+        config['eyes_max_side'] = os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280')
+        config['eyes_model'] = eyes_model()
+    return config
 
 
 def comparable(rows, model, config, against=False):
@@ -233,10 +297,10 @@ def served(model):
     return url
 
 
-def model_result(suite, model, repeat, url):
+def model_result(suite, model, repeat, url, env=None):
     runs = []
-    for _ in range(repeat):
-        data, proc = run_suite(suite, env={'ASK_MODEL': model})
+    for i in range(repeat):
+        data, proc = run_suite(suite, env={'ASK_MODEL': model, **(env or {})}, phase=f'run {i + 1} of {repeat}')
         if proc.returncode not in (0, 1):
             print(proc.stderr[-2000:], file=sys.stderr)
             sys.exit(2)
@@ -244,20 +308,23 @@ def model_result(suite, model, repeat, url):
     cases = {}
     for i, first in enumerate(runs[0]['cases']):
         tries = [r['cases'][i] for r in runs]
-        times = [t['seconds'] for t in tries if 'seconds' in t]
-        cases[first['name']] = {'ok': all(t['ok'] for t in tries), 'passes': sum(t['ok'] for t in tries),
+        ran = [t for t in tries if not t.get('skipped')]  # a skipped try (locked screen) measured nothing
+        times = [t['seconds'] for t in ran if 'seconds' in t]
+        cases[first['name']] = {'ok': bool(ran) and all(t['ok'] for t in ran), 'passes': sum(t['ok'] for t in ran),
                                 'seconds': statistics.median(times) if times else None,
-                                **{k: first[k] for k in ('tier', 'kind', 'skipped') if k in first}}
-    return {'model': model, 'server': url, 'repeat': repeat, 'passed': sum(c['ok'] for c in cases.values()),
-            'total': len(cases), 'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases,
-            **machine()}, runs
+                                **{k: first[k] for k in ('tier', 'kind') if k in first},
+                                **({} if ran else {'skipped': first['skipped']})}
+    measured = [c for c in cases.values() if not c.get('skipped')]
+    return {'model': model, 'server': url, 'repeat': repeat, 'passed': sum(c['ok'] for c in measured),
+            'total': len(measured), 'skipped': len(cases) - len(measured),
+            'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases, **machine()}, runs
 
 
 def model_regressions(result, prev, ref, max_slowdown):
     bad, known = [], []
     before = prev['cases'] if prev else {}
     for name, c in result['cases'].items():
-        if c['ok']:
+        if c['ok'] or c.get('skipped'):
             continue
         if name in before and not before[name]['ok']:
             known.append(name)
@@ -267,7 +334,10 @@ def model_regressions(result, prev, ref, max_slowdown):
             bad.append(f'{name}: fails ({c["passes"]}/{result["repeat"]}) with no earlier pass to compare')
     if ref:
         for name, c in ref['cases'].items():
-            if c['ok'] and not result['cases'].get(name, {}).get('ok'):
+            mine = result['cases'].get(name, {})
+            if c['ok'] and mine.get('skipped'):  # unmeasured is not a tie: the comparison is incomplete
+                bad.append(f"{name}: passes on {ref['model']}, skipped here ({mine['skipped']}): rerun to compare")
+            elif c['ok'] and not mine.get('ok'):
                 bad.append(f"{name}: passes on {ref['model']}, not on {result['model']}")
         if result['seconds'] > max_slowdown * ref['seconds']:
             bad.append(f"median {result['seconds']}s > {max_slowdown} x {ref['model']} {ref['seconds']}s")
@@ -324,6 +394,20 @@ def compare(suite, models):
     return 0
 
 
+def answers_path(record, suite, model):
+    """One file per run: date, time, suite, model, tree and a config fingerprint, so rows never share answers."""
+    name = re.sub(r'[^A-Za-z0-9.]+', '_', model)
+    config = hashlib.sha256(json.dumps(record.get('config'), sort_keys=True).encode()).hexdigest()[:8]
+    stem = f"{record['date']}-{datetime.datetime.now():%H%M%S}-{suite}-{name}-{record['tree']}-{config}"
+    folder = HISTORY / 'answers'
+    folder.mkdir(parents=True, exist_ok=True)
+    out, n = folder / f'{stem}.json', 1
+    while out.exists():
+        n += 1
+        out = folder / f'{stem}-{n}.json'
+    return out
+
+
 def shown(path):
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
@@ -338,7 +422,11 @@ def main():
     p.add_argument('--against', help='reference model id with an earlier saved run (promotion check)')
     p.add_argument('--max-slowdown', type=float, default=1.25)
     p.add_argument('--runtime', help='model suites: engine, quant and server flags (part of the comparison key)')
+    p.add_argument('--recipe', metavar='FILE', help="model suites: the model's config file (default: the one in "
+                   'benchmarks/models whose ids include --model)')
     p.add_argument('--notes', help='free text')
+    p.add_argument('--setup', default=os.environ.get('BENCH_SETUP'),
+                   help='name for the model setup this run belongs to (benchmark version), e.g. "2026-12 candidates"')
     p.add_argument('--accept', metavar='REASON', help='record an intended regression with its reason')
     p.add_argument('--suite', dest='only', help='filter for show')
     p.add_argument('--no-save', action='store_true', help='compare only; do not append')
@@ -355,13 +443,32 @@ def main():
     path = HISTORY / f'{a.suite}.jsonl'
     rows = kept(load(path))
     known, runs = [], None
+    plan = live.planned_names(rows)
+    phases = ([f'run {i + 1} of {a.repeat}' for i in range(a.repeat)] if kind == 'model' else
+              ([f'base {a.base}'] if a.base else []) + ['this tree'])
+    os.environ['BENCH_LIVE_DIR'] = str(live.folder())  # a --base worktree writes to this tree's temp/
+    live.session_start(a.suite + (f' · {a.model}' if a.model and kind == 'model' else ''),
+                       [{'label': ph, 'suite': a.suite, 'items': plan} for ph in phases],
+                       command='python3 benchmarks/record.py ' + ' '.join(sys.argv[1:]),
+                       meta={'suite': a.suite, 'kind': kind, 'model': a.model if kind == 'model' else None,
+                             'runtime': a.runtime if kind == 'model' else None,
+                             'repeat': a.repeat if kind == 'model' else 1, 'base': a.base, 'against': a.against})
     if kind == 'model':
         if not a.model:
             p.error(f'{a.suite} needs --model')
         if not a.runtime:
             p.error(f'{a.suite} needs --runtime: engine, quant and flags, e.g. "llama.cpp -c 65536 --lazy-mode auto"')
         url = served(a.model)
+        try:
+            rpath, rec = ((a.recipe, recipes.load(a.recipe)) if a.recipe else recipes.find(a.model))
+        except ValueError as error:
+            p.error(str(error))
+        launch = recipes.probe(url)
         config = model_config(a.suite, a.model, url, a.runtime)
+        config.update({'recipe': (Path(rpath).name if rpath else None), 'recipe_hash': recipes.fingerprint(rec),
+                       'request': (rec or {}).get('request'), 'engine': launch['engine'],
+                       'engine_version': launch['version'], 'server_cmd': launch['cmdline'],
+                       'server_settings': launch['server_settings'], 'chat_template': launch['chat_template']})
         same = comparable(rows, a.model, config)
         refs = comparable(rows, a.against, config, against=True) if a.against else []
         if a.against and not refs:
@@ -369,14 +476,21 @@ def main():
                   file=sys.stderr)
             return 2
         prev = same[-1] if same else None
-        result, runs = model_result(a.suite, a.model, a.repeat, url)
+        log = Path(tempfile.mkdtemp(prefix='bench-requests-')) / 'requests.jsonl'
+        result, runs = model_result(a.suite, a.model, a.repeat, url, recipes.request_env(rec, log))
+        sent, failed = recipes.sent(log), recipes.failure_faults(log)
+        shutil.rmtree(log.parent, ignore_errors=True)
+        why = recipes.verify(rec, launch, a.model) + (recipes.request_faults(rec, sent) if rec else []) + failed
         result['config'] = config
+        result['sent'] = sent  # every distinct request setting the tools sent, beside the config it should match
+        result['verified'] = not why
+        result['unverified'] = why
         bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown)
         if a.notes:
             result['notes'] = a.notes
     else:
         prev = base_result(a.suite, a.base) if a.base else (rows[-1] if rows else None)
-        data, proc = run_suite(a.suite)
+        data, proc = run_suite(a.suite, phase='this tree')
         result = tool_result(data)
         bad, known = tool_regressions(result, prev, kind == 'strict')
         if proc.returncode not in (0, 1):
@@ -384,6 +498,8 @@ def main():
     record = {'suite': a.suite, 'date': datetime.date.today().isoformat(),
               'commit': git('rev-parse', '--short', 'HEAD').decode().strip(), 'tree': tree_fingerprint(),
               'suite_hash': suite_hash(a.suite), **result}
+    record['setup'] = setup_stamp(a.setup, result.get('ram_gb'), a.model if kind == 'model' else None,
+                                  a.runtime if kind == 'model' else None)
     if a.base:
         record['base'] = prev['commit']
     record['regressions'] = bad
@@ -392,10 +508,9 @@ def main():
     if not a.no_save:
         HISTORY.mkdir(parents=True, exist_ok=True)
         if runs is not None:  # keep every answer for review
-            name = re.sub(r'[^A-Za-z0-9.]+', '_', a.model)
-            out = HISTORY / 'answers' / f"{record['date']}-{a.suite}-{name}-{record['tree']}.json"
-            out.parent.mkdir(exist_ok=True)
-            out.write_text(json.dumps(runs, indent=1))
+            out = answers_path(record, a.suite, a.model)
+            with out.open('x') as f:  # never overwrite an earlier run's answers
+                f.write(json.dumps(runs, indent=1))
             record['answers'] = str(shown(out))
         with path.open('a') as f:
             f.write(json.dumps(record) + '\n')
@@ -407,9 +522,27 @@ def main():
         print(f'known failure (fails in the reference too): {name}')
     for name, c in result['cases'].items():
         if c.get('skipped'):
-            print(f'skipped (tool missing on this machine): {name}')
+            why = c['skipped'] if isinstance(c['skipped'], str) else 'tool missing on this machine'
+            print(f'skipped ({why}): {name}')
     for b in bad:
         print(('ACCEPTED ' if a.accept else 'REGRESSION ') + b, file=sys.stderr)
+    new = [b for b in bad if 'no earlier pass' in b]
+    worse = len(bad) - len(new)
+    said = ([f'{worse} got worse'] if worse else []) + ([f'{len(new)} never passed yet'] if new else [])
+    live.session_end(f"passed {result['passed']} of {result['total']}; " +
+                     ((', '.join(said) + (' (accepted)' if a.accept else '')) if bad else 'no regressions') +
+                     ('' if a.no_save else f'; saved to {shown(path)}'))
+    if not a.no_save and not os.environ.get('BENCH_NO_REPORT'):
+        try:
+            import report
+            print(report.guidance(*report.write()))
+        except Exception as error:  # the advice page must never fail a benchmark run
+            print(f'report: not written ({error})', file=sys.stderr)
+    if kind == 'model' and not record.get('verified'):
+        print('UNVERIFIED config, no promotion verdict:\n  ' + '\n  '.join(record.get('unverified') or []),
+              file=sys.stderr)
+        if a.against:
+            return 2
     return 0 if not bad or a.accept else 1
 
 

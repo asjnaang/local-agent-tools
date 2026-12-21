@@ -13,6 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
 
 ROOT = Path(__file__).resolve().parents[2]
 # A frozen source file for the code cases: outlining a live bin/ file scored that file's growth, not the tool.
@@ -92,15 +94,19 @@ def normalize(text, temp):
 def main():
     with tempfile.TemporaryDirectory() as temp:
         results = []
+        live.phase_start('efficiency', auto_next=True)  # a case runs before it is named; plan from the last run
         for name, text, facts in cases(Path(temp)):
             missing = [f for f in facts if f not in text]
             results.append((name, len(normalize(text, temp)) // 4, missing))
+            live.item_end(name, 'fail' if missing else 'pass', detail=f'{results[-1][1]} tokens' +
+                          (f'; missing {missing}' if missing else ''))
     score = sum(r[1] for r in results)
     correct = sum(1 for r in results if not r[2])
     if '--verbose' in sys.argv:
         for name, tokens, missing in results:
             print(f"{'ok  ' if not missing else 'MISS'} {tokens:>6} {name}" + (f" missing {missing}" if missing else ''))
     print(f'score_tokens={score} correct={correct}/{len(results)}')
+    live.phase_end(f'{correct} of {len(results)} correct, {score} tokens')
     if '--json-out' in sys.argv:
         Path(sys.argv[sys.argv.index('--json-out') + 1]).write_text(json.dumps(
             {'score_tokens': score, 'correct': correct, 'total': len(results),

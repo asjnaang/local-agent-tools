@@ -27,6 +27,17 @@ VIDEO_HINT = ('Videos cannot be read directly; work on them like text. Overview:
               'FILE NEWDIR` (distinct screens + one numbered sheet.png; `--even 5` or `--at 2:30` for fixed '
               'times, `--start/--end` to zoom in). Find a moment: `agentic-media index FILE`, then '
               '`agentic-media search "words" --file FILE`.')
+OFFICE_HINT = ('This is a {kind} file, a zip of XML: a raw read shows compressed bytes and misses text hidden '
+               'in the document. Use `agentic-media search "words" --file FILE` (it indexes the text first).')
+BINARY_HINT = ('This {suffix} file is really {kind}: a raw read dumps binary into context. {route}')
+ROUTES = {'a PNG image': 'Use the image-efficient skill: `agentic-media info FILE`, then `agentic-media text FILE`.',
+          'a JPEG image': 'Use the image-efficient skill: `agentic-media info FILE`, then `agentic-media text FILE`.',
+          'a GIF image': 'Use the image-efficient skill: `agentic-media info FILE`.',
+          'a WebP image': 'Use the image-efficient skill: `agentic-media info FILE`.',
+          'a zip archive': 'List it with `unzip -l FILE` and read one member with `unzip -p FILE NAME | head`.',
+          'gzip data': 'Read it with `gzip -dc FILE | head -n 60` or `rg -z PATTERN FILE`.',
+          'binary data': 'Check it with `file FILE`; read text parts with `strings FILE | rg PATTERN`.'}
+OFFICE = {'.docx': 'Word', '.pptx': 'PowerPoint', '.xlsx': 'Excel', '.epub': 'EPUB'}
 TEXT_HINT = ('This file is {size} KB. Use `agentic-code outline FILE`, '
              '`agentic-code symbol NAME FILE` or scoped `rg -n PATTERN FILE`. '
              'For a direct read, use an explicit offset and limit of at most {lines} lines.')
@@ -74,6 +85,28 @@ def verdict(event):
     return check_read(base / name, ranged)
 
 
+def sniff(path):
+    """What the first bytes say the file is: 'pdf', 'zip', an image or binary kind, or None for text."""
+    try:
+        with open(path, 'rb') as handle:
+            head = handle.read(4096)
+    except OSError:
+        return None
+    if head.startswith(b'%PDF-'):
+        return 'pdf'
+    if head.startswith(b'PK\x03\x04'):
+        return 'zip'
+    for magic, kind in ((b'\x89PNG\r\n\x1a\n', 'a PNG image'), (b'\xff\xd8\xff', 'a JPEG image'),
+                        (b'GIF8', 'a GIF image'), (b'\x1f\x8b', 'gzip data')):
+        if head.startswith(magic):
+            return kind
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'a WebP image'
+    if b'\0' in head and not head.startswith((b'\xff\xfe', b'\xfe\xff')):  # UTF-16 text has NULs too
+        return 'binary data'
+    return None
+
+
 def check_read(path, ranged):
     suffix = path.suffix.lower()
     if suffix == '.pdf':
@@ -86,6 +119,14 @@ def check_read(path, ranged):
         return None  # let the tool report a missing file itself
     if suffix in IMAGES:
         return IMAGE_HINT.format(size=size // 1000) if size > IMAGE_LIMIT else None
+    kind = sniff(path) if path.is_file() else None  # the name can lie; the first bytes do not
+    if kind == 'pdf':
+        return PDF_HINT
+    if kind == 'zip' and suffix in OFFICE:
+        return OFFICE_HINT.format(kind=OFFICE[suffix])
+    if kind:
+        kind = 'a zip archive' if kind == 'zip' else kind
+        return BINARY_HINT.format(suffix=suffix or 'unnamed', kind=kind, route=ROUTES[kind])
     if size > TEXT_LIMIT and not ranged:
         return TEXT_HINT.format(size=size // 1000, lines=TEXT_LINES)
     return None

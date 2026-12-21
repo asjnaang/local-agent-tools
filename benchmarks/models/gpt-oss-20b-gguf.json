@@ -1,0 +1,31 @@
+{
+ "model": "ggml-org/gpt-oss-20b-GGUF",
+ "served_ids": [
+  "ggml-org/gpt-oss-20b-GGUF:MXFP4"
+ ],
+ "role": "speed reference for ask and traps-model",
+ "engine": "llama.cpp",
+ "engine_min": "",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/openai/gpt-oss-20b"
+ ],
+ "server_flags": [
+  "--jinja"
+ ],
+ "request": {
+  "chat_template_kwargs": {
+   "reasoning_effort": "low"
+  }
+ },
+ "card_says": {
+  "format": "harmony only; it does not work correctly without it",
+  "reasoning": "low|medium|high, set in the system prompt ('Reasoning: high'); llama.cpp's jinja template takes reasoning_effort",
+  "sampling": "the card names none"
+ },
+ "unverified_until_the_mac_reports": [
+  "how 'reasoning low' was set in the Dec 17 runs",
+  "llama.cpp release tag"
+ ],
+ "notes": "Temperature is left to each tool because the card names none."
+}

@@ -97,6 +97,38 @@ class GuardTests(unittest.TestCase):
                      'tool_input': {'path': name}}
             self.assertEqual(self.invoke_hook(event).returncode, expected)
 
+    def test_first_bytes_decide_not_the_name(self):
+        import gzip
+        import zipfile
+        cases = {'notes.txt': b'\x89PNG\r\n\x1a\n' + b'\0' * 40, 'scan.bin': b'%PDF-1.7\n',
+                 'photo.dat': b'\xff\xd8\xff\xe0' + b'\0' * 20, 'log.txt': gzip.compress(b'hello'),
+                 'blob': b'abc\0def', 'bundle.txt': b'PK\x03\x04rest'}
+        for name, data in cases.items():
+            with self.subTest(name=name):
+                (self.dir / name).write_bytes(data)
+                result = run(self.dir / name)
+                self.assertEqual(result.returncode, 2)
+        self.assertIn('PNG image', run(self.dir / 'notes.txt').stderr)
+        self.assertIn('agentic-media index', run(self.dir / 'scan.bin').stderr)
+        self.assertIn('gzip -dc', run(self.dir / 'log.txt').stderr)
+
+    def test_office_file_points_to_search(self):
+        import zipfile
+        path = self.dir / 'report.docx'
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('word/document.xml', '<w:document/>')
+        result = run(path)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Word', result.stderr)
+        self.assertIn('agentic-media search', result.stderr)
+
+    def test_text_that_looks_odd_still_passes(self):
+        for name, data in {'utf16.txt': '\ufeffhello'.encode('utf-16'), 'emoji.md': 'caf\u00e9 \u2713'.encode(),
+                           'empty.txt': b'', 'nb.ipynb': b'{"cells": []}'}.items():
+            with self.subTest(name=name):
+                (self.dir / name).write_bytes(data)
+                self.assertEqual(run(self.dir / name).returncode, 0)
+
     def test_bad_payload_never_blocks(self):
         result = subprocess.run([sys.executable, str(GUARD)], input='not json', capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)

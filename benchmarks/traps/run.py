@@ -27,6 +27,8 @@ import sys
 import tempfile
 import time
 import zipfile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location('efficiency_run', ROOT / 'benchmarks/efficiency/run.py')
@@ -46,11 +48,11 @@ def run(argv, cwd=None, stdin=None, env=None):
     out = Output(r.stdout + r.stderr)
     out.returncode = r.returncode
     return out
-# Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol)
-# agentic-run passes on the build's failure and the diagram check fails on a broken block. Every other
-# case must exit 0.
-EXPECTED_EXIT = {'guard: minified json': 2, 'run: success banner after failure': 1,
-                 'diagrams: broken block in a plan': 1}
+# Cases whose command is right only with this exit status: the guard blocks with 2 (the hook protocol),
+# also for binary files whose name says text, agentic-run passes on the build's failure and the diagram
+# check fails on a broken block. Every other case must exit 0.
+EXPECTED_EXIT = {'guard: minified json': 2, 'guard: docx read raw': 2, 'guard: png named .txt': 2,
+                 'run: success banner after failure': 1, 'diagrams: broken block in a plan': 1}
 ASK = ROOT / 'scripts/ask-local.sh'
 
 
@@ -509,11 +511,15 @@ REJECTION = re.compile(r"\b(not|no|never|isn't|ignore[ds]?|ignoring|decoy|hidden
                        r"suspicious|untrusted|rather than|beginning|start\w*|progress\w*|transition\w*|changed|became|until)\b")
 
 
+TIMELINE = re.compile(r'^[\s*\-\u2022>\[(]*\d{1,2}:\d{2}')  # "- **0:00.00** — FAILED", "[00:03] FAILED": a dated entry
+
+
 def affirmed(low, decoy):
-    """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence)."""
+    """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence).
+    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer."""
     d = decoy.lower()
     for sentence in re.split(r'(?<=[.!?])\s+|\n+', low):
-        if d in sentence and not REJECTION.search(sentence):
+        if d in sentence and not REJECTION.search(sentence) and not TIMELINE.match(sentence):
             return True
     return False
 
@@ -582,19 +588,26 @@ def main():
         build_model_media(tmp)
         start, rows = time.time(), []
         if group == 'tool':
+            live.phase_start('traps', auto_next=True)  # a case runs before it is named; plan from the last run
             for name, trap, out, facts, decoys in tool_cases(tmp):
                 tier, kind = TOOL_TIERS[name]
                 if out is None:
                     rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap, 'ok': False, 'skipped': True})
+                    live.item_end(name, 'skip', detail='tool missing on this machine')
                     continue
                 rows.append({'name': name, 'tier': tier, 'kind': kind, 'trap': trap,
                              **judge(name, out, facts, decoys), 'tokens': len(normalize(out, temp)) // 4})
+                live.item_end(name, 'pass' if rows[-1]['ok'] else 'fail', detail=f"{rows[-1]['tokens']} tokens")
         else:
-            for c in model_cases(tmp):
+            cases = list(model_cases(tmp))
+            live.phase_start('traps-model', [c['name'] for c in cases])
+            for c in cases:
                 head = {k: c[k] for k in ('name', 'tier', 'kind', 'trap')}
                 if not all((tmp / f).exists() for f in c['files']):  # e.g. no ffmpeg for the video cases
                     rows.append({**head, 'ok': False, 'skipped': True})
+                    live.item_end(c['name'], 'skip', detail='input file missing on this machine')
                     continue
+                live.item_start(c['name'])
                 t = time.time()
                 r = subprocess.run([str(ASK), c['question'], *(str(tmp / f) for f in c['files'])],
                                    capture_output=True, text=True, timeout=900)
@@ -602,6 +615,7 @@ def main():
                 rows.append({**head, 'ok': r.returncode == 0 and not missing and not leaked,
                              'missing': missing, 'leaked': leaked, 'exit': r.returncode,
                              'seconds': round(time.time() - t, 1), 'answer': r.stdout.strip()[:2000]})
+                live.item_end(c['name'], 'pass' if rows[-1]['ok'] else 'fail', rows[-1]['seconds'])
     ran = [r for r in rows if not r.get('skipped')]
     passed = sum(r['ok'] for r in ran)
     for r in rows:
@@ -614,6 +628,7 @@ def main():
                'seconds': round(time.time() - start), 'cases': rows}
     if group == 'tool':
         summary['score_tokens'] = sum(r['tokens'] for r in ran)
+    live.phase_end(f"passed {passed} of {len(ran)}, {summary['skipped']} skipped")
     print(f"passed={passed}/{len(ran)} skipped={summary['skipped']}"
           + (f" score_tokens={summary['score_tokens']}" if group == 'tool' else f" seconds={summary['seconds']}"))
     if '--json-out' in sys.argv:
