@@ -1,0 +1,130 @@
+# Plan: smart search
+
+Branch: `smart-search` from `origin/ui-suite-on-main` (9cbda1a) · Started: 2026-12-21
+
+## Goal
+Let an agent find the code for a described behaviour ("where do we refuse a model server that isn't local?") in one
+call that returns a few ranked definitions, instead of grepping the words and reading long output. Measure it on
+queries nobody wrote for it, and add meaning-based (embedding) search only if it beats keyword search there.
+
+Non-goals: web search (SearXNG) and a research recipe (see Left for later); changing the default model stack;
+an MCP server (a CLI has no per-turn tool cost); any install that downloads weights or starts a service.
+
+## Done when
+- [ ] `benchmarks/search` holds blind cases taken from this repo's own commit history plus hand-written traps, and
+      `python3 benchmarks/record.py search --base origin/main` runs it.
+- [ ] `agentic-code search QUERY [PATH ...]` returns at most `--limit` ranked definitions with path, line range and
+      one matching line; exit 0 found, 1 no match, 2 error; runs on the system `python3` (3.9) with no new dependency.
+- [ ] On the search suite it finds a target in its top 5 for clearly more cases than the `rg` words route, with fewer
+      tokens; both name traps put the definition first. Meaning traps are reported; they are expected to need item 4.
+- [ ] Embedding fusion is either measured better than keyword search on the same suite (two runs, no case lost) and
+      shipped as opt-in, or left for later with the exact command to run on the Mac.
+- [ ] Full test suite, `record.py efficiency` and `record.py traps` against `origin/ui-suite-on-main` pass with no regression.
+- [ ] README, router skill, CHANGELOG and BACKLOG describe the command and the measured result.
+
+## Analysis
+Research behind this branch (projects, stars, licences, what was ruled out), in summary: qmd (32k stars, MIT) shows keyword + vector + rank fusion working for local docs;
+SearXNG is the backend for local web search; the rest were apps, cloud-key tools or stale.
+
+What the repo does today:
+- Code lookup is by name: `outline`, `symbol`, `refs` (`bin/agentic_code.py:187`, `:256`, `:408`). Nothing ranks
+  code by a description.
+- Document search is SQLite FTS5 `bm25()` over pages (`bin/media_pdf.py:42`, `:122`); README says "keyword OR, not
+  semantic".
+- Reading code is ~50% of recorded tokens; web search/fetch is ~4% but the costliest per call
+  (`docs/plans/tool-sweep.md:20-23`). Backlog item 12 (`docs/BACKLOG.md:14`) measured Qwen3-Embedding-0.6B at 8/8
+  top-5 against `rg` 2-4/8 on concept queries, flagged as biased (queries written knowing the targets).
+- `agentic-code` runs under the system `python3` (installed launcher execs `sys.executable`), so it must stay 3.9
+  compatible and must not assume SQLite FTS5 is compiled in.
+- Reuse: `outline()` (`bin/agentic_code.py:187`) gives definitions with line ranges for Python (ast), ast-grep
+  languages and a heuristic fallback; `SKIP_DIRS` and the `rg` file walk in `mentioning_files` (`:208`);
+  traps-style result rows `[{name, ok, tokens, skipped}]` that `record.py tool_result` already reads
+  (`benchmarks/record.py:166`).
+
+Measured before building (throwaway scripts, 2026-12-21, this tree):
+- Blind cases: 45 commits in `bin/` and `scripts/` touched 1-3 Python functions that still exist; dropping targets
+  that are only `main` leaves 39 cases. Query = the commit subject without its `Area:` prefix.
+- `rg -n -i -e word ...` over `bin scripts` (the words route an agent uses): a target among the first 5 distinct
+  enclosing functions in 2 of 39, about 15,900 tokens of output per query on average.
+- BM25 over one chunk per function (names and bodies, identifiers split on `_` and case, Porter stemming, name
+  field weighted 3x): 34 of 39 in the top 5. Without stemming 31 of 39; without the name weight 34 of 39.
+- So most of the gain needs no model. The 5 misses are where meaning-based search could add something.
+- The committed suite (`make_cases.py`, which keeps `main` out of targets but keeps the commit when another
+  function remains) has 46 history cases; with the 5 traps the `rg` route (output sorted by path, so runs repeat) scores 1 of 51.
+
+Risks:
+- R1: the blind cases favour keyword search, because a commit subject often reuses words of the code it changed.
+  Traps with no shared words are needed before any claim about embeddings.
+- R2: a stale index returns a function that was edited, moved or deleted.
+- R3: two files define the same name; results must be identified by path and qualified name, never by name alone.
+- R4: an exact identifier query must put that definition first, not a function that merely mentions it a lot.
+- R5: output grows past what an agent needs; it must stay bounded and well under the `rg` route.
+- R6: the system Python may lack FTS5 or a stemmer; the ranking must not depend on either.
+- R7: cases drift as code changes (a target renamed); a vanished target must show as skipped, never as a pass,
+  and a shrunken run must fail `--min-cases`.
+- R8: a file that does not parse, an unsupported language, an empty query or a query of only stop words.
+- R9: the cache is shared by two checkouts with the same folder name, or is corrupt or unwritable.
+- R10: base runs (`--base`) have no `search` command; the suite must report that as failed cases, not crash.
+
+## Decisions
+| Question | Answer | By |
+| --- | --- | --- |
+| Where to build | New command `agentic-code search`, CLI only | default (backlog item 12 says CLI, no MCP cost) |
+| Ranking engine | Pure-Python BM25 with a small suffix stemmer; no SQLite FTS5 dependency | default (R6) |
+| Index cache | One JSON file per resolved root under the user cache dir, entries keyed by path, size and mtime | default |
+| Benchmark cases | Frozen JSON generated from commit history by a committed script, plus hand traps | default |
+| Embeddings | Opt-in only, through a loopback OpenAI-compatible `/v1/embeddings` URL; never downloads a model | default (AGENTS.md) |
+| Web search, research recipe | Separate branches after this one | default |
+| Adversarial review | No review, build it (2026-12-21) | owner |
+| Base tree without the command | Score the `rg` words route instead of failing, so the base is the route agents had | default (record.py flags a pass over a reference tool error) |
+
+## Review
+None requested (owner, 2026-12-21).
+
+## Items (one commit each)
+1. Search benchmark: `benchmarks/search/make_cases.py` (writes `cases.json` from commit history), `cases.json`,
+   `traps.json`, `run.py` (tool route scored, `--compare` prints the `rg` route), `search` suite in `record.py`,
+   tests · check: `python3 benchmarks/search/run.py` reports every case failed on the old tree (no command yet).
+2. `agentic-code search`: chunking via `outline()`, BM25 with identifier splitting and stemming, cached index,
+   bounded text and `--json` output, tests · check: `tests.test_agentic_code`, search suite >= 34/39 and traps pass.
+3. Docs: README command list and table, router skill code recipe, CHANGELOG, BACKLOG item 12 updated with the
+   measured result · check: `tests.test_public_hygiene`, `tests.test_learn_docs` where touched.
+4. Embedding fusion (conditional): `--embed-url` / `AGENTIC_EMBED_URL`, RRF k=60 with qmd's top-rank bonus, vectors
+   cached by chunk hash and model · check: search suite with an embedding server, two runs, better than item 2 with
+   no case lost; otherwise this item moves to Left for later.
+
+## Variant paths
+| Item | Path | Test or observation |
+| --- | --- | --- |
+| 1 | R1: traps whose words are absent from the target | `test_meaning_traps_share_no_word_stem_with_their_target` (it caught two drafts that shared `addre` and `file`) |
+| 1 | R7: a case whose target no longer exists is skipped, counted, and `--min-cases` fails a shrunken run | `test_a_vanished_target_is_skipped_not_passed`, `test_a_shrunken_run_fails_min_cases`, `test_every_target_exists_in_this_tree` |
+| 1 | R10: base tree without the command: cases fail with a reason, the runner exits cleanly | Changed to: without the command the runner scores the `rg` words route (what an agent had), so `--base` compares search with grep. Observed on this tree before item 2: `route=rg correct=1/51`; rg runs with `--sort path` because its default order changed the score between runs (2 then 3 of 51) |
+| 1 | case generation is deterministic: rerun at the same commit writes the same file | `test_case_file_is_reproducible_from_history`; two runs compared with `cmp` |
+| 2 | R2: edit a function, rename one, delete a file between two searches: results follow the files, not the cache | |
+| 1, 2 | R3: two files each define `load`: both appear as separate results with their own paths | item 1: `test_targets_match_by_path_and_name_not_name_alone`; item 2: |
+| 2 | R4: query equal to an identifier ranks its definition first | |
+| 2 | R5: output bounded by `--limit` and line length; tokens compared with the `rg` route on the suite | |
+| 2 | R6: runs on Python 3.9 with no sqlite import in the ranking path | |
+| 2 | R8: syntax error file, non-code file, empty query, stop-words-only query | |
+| 2 | R9: cache key is the resolved root path; a corrupt cache file is rebuilt; an unwritable cache dir still answers | |
+| 2 | fresh run, then cached run: same results | |
+| 3 | docs match the shipped flags (help text vs README) | |
+| 4 | no embedding URL: keyword results unchanged; remote URL refused unless allowed; server down: keyword results with a notice | |
+
+`python3 <skill>/scripts/plan_check.py docs/plans/smart-search.md` must pass before each item commit.
+
+## Status
+- [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
+- [ ] 2 agentic-code search
+- [ ] 3 Docs
+- [ ] 4 Embedding fusion (conditional)
+
+## Results
+| Goal / Done-when line | Evidence | State |
+| --- | --- | --- |
+| Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
+
+## Left for later
+- Local web search through SearXNG (`agentic-media websearch`): needs a live test on the Mac; this host's network
+  refuses search engines.
+- Local research recipe (plan sources first, verbatim quote check, merge copies): after web search lands.

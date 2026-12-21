@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 sys.path.insert(0, str(ROOT / 'bin'))
-SUITE_ORDER = ('efficiency', 'traps', 'ask', 'traps-model', 'ui', 'ui-eyes', 'ui-vscode')
+SUITE_ORDER = ('efficiency', 'traps', 'search', 'ask', 'traps-model', 'ui', 'ui-eyes', 'ui-vscode')
 STALE_DAYS = 14
 DRIVERS = {  # command: what it enables
     'agent-browser': 'web UI tasks (headless browser)', 'cua-driver': 'Mac app UI tasks',
@@ -233,6 +233,8 @@ SUITE_INFO = {  # name: (title, what it measures, kind)
                    'kept. Lower is better; a fact lost is a fail.', 'tool'),
     'traps': ('Tool traps', 'Files built to fool a tool: Word, PDF, images, video, logs, code, web pages. The '
               'tool must return the real fact, not the decoy.', 'tool'),
+    'search': ('Code search', 'Plain descriptions (this repo\'s own commit subjects and hand-written traps): a '
+               'target definition must be in the top results. Without agentic-code search it scores rg.', 'tool'),
     'ask': ('Local model: cited answers', 'The local model answers real repo questions through ask-local; '
             'scored on required facts and citations.', 'model'),
     'traps-model': ('Local model: traps', 'The local model on direct and trap tasks in text, images and video.',
