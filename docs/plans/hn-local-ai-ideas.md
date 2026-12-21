@@ -164,7 +164,7 @@ here, so the scan reads message content only and names that limit. Rejected: non
 - [x] 2 agentic-usage secrets
 - [x] 3 agentic-guard inspect (v1)
 - [x] 4 agentic-llm doctor --context
-- [ ] 5 Docs
+- [x] 5 Docs
 
 ## Results
 None yet.
