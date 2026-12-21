@@ -11,6 +11,11 @@ standard-library parser; other languages use installed ast-grep syntax trees;
 anything else falls back to a labelled heuristic. Output is bounded.
 `diff [FILE]` lists every changed file with its counts, then shows one file
 (or one hunk of it) on request; truncation is always announced.
+`search QUERY [PATH ...]` ranks definitions by a plain description (BM25 over
+each definition's name and lines, identifiers split and words stemmed; no model),
+printing each with its line range and best matching line. A query that is exactly
+a definition's name shows only those definitions. The index is cached per root
+and follows file changes.
 Exit status: 0 found, 1 no match, 2 error (like rg).
 """
 from __future__ import annotations
@@ -803,6 +808,223 @@ def command_diagrams(args):
     return 1 if failed_any else 0
 
 
+
+# ---- search: rank definitions by a plain description (keyword BM25, no model, no index service) ----
+
+SEARCH_CACHE_VERSION = 1
+SEARCH_MAX_FILES = 20000
+SEARCH_STOP = set("a an and are as at be by for from how in into is it its no not of on once only or than that "
+                  "the their this to was what when where which while who why with".split())
+SEARCH_K1, SEARCH_B, SEARCH_NAME_WEIGHT = 1.2, 0.75, 3.0
+_SUFFIXES = (("ational", "ate"), ("ization", "ize"), ("fulness", "ful"), ("iveness", "ive"), ("ousness", "ous"),
+             ("ies", "y"), ("sses", "ss"), ("ingly", ""), ("edly", ""), ("ing", ""), ("ed", ""), ("ly", ""),
+             ("s", ""))
+
+
+def stem(word):
+    """A small suffix stripper (no dependency): 'joining', 'joined', 'joins' and 'join' share a stem."""
+    if len(word) <= 3 or word.isdigit():
+        return word
+    for suffix, replacement in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3 and not (suffix == "s" and word.endswith("ss")):
+            word = word[:-len(suffix)] + replacement
+            if suffix in ("ing", "ed", "ingly", "edly") and len(word) > 3 and word[-1] == word[-2] \
+                    and word[-1] not in "lsz":
+                word = word[:-1]  # running -> run
+            break
+    return word[:-1] if len(word) > 4 and word.endswith("e") else word
+
+
+def search_terms(text):
+    """Words of code or prose: identifiers split on case and punctuation, lower-cased, stemmed."""
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    text = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", text)
+    return [stem(word) for word in re.findall(r"[a-z0-9]+", text.lower()) if len(word) > 1]
+
+
+def search_files(paths):
+    """Code files under `paths` (gitignore respected when rg is installed), in a stable order."""
+    supported = set(SUFFIX) | {".py", ".pyi"}
+    files, directories = [], []
+    for item in paths:
+        (directories if item.is_dir() else files).append(item)
+    rg = shutil.which("rg")
+    for directory in directories:
+        if rg:
+            skips = [arg for d in sorted(SKIP_DIRS) for arg in ("-g", f"!{d}/")]
+            listed = subprocess.run([rg, "--files", *skips, "--", str(directory)], capture_output=True,
+                                    text=True, timeout=120).stdout.splitlines()
+            files += sorted(Path(line) for line in listed if line)
+        else:
+            for root, dirs, names in os.walk(directory):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+                files += [Path(root, name) for name in sorted(names)]
+    return [f for f in dict.fromkeys(files) if f.suffix.lower() in supported]
+
+
+def search_chunks(path):
+    """One chunk per definition: (entry, name terms, body terms, numbered lines). A class keeps only its own
+    lines; its methods are chunks of their own."""
+    entries, _, lines = outline(path)
+    chunks = []
+    for entry in entries:
+        inner = [e for e in entries if e is not entry and e["depth"] > entry["depth"]
+                 and entry["start"] <= e["start"] and e["end"] <= entry["end"]]
+        numbers = [n for n in range(entry["start"], entry["end"] + 1)
+                   if not any(e["start"] <= n <= e["end"] for e in inner)]
+        body = [lines[n - 1] for n in numbers if n - 1 < len(lines)]
+        name = search_terms(f"{path.stem} {entry['qualified']}")
+        chunks.append({"name": entry["qualified"], "kind": entry["kind"], "start": entry["start"],
+                       "end": entry["end"], "name_terms": name, "body_terms": search_terms("\n".join(body))})
+    return chunks
+
+
+def search_cache_file(paths):
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(Path.home(), ".cache")
+    key = "\0".join(sorted(str(p.resolve()) for p in paths))
+    import hashlib
+    return Path(base, "agentic-code", f"search-v{SEARCH_CACHE_VERSION}",
+                hashlib.sha256(key.encode()).hexdigest()[:20] + ".json")
+
+
+def search_index(paths):
+    """{path: chunks} for the files under `paths`, reusing cached chunks for files whose size and mtime match.
+    A missing, corrupt or unwritable cache only costs a rebuild."""
+    cache_file = search_cache_file(paths)
+    try:
+        cached = json.loads(cache_file.read_text())
+        if cached.get("version") != SEARCH_CACHE_VERSION:
+            cached = {}
+    except (OSError, ValueError):
+        cached = {}
+    old = cached.get("files", {})
+    files = search_files(paths)
+    truncated = len(files) > SEARCH_MAX_FILES
+    index, fresh, changed = {}, {}, False
+    for file in files[:SEARCH_MAX_FILES]:
+        try:
+            stat = file.stat()
+        except OSError:
+            continue
+        key = str(file.resolve())
+        stamp = [stat.st_size, stat.st_mtime_ns]
+        entry = old.get(key)
+        if not entry or entry.get("stamp") != stamp:
+            try:
+                entry = {"stamp": stamp, "chunks": search_chunks(file)}
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                continue
+            changed = True
+        fresh[key] = entry
+        index[str(file)] = entry["chunks"]
+    if changed or set(fresh) != set(old):
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_file.with_suffix(f".{os.getpid()}.tmp")
+            temporary.write_text(json.dumps({"version": SEARCH_CACHE_VERSION, "files": fresh}))
+            os.replace(temporary, cache_file)
+        except OSError:
+            pass
+    return index, truncated
+
+
+def search_rank(query, index):
+    """BM25 over definitions, the name field counted SEARCH_NAME_WEIGHT times. A definition whose name is the
+    whole query comes first."""
+    import math
+    terms = list(dict.fromkeys(t for t in search_terms(query) if t not in SEARCH_STOP))
+    if not terms:
+        raise ValueError(f"no searchable words in {query!r}")
+    docs = [(path, chunk) for path, chunks in index.items() for chunk in chunks]
+    if not docs:
+        return [], terms
+    lengths = [len(c["body_terms"]) + SEARCH_NAME_WEIGHT * len(c["name_terms"]) for _, c in docs]
+    average = sum(lengths) / len(lengths) or 1.0
+    wanted = set(terms)
+    frequency = dict.fromkeys(terms, 0)
+    counts = []
+    for _, chunk in docs:
+        name, body = {}, {}
+        for term in chunk["name_terms"]:
+            if term in wanted:
+                name[term] = name.get(term, 0) + 1
+        for term in chunk["body_terms"]:
+            if term in wanted:
+                body[term] = body.get(term, 0) + 1
+        for term in set(name) | set(body):
+            frequency[term] += 1
+        counts.append((name, body))
+    total = len(docs)
+    exact = query.strip()
+    scored = []
+    for (path, chunk), (name, body), length in zip(docs, counts, lengths):
+        score = 0.0
+        for term in terms:
+            tf = SEARCH_NAME_WEIGHT * name.get(term, 0) + body.get(term, 0)
+            if tf:
+                idf = math.log(1 + (total - frequency[term] + 0.5) / (frequency[term] + 0.5))
+                score += idf * tf * (SEARCH_K1 + 1) / (tf + SEARCH_K1 * (1 - SEARCH_B + SEARCH_B * length / average))
+        if score > 0:
+            if exact in (chunk["name"], chunk["name"].rsplit(".", 1)[-1]):
+                score += 1000.0
+            scored.append((score, path, chunk))
+    scored.sort(key=lambda item: (-item[0], item[1], item[2]["start"]))
+    return scored, terms
+
+
+def best_line(path, chunk, terms):
+    """The line of the definition holding most query terms, or its first line."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return chunk["start"], ""
+    wanted = set(terms)
+    best = (0, chunk["start"])
+    for number in range(chunk["start"], min(chunk["end"], len(lines)) + 1):
+        hits = len(wanted & set(search_terms(lines[number - 1])))
+        if hits > best[0]:
+            best = (hits, number)
+    number = best[1]
+    return number, lines[number - 1].strip() if number - 1 < len(lines) else ""
+
+
+def command_search(args):
+    paths = [Path(p) for p in (args.paths or ["."])]
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        print(f"agentic-code: no such path: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    index, truncated = search_index(paths)
+    ranked, terms = search_rank(args.query, index)
+    query = args.query.strip()
+    exact = [item for item in ranked if query in (item[2]["name"], item[2]["name"].rsplit(".", 1)[-1])]
+    if exact:  # an identifier: its definitions are the answer; callers are what `refs` is for
+        ranked = exact
+    shown = []
+    for score, path, chunk in ranked[:args.limit]:
+        number, text = best_line(path, chunk, terms)
+        shown.append({"path": path, "name": chunk["name"], "kind": chunk["kind"], "start": chunk["start"],
+                      "end": chunk["end"], "score": round(score, 2), "line": number, "text": clip(text, 160)})
+    definitions = sum(len(chunks) for chunks in index.values())
+    if args.json:
+        print(json.dumps({"query": args.query, "engine": "keyword (BM25)", "exact_name": bool(exact),
+                          "files": len(index),
+                          "definitions": definitions, "matches": len(ranked), "results": shown,
+                          "truncated": truncated}))
+        return 0 if shown else 1
+    limited = f"; only the first {SEARCH_MAX_FILES} files were searched" if truncated else ""
+    if exact:
+        print(f"{len(shown)} of {len(ranked)} definitions named {query}; callers: agentic-code refs {query}{limited}")
+    else:
+        print(f"{len(shown)} of {len(ranked)} matching definitions ({definitions} in {len(index)} files; keyword "
+              f"ranking, best first){limited}")
+    for row in shown:
+        print(f"{row['path']}:{row['start']}-{row['end']} {row['kind']} {row['name']}")
+        if row["text"]:
+            print(f"  {row['line']}: {row['text']}")
+    return 0 if shown else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agentic-code", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -822,6 +1044,11 @@ def main(argv=None):
     ref.add_argument("paths", nargs="*", help="files or directories (default: .)")
     ref.add_argument("--limit", type=int, default=60, help="lines shown (default 60)")
     ref.add_argument("--json", action="store_true")
+    sea = commands.add_parser("search", help="rank definitions by a plain description (keyword, no model)")
+    sea.add_argument("query")
+    sea.add_argument("paths", nargs="*", help="files or directories (default: .)")
+    sea.add_argument("--limit", type=positive, default=5, help="results shown (default 5)")
+    sea.add_argument("--json", action="store_true")
     dif = commands.add_parser("diff", help="list changed files with counts; show one file or hunk on request")
     dif.add_argument("file", nargs="?",
                      help="show this file's diff (a renamed file by either name; put -- before a name starting with -)")
@@ -835,7 +1062,7 @@ def main(argv=None):
     dia.add_argument("--timeout", type=int, default=60, help="seconds per diagram (default 60)")
     args = parser.parse_args(argv)
     handlers = {"outline": command_outline, "symbol": command_symbol, "refs": command_refs, "diff": command_diff,
-                "diagrams": command_diagrams}
+                "diagrams": command_diagrams, "search": command_search}
     try:
         return handlers[args.command](args)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:

@@ -2,21 +2,29 @@
 
 `web` accepts a URL or a saved .html file. The text is indexed with the PDFs, so `search` finds it and each
 match cites the page URL and the character offset that `web TARGET --offset N` reads from.
+`websearch QUERY` asks a local SearXNG (JSON format on) and returns a short result list; `web URL` reads one.
 """
 import hashlib
 import json
+import os
+import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import warnings
 
 from media_common import BASE, bounded, cache_json, source
 import media_pdf
 
-EXTRACTOR = 'web1'  # bump when extraction output changes; old caches are then ignored
+EXTRACTOR = 'web2'  # bump when extraction output changes; old caches are then ignored
 MAX_BYTES = 20 * 1024 * 1024  # larger downloads are cut and flagged, never silently
 SECTION_CHARS = 3000  # search unit; a match's offset still points into the whole text
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 HTML_TYPES = ('text/html', 'application/xhtml+xml')
+SEARXNG_URL = 'http://127.0.0.1:8888'  # SearXNG's own default port; its Docker image publishes 8080
+SEARXNG_SETUP = ('Start a local SearXNG with JSON on (settings.yml: search: formats: [html, json]) and set '
+                 'AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
 
@@ -60,6 +68,12 @@ def extract(raw, charset=None):
         raw = b''
     import lxml.etree
     import lxml.html
+    if not charset and b'charset' not in raw[:4096].lower():
+        try:  # no header or meta names a charset: valid UTF-8 is UTF-8 (lxml would read it as Latin-1)
+            raw.decode('utf-8')
+            charset = 'utf-8'
+        except UnicodeDecodeError:
+            pass
     try:
         parser = lxml.html.HTMLParser(encoding=charset) if charset else None
         tree = lxml.html.document_fromstring(raw, parser=parser)
@@ -177,3 +191,196 @@ def search_web(query, target, limit=5, chars=600):
             **{k: out[k] for k in ('stale', 'fetch_error', 'warning', 'download_truncated') if k in out},
             'coverage_note': 'Main text only: navigation, headers, footers and scripts were removed.',
             'next': 'web TARGET --offset N reads on from a match.'}
+
+
+def page_key(url):
+    """One key for one page: scheme, a leading www., a trailing slash, the fragment and tracking parameters dropped."""
+    parts = urllib.parse.urlsplit(url.strip())
+    host = (parts.hostname or '').lower()
+    host = host[4:] if host.startswith('www.') else host
+    if parts.port and parts.port not in (80, 443):
+        host += f':{parts.port}'
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if not k.lower().startswith(TRACKING)]
+    return host + (parts.path.rstrip('/') or '/') + ('?' + urllib.parse.urlencode(sorted(query)) if query else '')
+
+
+def web_search(query, limit=8, chars=240, time_range=None, language=None, url=None):
+    """A local SearXNG's results, cut to rank, title, URL, snippet and engines; one page under several addresses
+    shows once with its engines merged. Engines that failed are named, never hidden."""
+    bounded(limit, maximum=30)
+    bounded(chars, minimum=40, maximum=1000)
+    if not query.strip():
+        raise ValueError('Empty query')
+    from llm_client import is_loopback
+    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or SEARXNG_URL).rstrip('/')
+    parts = urllib.parse.urlsplit(base)
+    if parts.scheme not in ('http', 'https') or parts.username or parts.password:
+        raise ValueError(f'Unsupported SearXNG URL: {base}')
+    if not is_loopback(base) and os.environ.get('AGENTIC_SEARXNG_ALLOW_REMOTE') != '1':
+        raise ValueError(f'Refusing a non-local SearXNG ({parts.hostname}): it would see every query. '
+                         'Set AGENTIC_SEARXNG_ALLOW_REMOTE=1 only if you mean to send them there.')
+    params = {'q': query, 'format': 'json', 'categories': 'general'}
+    if time_range:
+        params['time_range'] = time_range
+    if language:
+        params['language'] = language
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if is_loopback(base) else \
+        urllib.request.build_opener()
+    request = urllib.request.Request(base + '/search?' + urllib.parse.urlencode(params),
+                                     headers={'User-Agent': 'agentic-media/1 (+local search)',
+                                              'Accept': 'application/json'})
+    try:
+        with opener.open(request, timeout=60) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 403:
+            raise ValueError(f'SearXNG at {base} refused format=json (HTTP 403): add json to search: formats: '
+                             'in its settings.yml and restart it') from None
+        raise ValueError(f'HTTP {error.code} from SearXNG at {base}') from None
+    except (urllib.error.URLError, OSError) as error:
+        raise ConnectionError(f'No SearXNG at {base} ({getattr(error, "reason", error)}). {SEARXNG_SETUP}') from None
+    except ValueError:
+        raise ValueError(f'SearXNG at {base} did not answer JSON. {SEARXNG_SETUP}') from None
+    pages, order = {}, []
+    for row in data.get('results') or []:
+        link = row.get('url')
+        if not link:
+            continue
+        key = page_key(link)
+        engines = row.get('engines') or ([row['engine']] if row.get('engine') else [])
+        if key in pages:
+            seen = pages[key]
+            seen['engines'] = sorted(set(seen['engines']) | set(engines))
+            seen['addresses'] += 1
+            continue
+        snippet = ' '.join(str(row.get('content') or '').split())
+        pages[key] = {'title': ' '.join(str(row.get('title') or '').split()), 'url': link,
+                      'snippet': snippet[:chars] + ('…' if len(snippet) > chars else ''),
+                      'engines': sorted(set(engines)), 'addresses': 1,
+                      **({'published': str(row['publishedDate'])[:10]} if row.get('publishedDate') else {})}
+        order.append(key)
+    results = []
+    for rank, key in enumerate(order[:limit], 1):
+        page = pages[key]
+        if page['addresses'] == 1:
+            page.pop('addresses')
+        results.append({'rank': rank, **page})
+    failed = [f'{name}: {why}' for name, why in (data.get('unresponsive_engines') or [])]
+    answers = [' '.join(str(a.get('answer') if isinstance(a, dict) else a).split())[:chars]
+               for a in (data.get('answers') or [])][:2]
+    return {'query': query, 'results': results, 'more_results': max(0, len(order) - limit),
+            **({'answers': answers} if answers else {}),
+            **({'failed_engines': failed} if failed else {}),
+            **({'warning': 'No results; ' + ('every engine failed.' if failed and not order else
+                                            'try other words.')} if not order else {}),
+            'next': 'web URL reads one result as main text; search "terms" --file URL finds one fact in it.'}
+
+
+FOLD = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'", '\u2032': "'",
+                      '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u2033': '"', '\u00ab': '"', '\u00bb': '"',
+                      '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2212': '-',
+                      '\u00a0': ' ', '\u2026': '...'})
+COPY_SIMILARITY = 0.6  # share of 5-word shingles two texts have in common to count as copies of one text
+
+
+def folded(text):
+    """(folded text, original offset of each folded character): typography, spacing and case do not count."""
+    out, where, space = [], [], False
+    for index, char in enumerate(text):
+        piece = char.translate(FOLD).lower()
+        for c in piece:
+            if c.isspace() or c in '*_`#>':  # markdown emphasis and spacing differ between a page and a quote
+                if not space and out:
+                    out.append(' ')
+                    where.append(index)
+                space = True
+            else:
+                out.append(c)
+                where.append(index)
+                space = False
+    return ''.join(out).strip(), where
+
+
+def shingles(text, size=5):
+    words = folded(text)[0].split()
+    return {' '.join(words[i:i + size]) for i in range(max(1, len(words) - size + 1))}
+
+
+def bare(word):
+    """A word without the punctuation around it: '"extension' and 'year",' compare as words."""
+    return word.strip('\'".,;:!?()[]{}')
+
+
+def closest(quote_words, page_words):
+    """The longest run of the quote's words, in order, found in the page: (words matched, start index)."""
+    best, at = 0, 0
+    positions = {}
+    for i, word in enumerate(page_words):
+        positions.setdefault(word, []).append(i)
+    for q in range(len(quote_words)):
+        for start in positions.get(quote_words[q], []):
+            n = 0
+            while q + n < len(quote_words) and start + n < len(page_words) and page_words[start + n] == quote_words[q + n]:
+                n += 1
+            if n > best:
+                best, at = n, start
+    return best, at
+
+
+def quote_check(quote, targets, chars=300):
+    """Is QUOTE word for word in each source? Typography, spacing and case are folded; nothing else is. A missing
+    quote names the closest passage. Sources whose main texts are mostly the same (copies of one story) are grouped,
+    so `independent_sources` counts texts, not addresses."""
+    bounded(chars, minimum=80, maximum=2000)
+    needle, _ = folded(quote)
+    if len(needle.split()) < 3:
+        raise ValueError('Quote must have at least 3 words')
+    rows, texts = [], {}
+    for target in dict.fromkeys(targets):
+        try:
+            out, page = index_web(target)
+        except (ValueError, ConnectionError, OSError, RuntimeError) as error:
+            rows.append({'source': target, 'error': str(error)})
+            continue
+        text = page['text']
+        hay, where = folded(text)
+        texts[target] = text
+        row = {'source': target, 'title': out['title'], **({'stale': True} if out.get('stale') else {})}
+        found = hay.find(needle)
+        if found >= 0:
+            start = where[found]
+            end = where[min(found + len(needle), len(where)) - 1] + 1
+            row.update(found=True, offset=start, text=text[start:end])
+        else:
+            tokens = list(re.finditer(r'\S+', hay))
+            words = [bare(w) for w in needle.split()]
+            matched, at = closest(words, [bare(t.group()) for t in tokens])
+            row.update(found=False, matched_words=f'{matched} of {len(words)}')
+            if matched:
+                start = where[tokens[at].start()]
+                row.update(offset=start, closest=' '.join(text[max(0, start - 40):start + chars].split()))
+        rows.append(row)
+    groups = {}
+    sets = {t: shingles(x) for t, x in texts.items()}
+    order = list(texts)
+    parent = {t: t for t in order}
+
+    def root(t):
+        while parent[t] != t:
+            t = parent[t]
+        return t
+    for i, a in enumerate(order):
+        for b in order[i + 1:]:
+            union = len(sets[a] | sets[b]) or 1
+            if len(sets[a] & sets[b]) / union >= COPY_SIMILARITY:
+                parent[root(b)] = root(a)
+    for t in order:
+        groups.setdefault(root(t), []).append(t)
+    copies = [g for g in groups.values() if len(g) > 1]
+    holding = {root(r['source']) for r in rows if r.get('found')}
+    return {'quote': quote, 'sources': rows, 'found_in': sum(1 for r in rows if r.get('found')),
+            'independent_sources': len(holding),
+            **({'copies': copies} if copies else {}),
+            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text count '
+                    'once in independent_sources.'}

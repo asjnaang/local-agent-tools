@@ -201,3 +201,155 @@ class TrapValidityTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+SEARXNG = (ROOT / 'benchmarks/fixtures/searxng-results.json').read_text()
+
+
+class WebSearchTest(unittest.TestCase):
+    """websearch: a local SearXNG's results, short, one page once, failures named."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.tmp))
+
+    def search(self, *args, body=SEARXNG, status=200, content_type='application/json', url=None, extra=None):
+        """(exit code, parsed JSON, raw stdout) of `media.py websearch` against a fake SearXNG."""
+        server = None
+        if url is None:
+            server = Server(body, content_type=content_type, status=status)
+            self.addCleanup(server.close)
+            url = server.url.rsplit('/deploy/', 1)[0]
+        env = {k: v for k, v in os.environ.items() if k != 'AGENTIC_SEARXNG_ALLOW_REMOTE'}
+        env.update({'AGENTIC_MEDIA_HOME': str(self.tmp), 'AGENTIC_SEARXNG_URL': url, **(extra or {})})
+        r = subprocess.run([sys.executable, str(ROOT / 'bin/media.py'), 'websearch', *args], capture_output=True,
+                           text=True, env=env, timeout=60)
+        return r.returncode, json.loads(r.stdout or r.stderr), r.stdout
+
+    def test_one_page_under_several_addresses_shows_once_with_engines_merged(self):
+        code, out, _ = self.search('deploy timeout default')
+        self.assertEqual(code, 0, out)
+        first = out['results'][0]
+        self.assertEqual(first['url'], 'https://docs.example.org/deploy/timeouts/')
+        self.assertEqual(first['addresses'], 3)
+        self.assertEqual(first['engines'], ['brave', 'duckduckgo', 'qwant', 'startpage'])
+        self.assertEqual(first['published'], '2026-11-02')
+        self.assertNotIn('timeouts', ' '.join(r['url'] for r in out['results'][1:]))
+        self.assertEqual(out['failed_engines'], ['bing: timeout', 'google: Suspended: access denied'])
+
+    def test_output_is_bounded_and_far_smaller_than_the_raw_json(self):
+        code, out, stdout = self.search('deploy timeout default', '--limit', '5', '--chars', '120')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r['rank'] for r in out['results']], [1, 2, 3, 4, 5])
+        self.assertEqual(out['more_results'], 17)
+        self.assertTrue(all(len(r['snippet']) <= 121 for r in out['results']))
+        self.assertLess(len(stdout), len(SEARXNG) / 5)
+
+    def test_json_off_down_remote_and_empty_are_clear(self):
+        code, out, _ = self.search('x', status=403, body='forbidden', content_type='text/plain')
+        self.assertEqual(code, 1)
+        self.assertIn('formats', out['error'])
+        code, out, _ = self.search('x', url='http://127.0.0.1:9')
+        self.assertIn('No SearXNG at http://127.0.0.1:9', out['error'])
+        code, out, _ = self.search('x', url='https://searx.example.org')
+        self.assertIn('Refusing a non-local SearXNG', out['error'])
+        code, out, _ = self.search('x', body='<html>not json</html>', content_type='text/html')
+        self.assertIn('did not answer JSON', out['error'])
+        empty = json.dumps({'results': [], 'unresponsive_engines': [['brave', 'timeout']]})
+        code, out, _ = self.search('x', body=empty)
+        self.assertEqual(code, 0)
+        self.assertEqual(out['results'], [])
+        self.assertIn('every engine failed', out['warning'])
+        code, out, _ = self.search('   ')
+        self.assertEqual(code, 1)
+
+    def test_page_key_keeps_real_differences(self):
+        self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org:8443/x'), media_web.page_key('https://a.org/x'))
+        self.assertNotEqual(media_web.page_key('https://a.org/x'), media_web.page_key('https://b.org/x'))
+
+
+STORY = ('<p>The city council voted on Tuesday to extend the night bus service to every district from March. '
+         'The mayor said the \u201cextension will cost about 4 million a year\u201d and would be paid from parking fees. '
+         'Riders had asked for later buses for three years, and a petition gathered more than 20,000 names. '
+         'The transport office will publish the new timetable in February, after a review of driver rotas.</p>'
+         '<p>Opposition members said the parking fees were already promised to road repairs and asked for a '
+         'second vote once the budget is final. The council rejected that request by twelve votes to nine.</p>')
+OTHER = ('<p>Road crews began repairs on the harbour bridge this week. The engineer said the extension will cost '
+         'about 4 million a year in closures, a figure the port disputes, and the work runs until the summer. '
+         'Lorries will use the eastern ring road while the deck is replaced section by section.</p>'
+         '<p>Shops near the bridge asked for help with lost trade, and the port offered free parking at weekends.</p>')
+
+
+def page(body, site):
+    nav = ''.join(f'<a href="/{site}/{i}">{site} section {i}</a>' for i in range(12))
+    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{site} news</title></head><body><nav>{nav}</nav><main><article>'
+            f'<h1>Night buses</h1>{body}</article></main><footer>{site} footer, all rights reserved</footer>'
+            '</body></html>')
+
+
+@unittest.skipUnless(HAVE_TRAFILATURA, 'needs trafilatura (agentic-tools install --profile web --apply)')
+class QuoteCheckTest(unittest.TestCase):
+    """quote-check: word for word or not, closest passage when not, copies of one story count once."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.tmp))
+        for name, body, site in (('a.html', STORY, 'citypaper'), ('copy.html', STORY, 'wirefeed'),
+                                 ('other.html', OTHER, 'harbourtimes')):
+            (self.tmp / name).write_text(page(body, site))
+
+    def check(self, quote, *names):
+        return media('quote-check', quote, *(self.tmp / n for n in names), home=self.tmp / 'home')
+
+    def test_typography_spacing_and_case_fold_but_words_do_not(self):
+        code, out = self.check('the "Extension will cost about\n4 million a year"', 'a.html')
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out['sources'][0]['found'])
+        self.assertIn('\u201cextension will cost about 4 million a year\u201d', out['sources'][0]['text'])
+        code, out = self.check('the extension will cost roughly 4 million a year', 'a.html')
+        row = out['sources'][0]
+        self.assertFalse(row['found'])
+        self.assertEqual(row['matched_words'], '4 of 9')
+        self.assertIn('extension will cost about 4 million', row['closest'])
+        self.assertIn('The mayor said the', row['closest'])  # 40 characters of lead-in before the match
+
+    def test_an_invented_quote_is_not_found_anywhere(self):
+        code, out = self.check('the council promised free buses for students', 'a.html', 'copy.html')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out['found_in'], 0)
+        self.assertEqual(out['independent_sources'], 0)
+
+    def test_a_syndicated_copy_counts_once_and_a_shared_phrase_in_another_story_counts_twice(self):
+        code, out = self.check('will cost about 4 million a year', 'a.html', 'copy.html', 'other.html')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out['found_in'], 3)
+        self.assertEqual(out['independent_sources'], 2)
+        self.assertEqual([sorted(Path(p).name for p in g) for g in out['copies']], [['a.html', 'copy.html']])
+
+    def test_utf8_without_a_declared_charset_reads_as_utf8_from_a_file_and_a_server(self):
+        bare = page(STORY, 'citypaper').replace('<meta charset="utf-8">', '')
+        (self.tmp / 'bare.html').write_text(bare, encoding='utf-8')
+        server = Server(bare.encode('utf-8'), content_type='text/html')  # no charset in the header either
+        self.addCleanup(server.close)
+        for source in (self.tmp / 'bare.html', server.url):
+            code, out = media('quote-check', 'the \u201cextension will cost about 4 million a year\u201d', source,
+                              home=self.tmp / 'home')
+            self.assertEqual(code, 0, out)
+            self.assertTrue(out['sources'][0]['found'], out['sources'][0])
+            self.assertIn('\u201cextension', out['sources'][0]['text'])
+        latin = page('<p>Caf\xe9 prices rose by a third over the winter months.</p>', 'x').replace('<meta charset="utf-8">', '')
+        (self.tmp / 'latin.html').write_bytes(latin.encode('latin-1'))
+        code, out = media('quote-check', 'Caf\xe9 prices rose by a third', self.tmp / 'latin.html', home=self.tmp / 'home')
+        self.assertTrue(out['sources'][0]['found'], out)
+
+    def test_an_unreadable_source_is_reported_and_the_rest_still_checked(self):
+        (self.tmp / 'empty.html').write_text('<html><body></body></html>')
+        code, out = self.check('voted on Tuesday to extend the night bus service', 'empty.html', 'a.html')
+        self.assertEqual(code, 0, out)
+        self.assertIn('error', out['sources'][0])
+        self.assertTrue(out['sources'][1]['found'])
+        code, out = self.check('two words', 'a.html')
+        self.assertEqual(code, 1)
+        self.assertIn('at least 3 words', out['error'])
