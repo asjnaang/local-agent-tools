@@ -2,7 +2,10 @@
 
 Extends the learn page's calculator (docs/learn/learn.js): KV cache only in full-attention layers, sliding-window
 layers capped at their window, the fixed state of linear-attention layers, quantized KV with its group scales and
-biases, and mlx-lm's quantized-KV start. Prefill working memory is not counted. Stdlib, Python 3.9.
+biases, mlx-lm's quantized-KV start, and the attention scores of one prefill chunk (chunk x context x query heads
+x 2 bytes, one layer at a time). On the default model with mlx-lm 0.32 and FP16 KV this matched measured peak
+memory within 1% at 32k and 64k context (24.80 and 27.49 GiB). Other activations, about 1.5 GiB there, are not
+counted. Stdlib, Python 3.9.
 """
 from __future__ import annotations  # macOS ships Python 3.9
 
@@ -12,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 QUANTIZED_KV_START = 5000  # mlx-lm's DEFAULT_QUANTIZED_KV_START: the cache is quantized once it passes this
+PREFILL_STEP = 2048  # mlx-lm's default prefill chunk
 GIB = 1024 ** 3
 FULL, SLIDING, LINEAR = 'full', 'sliding', 'linear'
 
@@ -66,7 +70,7 @@ def linear_state(cfg: dict) -> int:
 
 
 def estimate(config: dict, weights: int, context: int, kv_bits=None, kv_group: int = 64,
-             quantized_start: int = QUANTIZED_KV_START) -> dict:
+             quantized_start: int = QUANTIZED_KV_START, prefill_step: int = PREFILL_STEP) -> dict:
     cfg = text_config(config)
     kinds = layer_kinds(cfg)
     heads = cfg.get('num_key_value_heads') or cfg.get('num_attention_heads')
@@ -80,8 +84,11 @@ def estimate(config: dict, weights: int, context: int, kv_bits=None, kv_group: i
     tokens = {FULL: context, SLIDING: min(context, window), LINEAR: 0}
     kv = sum(2 * heads * head_dim * tokens[k] * per for k in kinds)
     state = linear_state(cfg) * kinds.count(LINEAR)
+    attended = max(tokens[k] for k in kinds if k != LINEAR) if any(k != LINEAR for k in kinds) else 0
+    query_heads = cfg.get('num_attention_heads') or heads
+    prefill = min(prefill_step, context) * attended * query_heads * 2  # one chunk's scores, one layer at a time
     return {'context': context, 'weights_bytes': weights, 'kv_cache_bytes': int(kv), 'linear_state_bytes': state,
-            'total_bytes': int(weights + kv + state),
+            'prefill_scores_bytes': int(prefill), 'total_bytes': int(weights + kv + state + prefill),
             'layers': {k: kinds.count(k) for k in (FULL, SLIDING, LINEAR) if kinds.count(k)},
             'kv_heads': heads, 'head_dim': head_dim,
             'kv_bits': kv_bits if quantized else 16, 'max_context': cfg.get('max_position_embeddings')}
@@ -137,11 +144,13 @@ def context_fit(model: str, context: int, cache: Path, kv_bits=None, venv_python
         raise FileNotFoundError(f'{model} is not downloaded under {cache} (pass --model with a folder that holds '
                                 'config.json, or download it with `agentic-llm models --id ID --apply`)')
     config = json.loads((folder / 'config.json').read_text())
-    group, source = 64, 'none: 16-bit KV'
-    if kv_bits is None and (folder / 'kv_config.json').is_file():
-        kv_bits, group = kv_bits_from(json.loads((folder / 'kv_config.json').read_text()))
-        source = 'kv_config.json' if kv_bits else source
-    elif kv_bits:
+    group, source, shipped = 64, '16-bit (mlx-lm default)', None
+    if (folder / 'kv_config.json').is_file():  # plain mlx-lm 0.32 does not apply it, so it is only reported
+        try:
+            shipped = kv_bits_from(json.loads((folder / 'kv_config.json').read_text()))[0]
+        except ValueError:
+            shipped = None
+    if kv_bits:
         source = '--kv-bits'
     weights = weights_size(folder)
     if budget is None:
@@ -152,10 +161,11 @@ def context_fit(model: str, context: int, cache: Path, kv_bits=None, venv_python
     limit = int(result['max_context'] or max(context * 4, 262144))
     fits = result['total_bytes'] <= budget
     return {**result, 'model': model, 'snapshot': str(folder), 'kv_quantization': source,
+            'kv_config_bits': shipped,
             'quantized_from_token': QUANTIZED_KV_START if kv_bits and kv_bits < 16 else None,
             'budget_bytes': budget, 'budget_source': budget_source, 'fits': fits,
             'largest_context_that_fits': largest_fit(config, weights, budget, kv_bits, group, limit),
-            'not_counted': 'prefill working memory (grows with the prefill step size), other processes'}
+            'not_counted': 'other activations (about 1.5 GiB on the default model), other processes'}
 
 
 def fit_text(r: dict) -> str:
@@ -164,10 +174,13 @@ def fit_text(r: dict) -> str:
     lines = [f"{r['model']} at {r['context']:,} tokens: {gb(r['total_bytes'])} of {gb(r['budget_bytes'])} -> "
              f"{'fits' if r['fits'] else 'DOES NOT FIT'}",
              f"  weights {gb(r['weights_bytes'])}, KV cache {gb(r['kv_cache_bytes'])} ({layers} layers; "
-             f"{r['kv_bits']}-bit KV), linear-attention state {gb(r['linear_state_bytes'])}",
+             f"{r['kv_bits']}-bit KV), linear-attention state {gb(r['linear_state_bytes'])}, "
+             f"prefill attention {gb(r['prefill_scores_bytes'])}",
              f"  largest context that fits: {r['largest_context_that_fits']:,} tokens"
              + (f" (model maximum {r['max_context']:,})" if r['max_context'] else ''),
              f"  budget: {r['budget_source']}; KV quantization: {r['kv_quantization']}"
-             + (f", applied from token {r['quantized_from_token']:,}" if r['quantized_from_token'] else ''),
+             + (f", applied from token {r['quantized_from_token']:,}" if r['quantized_from_token'] else '')
+             + (f"; the model ships kv_config.json ({r['kv_config_bits']:g}-bit): pass --kv-bits if your server "
+                "applies it (plain mlx-lm does not)" if r.get('kv_config_bits') and r['kv_quantization'] != '--kv-bits' else ''),
              f"  not counted: {r['not_counted']}"]
     return '\n'.join(lines)

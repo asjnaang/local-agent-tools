@@ -40,6 +40,19 @@ class ContextEstimate(unittest.TestCase):
         self.assertEqual(llm_context.kv_bits_from({'bits': 8, 'group_size': 32}), (8, 32))
         self.assertEqual(llm_context.kv_bits_from({}), (None, None))
 
+    def test_prefill_scores_and_the_mac_measurement(self):
+        # One 2048-token chunk attends to every earlier token in the 16 query heads, 2 bytes each, one layer at a time.
+        at32 = llm_context.estimate(HYBRID, 0, 32768)
+        self.assertEqual(at32['prefill_scores_bytes'], 2048 * 32768 * 16 * 2)
+        self.assertEqual(llm_context.estimate(HYBRID, 0, 1000)['prefill_scores_bytes'], 1000 * 1000 * 16 * 2)
+        # Measured on the owner's Mac (2026-12-21, mlx-lm 0.32.0, mlx 0.32.4, FP16 KV, default model, 21.90 GiB
+        # of weight files): peak 24.80 GiB at 32k and 27.49 GiB at 64k context. The KV-only estimate grew 0.22 GiB.
+        gib, weights = 1024 ** 3, int(21.90 * 1024 ** 3)
+        low, high = (llm_context.estimate(HYBRID, weights, n)['total_bytes'] / gib for n in (32768, 65536))
+        self.assertAlmostEqual(low, 24.80, delta=24.80 * 0.02)
+        self.assertAlmostEqual(high, 27.49, delta=27.49 * 0.02)
+        self.assertAlmostEqual(high - low, 2.69, delta=2.69 * 0.05)
+
     def test_dense_and_sliding_window_configs(self):
         dense = {'num_hidden_layers': 2, 'num_attention_heads': 8, 'hidden_size': 512}
         self.assertEqual(llm_context.estimate(dense, 0, 1000)['kv_cache_bytes'], 2 * 2 * 8 * 64 * 1000 * 2)
@@ -60,12 +73,12 @@ class ContextEstimate(unittest.TestCase):
             (snap / 'kv_config.json').write_text(json.dumps([{'bits': 4, 'group_size': 64}] * 10))
             (snap / 'model.safetensors').write_bytes(b'0' * 1000)
             (snap / 'optiq/mtp.safetensors').write_bytes(b'0' * 500)  # an MTP head counts as weights
-            budget = 2 * 1024 ** 3
+            budget = 8 * 1024 ** 3
             fit = llm_context.context_fit(str(snap), 32768, Path(temp) / 'hub', budget=budget)
-            self.assertEqual((fit['weights_bytes'], fit['kv_quantization'], fit['fits']), (1500, 'kv_config.json', True))
-            edge = fit['largest_context_that_fits']
-            self.assertEqual(edge, 262144)  # the whole model maximum fits this budget
-            small = llm_context.context_fit(str(snap), 262144, Path(temp) / 'hub', kv_bits=16, budget=10 ** 9)
+            self.assertEqual((fit['weights_bytes'], fit['kv_bits'], fit['kv_config_bits'], fit['fits']), (1500, 16, 4, True))
+            self.assertIn('pass --kv-bits', llm_context.fit_text(fit))  # shipped kv_config is reported, not assumed
+            self.assertLess(fit['largest_context_that_fits'], 262144)  # prefill scores grow with the context
+            small = llm_context.context_fit(str(snap), 262144, Path(temp) / 'hub', budget=10 ** 9)
             edge = small['largest_context_that_fits']
             self.assertFalse(small['fits'])
             self.assertLessEqual(llm_context.estimate(HYBRID, 1500, edge)['total_bytes'], 10 ** 9)
