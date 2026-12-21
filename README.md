@@ -212,6 +212,7 @@ agentic-media recognize scan.pdf             # OCR low-text pages into that file
 agentic-media pages report.pdf 2,5 --chars 6000
 agentic-media render report.pdf 2 /tmp/page2.png
 agentic-media websearch "deploy timeout default"   # a local SearXNG's results, short; then: web URL
+agentic-media quote-check "QUOTE" URL1 URL2    # word for word in each page? copies of one story count once
 agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task

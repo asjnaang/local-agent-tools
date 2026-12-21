@@ -13,7 +13,7 @@ from pathlib import Path
 from media_video import VIDEO_SUFFIXES, frames, index_video, search_video
 from media_watch import watch
 from media_look import look
-from media_web import index_web, is_web, search_web, web_page, web_search
+from media_web import index_web, is_web, quote_check, search_web, web_page, web_search
 from media_office import index_office, is_office, search_office
 
 
@@ -46,6 +46,7 @@ def main():
     p = sub.add_parser('vision'); p.add_argument('file'); p.add_argument('question'); p.add_argument('--backend', choices=['apple', 'lmstudio'], default='apple'); p.add_argument('--model'); p.add_argument('--url', default='http://127.0.0.1:1234'); p.add_argument('--chars', type=int, default=1800)
     p = sub.add_parser('web', help='main text of a URL or saved .html page, cached, indexed for search'); p.add_argument('target'); p.add_argument('--chars', type=int, default=4000); p.add_argument('--offset', type=int, default=0); p.add_argument('--force', action='store_true')
     p = sub.add_parser('websearch', help='a local SearXNG\'s results, short and de-duplicated; then web URL reads one'); p.add_argument('query'); p.add_argument('--limit', type=int, default=8); p.add_argument('--chars', type=int, default=240, help='snippet length'); p.add_argument('--time-range', choices=['day', 'month', 'year']); p.add_argument('--language')
+    p = sub.add_parser('quote-check', help='is this quote word for word in each source? copies of one text count once'); p.add_argument('quote'); p.add_argument('sources', nargs='+', help='URLs or saved .html files'); p.add_argument('--chars', type=int, default=300)
     sub.add_parser('doctor')
     x = parser.parse_args()
     try:
@@ -53,6 +54,7 @@ def main():
         elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset, x.cell)
         elif x.command == 'vision': out = image_analyze(x.file, x.question, x.backend, x.model, x.url, x.chars)
         elif x.command == 'web': out = web_page(x.target, x.chars, x.offset, x.force)
+        elif x.command == 'quote-check': out = quote_check(x.quote, x.sources, x.chars)
         elif x.command == 'websearch': out = web_search(x.query, x.limit, x.chars, x.time_range, x.language)
         elif x.command == 'index' and is_web(x.file): out = index_web(x.file, x.force)[0]
         elif x.command == 'search' and x.file and is_web(x.file): out = search_web(x.query, x.file, x.limit, x.chars)
