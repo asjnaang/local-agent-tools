@@ -5,7 +5,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +95,70 @@ class SearchBench(unittest.TestCase):
             subprocess.run([sys.executable, str(HERE / 'make_cases.py'), '--rev', data['generated_at'],
                             '--out', str(out)], check=True, capture_output=True)
             self.assertEqual(json.loads(out.read_text()), data)
+
+
+
+class FakeEmbeddings(BaseHTTPRequestHandler):
+    """Bag-of-words vectors: enough to exercise the plumbing, not a model."""
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        rows = []
+        for i, text in enumerate(body['input']):
+            vector = [0.0] * 64
+            for word in re.findall(r'[a-z]+', text.lower()):
+                vector[sum(map(ord, word)) % 64] += 1.0
+            rows.append({'index': i, 'embedding': vector})
+        data = json.dumps({'data': list(reversed(rows))}).encode()  # out of order on purpose
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class EmbedEval(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(HERE))
+        cls.ev = load('embed_eval', HERE / 'embed_eval.py')
+
+    def test_fusion_rewards_agreement_and_first_places(self):
+        self.assertEqual(self.ev.fuse(['a', 'b', 'c'], ['b', 'a', 'd'])[:2], ['a', 'b'])
+        self.assertEqual(self.ev.fuse(['x', 'y'], ['z', 'y'])[0], 'y')  # second in both beats first in one
+        self.assertEqual(self.ev.fuse([], ['q']), ['q'])
+
+    def test_keyword_route_matches_the_shipped_command(self):
+        server = HTTPServer(('127.0.0.1', 0), FakeEmbeddings)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'e.json'
+            proc = subprocess.run([sys.executable, str(HERE / 'embed_eval.py'), '--url',
+                                   f'http://127.0.0.1:{server.server_port}/v1', '--json-out', str(out)],
+                                  capture_output=True, text=True, cwd=ROOT, timeout=600)
+            self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
+            self.assertIn('run 1: keyword history', proc.stdout)
+            rows = json.loads(out.read_text())['runs'][0]
+        cases = {c['name']: c for c in bench.load_cases()}
+        for row in rows:
+            found, _ = bench.search_route(cases[row['name']]['query'], 10)
+            want = any(t in found[:cases[row['name']]['rank']] for t in cases[row['name']]['targets'])
+            self.assertEqual(row['keyword'], want, row['name'])
+
+    def test_remote_server_is_refused_and_a_dead_one_fails_clearly(self):
+        proc = subprocess.run([sys.executable, str(HERE / 'embed_eval.py'), '--url', 'http://10.1.2.3:8090/v1'],
+                              capture_output=True, text=True, cwd=ROOT, env={**__import__('os').environ,
+                                                                             'LOCAL_LLM_ALLOW_REMOTE': ''})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('refusing non-local', proc.stderr)
+        proc = subprocess.run([sys.executable, str(HERE / 'embed_eval.py'), '--url', 'http://127.0.0.1:9/v1'],
+                              capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('embedding server', proc.stderr)
+        self.assertNotIn('Traceback', proc.stderr)
 
 
 if __name__ == '__main__':

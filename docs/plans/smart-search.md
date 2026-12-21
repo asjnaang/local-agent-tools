@@ -95,6 +95,9 @@ None requested (owner, 2026-12-21).
 4. Embedding fusion (conditional): `--embed-url` / `AGENTIC_EMBED_URL`, RRF k=60 with qmd's top-rank bonus, vectors
    cached by chunk hash and model · check: search suite with an embedding server, two runs, better than item 2 with
    no case lost; otherwise this item moves to Left for later.
+   Changed 2026-12-21: this host cannot reach Hugging Face, so no embedding model can run here. Item 4 is now the
+   measurement only: `benchmarks/search/embed_eval.py` scores keyword, vector and fused ranking on the suite against
+   any local `/v1/embeddings` server. Fusion goes into `agentic-code search` only after that run on the Mac wins.
 
 ## Variant paths
 | Item | Path | Test or observation |
@@ -112,7 +115,7 @@ None requested (owner, 2026-12-21).
 | 2 | R9: cache key is the resolved search folder; a corrupt cache file is rebuilt; an unwritable cache dir still answers | `test_cache_is_keyed_by_resolved_root_and_survives_corruption_and_no_write_access` |
 | 2 | fresh run, then cached run: same results | `test_fresh_and_cached_runs_agree` |
 | 3 | docs match the shipped flags (help text vs README) | `agentic-code search --help` lists `--limit` and `--json`, the only flags the README, router and rules name; the router's numbers (38 of 46, ~320 against ~18,000 tokens) recomputed from `run.py --json-out` for both routes |
-| 4 | no embedding URL: keyword results unchanged; remote URL refused unless allowed; server down: keyword results with a notice | |
+| 4 | keyword route of the measurement equals the shipped command; vectors returned out of order; remote URL refused; server down: one clear error, no traceback | `test_keyword_route_matches_the_shipped_command` (fake bag-of-words server that answers out of order), `test_remote_server_is_refused_and_a_dead_one_fails_clearly`, `test_fusion_rewards_agreement_and_first_places` |
 
 `python3 <skill>/scripts/plan_check.py docs/plans/smart-search.md` must pass before each item commit.
 
@@ -120,16 +123,22 @@ None requested (owner, 2026-12-21).
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
 - [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [x] 3 Docs: README, rules block, router skill, CHANGELOG and BACKLOG name the command and its measured limits
-- [ ] 4 Embedding fusion (conditional)
+- [x] 4 Embedding measurement: embed_eval.py scores keyword, vector and fused ranking against a local embedding server (fusion itself waits for the Mac run)
 
 ## Results
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
 | Docs describe the command and the measured result | README table and commands, `rules/local-agent-tools.md` (the block agents read every session), router SKILL.md and `references/code.md`, CHANGELOG, BACKLOG item 12 | done (item 3) |
+| Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
 ## Left for later
+- Run the embedding measurement on the Mac, twice, and ship fusion only if `hybrid` beats `keyword` by more than the
+  spread and loses no case:
+  `llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --port 8090` (flags from a Qwen3-Embedding
+  discussion on Hugging Face, checked 2026-12-21), then
+  `python3 benchmarks/search/embed_eval.py --url http://127.0.0.1:8090/v1 --model qwen3-embedding --repeat 2`.
 - `ast-grep` detection on Linux: `/usr/bin/sg` (the shadow-utils group tool) is taken for ast-grep, so
   `test_every_language_rule_parses_and_finds_definitions` fails on this host on the base too; separate fix.
 - `tests/test_public_hygiene` fails on this host on the base too: its home folder name matches a word the PDF fixture
