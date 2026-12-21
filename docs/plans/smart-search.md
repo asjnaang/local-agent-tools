@@ -71,11 +71,12 @@ Risks:
 | --- | --- | --- |
 | Where to build | New command `agentic-code search`, CLI only | default (backlog item 12 says CLI, no MCP cost) |
 | Ranking engine | Pure-Python BM25 with a small suffix stemmer; no SQLite FTS5 dependency | default (R6) |
-| Index cache | One JSON file per resolved root under the user cache dir, entries keyed by path, size and mtime | default |
+| Index cache | One JSON file per resolved set of search folders under the user cache dir, entries keyed by path, size and mtime | default |
 | Benchmark cases | Frozen JSON generated from commit history by a committed script, plus hand traps | default |
 | Embeddings | Opt-in only, through a loopback OpenAI-compatible `/v1/embeddings` URL; never downloads a model | default (AGENTS.md) |
 | Web search, research recipe | Separate branches after this one | default |
 | Adversarial review | No review, build it (2026-12-21) | owner |
+| Exact identifier query | Show only the definitions with that name and point to `refs` for callers | default (record.py flagged 49 -> 271 tokens on `check_endpoint`) |
 | Base tree without the command | Score the `rg` words route instead of failing, so the base is the route agents had | default (record.py flags a pass over a reference tool error) |
 
 ## Review
@@ -100,14 +101,14 @@ None requested (owner, 2026-12-21).
 | 1 | R7: a case whose target no longer exists is skipped, counted, and `--min-cases` fails a shrunken run | `test_a_vanished_target_is_skipped_not_passed`, `test_a_shrunken_run_fails_min_cases`, `test_every_target_exists_in_this_tree` |
 | 1 | R10: base tree without the command: cases fail with a reason, the runner exits cleanly | Changed to: without the command the runner scores the `rg` words route (what an agent had), so `--base` compares search with grep. Observed on this tree before item 2: `route=rg correct=1/51`; rg runs with `--sort path` because its default order changed the score between runs (2 then 3 of 51) |
 | 1 | case generation is deterministic: rerun at the same commit writes the same file | `test_case_file_is_reproducible_from_history`; two runs compared with `cmp` |
-| 2 | R2: edit a function, rename one, delete a file between two searches: results follow the files, not the cache | |
-| 1, 2 | R3: two files each define `load`: both appear as separate results with their own paths | item 1: `test_targets_match_by_path_and_name_not_name_alone`; item 2: |
-| 2 | R4: query equal to an identifier ranks its definition first | |
-| 2 | R5: output bounded by `--limit` and line length; tokens compared with the `rg` route on the suite | |
-| 2 | R6: runs on Python 3.9 with no sqlite import in the ranking path | |
-| 2 | R8: syntax error file, non-code file, empty query, stop-words-only query | |
-| 2 | R9: cache key is the resolved root path; a corrupt cache file is rebuilt; an unwritable cache dir still answers | |
-| 2 | fresh run, then cached run: same results | |
+| 2 | R2: edit a function, rename one, delete a file between two searches: results follow the files, not the cache | `test_edits_renames_and_deletions_are_seen_after_a_cached_search` |
+| 1, 2 | R3: two files each define `load`: both appear as separate results with their own paths | item 1: `test_targets_match_by_path_and_name_not_name_alone`; item 2: `test_two_files_with_the_same_name_are_separate_results` |
+| 2 | R4: query equal to an identifier ranks its definition first | `test_an_exact_name_ranks_its_definition_first`; suite traps `name searchable` and `name check_endpoint` rank 1 |
+| 2 | R5: output bounded by `--limit` and line length; tokens compared with the `rg` route on the suite | `test_output_is_bounded_and_names_one_matching_line`; `record.py search --base origin/ui-suite-on-main`: 15,707 tokens against 863,189, no case regressed (the first try did: `check_endpoint` 49 -> 271 tokens, fixed by showing only the definitions of an exact name) |
+| 2 | R6: runs on Python 3.9 with no sqlite import in the ranking path | `test_ranking_needs_no_sqlite_and_parses_as_python_3_9`; run by hand under CPython 3.9.25 with an empty cache: same top results |
+| 2 | R8: syntax error file, non-code file, empty query, stop-words-only query | `test_broken_and_other_language_files_still_search_and_prose_is_skipped`, `test_empty_or_stop_word_queries_are_errors_and_no_match_exits_one` |
+| 2 | R9: cache key is the resolved search folder; a corrupt cache file is rebuilt; an unwritable cache dir still answers | `test_cache_is_keyed_by_resolved_root_and_survives_corruption_and_no_write_access` |
+| 2 | fresh run, then cached run: same results | `test_fresh_and_cached_runs_agree` |
 | 3 | docs match the shipped flags (help text vs README) | |
 | 4 | no embedding URL: keyword results unchanged; remote URL refused unless allowed; server down: keyword results with a notice | |
 
@@ -115,7 +116,7 @@ None requested (owner, 2026-12-21).
 
 ## Status
 - [x] 1 Search benchmark: blind code-search cases from commit history and traps, scored on rg until search exists
-- [ ] 2 agentic-code search
+- [x] 2 agentic-code search: rank definitions by a plain description, keyword only
 - [ ] 3 Docs
 - [ ] 4 Embedding fusion (conditional)
 
@@ -123,8 +124,13 @@ None requested (owner, 2026-12-21).
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
 | Benchmark with blind cases and traps, run by `record.py search` | 46 history cases + 5 traps; rg route on this tree 1/51 correct, 863,189 tokens | done (item 1) |
+| `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
 ## Left for later
+- `ast-grep` detection on Linux: `/usr/bin/sg` (the shadow-utils group tool) is taken for ast-grep, so
+  `test_every_language_rule_parses_and_finds_definitions` fails on this host on the base too; separate fix.
+- `tests/test_public_hygiene` fails on this host on the base too: its home folder name matches a word the PDF fixture
+  writes. Host-only, not a product problem.
 - Local web search through SearXNG (`agentic-media websearch`): needs a live test on the Mac; this host's network
   refuses search engines.
 - Local research recipe (plan sources first, verbatim quote check, merge copies): after web search lands.
