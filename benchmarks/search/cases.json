@@ -1,0 +1,358 @@
+{
+ "generated_at": "9cbda1a",
+ "cases": [
+  {
+   "commit": "9cbda1a",
+   "query": "close VS Code's open-menu shield before retrying a click",
+   "targets": [
+    "scripts/local-web-agent.py::_run",
+    "scripts/local-web-agent.py::retry_past_menu_shield"
+   ]
+  },
+  {
+   "commit": "c29f1ba",
+   "query": "agent-browser is linked onto PATH",
+   "targets": [
+    "bin/toolbox.py::apply_steps",
+    "bin/toolbox.py::link_commands"
+   ]
+  },
+  {
+   "commit": "129c340",
+   "query": "a llama.cpp vision server counts as serving its one model",
+   "targets": [
+    "bin/eyes_client.py::model"
+   ]
+  },
+  {
+   "commit": "09d719a",
+   "query": "a forced model stays on its own server",
+   "targets": [
+    "scripts/local-web-agent.py::eyes_routing"
+   ]
+  },
+  {
+   "commit": "d389e53",
+   "query": "a run whose server rejected most requests is unverified",
+   "targets": [
+    "bin/llm_client.py::chat"
+   ]
+  },
+  {
+   "commit": "9ec65a7",
+   "query": "reasoning_effort replaces the tools' enable_thinking",
+   "targets": [
+    "bin/llm_client.py::with_recipe"
+   ]
+  },
+  {
+   "commit": "2e41193",
+   "query": "typing onto a non-text element presses the keys",
+   "targets": [
+    "scripts/local-ui-agent.py::Mac.act"
+   ]
+  },
+  {
+   "commit": "2873eac",
+   "query": "Benchmarks run each model on its own checked setup",
+   "targets": [
+    "bin/llm_client.py::chat",
+    "bin/llm_client.py::with_recipe"
+   ]
+  },
+  {
+   "commit": "c11a10c",
+   "query": "wait for the workbench, see the server",
+   "targets": [
+    "scripts/local-web-agent.py::_run",
+    "scripts/local-web-agent.py::wait_ready"
+   ]
+  },
+  {
+   "commit": "7400bc9",
+   "query": "live progress page, advice report; VS Code runs keep AI features off",
+   "targets": [
+    "bin/agentic_ready.py::check"
+   ]
+  },
+  {
+   "commit": "30f2ca3",
+   "query": "VS Code tasks off screen and opt-in; split model time from browser time",
+   "targets": [
+    "scripts/local-web-agent.py::ask",
+    "scripts/local-web-agent.py::observe",
+    "scripts/local-web-agent.py::run"
+   ]
+  },
+  {
+   "commit": "4bed9f1",
+   "query": "join words hyphenated across a line end",
+   "targets": [
+    "bin/media_pdf.py::index_pdf",
+    "bin/media_pdf.py::searchable"
+   ]
+  },
+  {
+   "commit": "fb5807a",
+   "query": "judge reads by their first bytes, not the name",
+   "targets": [
+    "bin/agentic_guard.py::check_read",
+    "bin/agentic_guard.py::sniff"
+   ]
+  },
+  {
+   "commit": "aff9e98",
+   "query": "Install the core tools on Linux",
+   "targets": [
+    "bin/agentic_ready.py::core_checks",
+    "bin/install_runtime.py::check_prerequisites",
+    "bin/install_runtime.py::ocr_support"
+   ]
+  },
+  {
+   "commit": "a250f3d",
+   "query": "layer, setup and quiz data with checks",
+   "targets": [
+    "scripts/learn-reference.py::load",
+    "scripts/learn-reference.py::render"
+   ]
+  },
+  {
+   "commit": "e25503a",
+   "query": "report and repair installed tools older than the repo",
+   "targets": [
+    "bin/agentic_ready.py::check"
+   ]
+  },
+  {
+   "commit": "0238081",
+   "query": "block a private commit email before commit and in history",
+   "targets": [
+    "bin/agentic_leaks.py::history"
+   ]
+  },
+  {
+   "commit": "66fcda9",
+   "query": "Installer leaves a user-linked skill folder alone and installs the rest",
+   "targets": [
+    "bin/install_runtime.py::linked_skill",
+    "bin/install_runtime.py::prune_mirrors",
+    "bin/install_runtime.py::skill_roots"
+   ]
+  },
+  {
+   "commit": "fb7a447",
+   "query": "Video screens on B-frames are no longer skipped",
+   "targets": [
+    "bin/media_video.py::select_screens"
+   ]
+  },
+  {
+   "commit": "f157a95",
+   "query": "Fresh npm profile installs run npm inside the profile folder",
+   "targets": [
+    "bin/toolbox.py::apply_steps",
+    "bin/toolbox.py::install_steps"
+   ]
+  },
+  {
+   "commit": "56009e0",
+   "query": "yq counts as installed only with the merge option the recipe uses",
+   "targets": [
+    "bin/toolbox.py::identified"
+   ]
+  },
+  {
+   "commit": "2948e90",
+   "query": "Restart advice takes the window from main-session models only",
+   "targets": [
+    "bin/agentic_usage.py::claude_tool_sessions"
+   ]
+  },
+  {
+   "commit": "e48ffa4",
+   "query": "query one YAML or TOML path instead of reading the file",
+   "targets": [
+    "bin/toolbox.py::executable",
+    "bin/toolbox.py::identified"
+   ]
+  },
+  {
+   "commit": "86d1df8",
+   "query": "Print two refs on one line once, and route distinctive names to rg -w",
+   "targets": [
+    "bin/agentic_code.py::command_refs"
+   ]
+  },
+  {
+   "commit": "b32b787",
+   "query": "the same failing run read raw and through agentic-run, drawn from real output",
+   "targets": [
+    "scripts/make-readme-demo.py::color",
+    "scripts/make-readme-demo.py::frame",
+    "scripts/make-readme-demo.py::panel"
+   ]
+  },
+  {
+   "commit": "e7a68f1",
+   "query": "Fold repetitive passing lines in the agentic-run tail; keep every error line",
+   "targets": [
+    "bin/agentic_run.py::collapse",
+    "bin/agentic_run.py::collapse.flush",
+    "bin/agentic_run.py::summarize"
+   ]
+  },
+  {
+   "commit": "867214e",
+   "query": "Let agentic-media recognize --force replace cached page text",
+   "targets": [
+    "bin/media_pdf.py::recognize_pdf"
+   ]
+  },
+  {
+   "commit": "ed6b6b7",
+   "query": "Make the media helpers installable from setup, with ffmpeg only on an explicit copyleft yes",
+   "targets": [
+    "bin/toolbox.py::install_steps"
+   ]
+  },
+  {
+   "commit": "e55b9d9",
+   "query": "Allow a private repo its own terms and treat service-account home paths as generic in agentic-leaks",
+   "targets": [
+    "bin/agentic_leaks.py::rules"
+   ]
+  },
+  {
+   "commit": "a552e99",
+   "query": "Let a repo allow lines it must keep, such as required Where: lines, in agentic-leaks",
+   "targets": [
+    "bin/agentic_leaks.py::scan"
+   ]
+  },
+  {
+   "commit": "c8fa63b",
+   "query": "Fail benchmark runs on any per-case regression and record their provenance",
+   "targets": [
+    "bin/llm_client.py::pick_model"
+   ]
+  },
+  {
+   "commit": "e369bee",
+   "query": "Update an installed Node profile when its committed lock changes",
+   "targets": [
+    "bin/toolbox.py::install_steps",
+    "bin/toolbox.py::node_outdated"
+   ]
+  },
+  {
+   "commit": "7475d81",
+   "query": "Default generate's schema to the task shape and name valid shapes",
+   "targets": [
+    "bin/llm.py::_parser"
+   ]
+  },
+  {
+   "commit": "fd1d0a5",
+   "query": "Reuse cached video models and report individual clip failures",
+   "targets": [
+    "bin/media_watch.py::watch",
+    "bin/media_watch_worker.py::answers",
+    "bin/media_watch_worker.py::timed_out"
+   ]
+  },
+  {
+   "commit": "9b496e2",
+   "query": "Recognize documented offline OCR fallbacks in token retros",
+   "targets": [
+    "bin/agentic_usage.py::media_findings"
+   ]
+  },
+  {
+   "commit": "ae54bff",
+   "query": "Read one scanned table cell with its page and bounds",
+   "targets": [
+    "bin/media_local.py::native_text",
+    "bin/media_local.py::recognized_cell"
+   ]
+  },
+  {
+   "commit": "bf393f3",
+   "query": "Attribute truncated and escaped Codex shell commands",
+   "targets": [
+    "bin/agentic_usage.py::describe"
+   ]
+  },
+  {
+   "commit": "b65cc8a",
+   "query": "Preserve quoted shell ranges in Codex usage attribution",
+   "targets": [
+    "bin/agentic_usage.py::describe"
+   ]
+  },
+  {
+   "commit": "0a484d1",
+   "query": "Rename the router skill to local-agent-tools to match the repo",
+   "targets": [
+    "bin/llm_roster.py::load_roster",
+    "bin/media_watch.py::video_model"
+   ]
+  },
+  {
+   "commit": "1e4c82b",
+   "query": "Name a listed improvement folder in agentic-usage where even outside a git checkout",
+   "targets": [
+    "bin/agentic_usage.py::where"
+   ]
+  },
+  {
+   "commit": "0279634",
+   "query": "Recognize the tool's own checkout from an installed agentic-usage",
+   "targets": [
+    "bin/agentic_usage.py::improvement_roots"
+   ]
+  },
+  {
+   "commit": "67ca0ad",
+   "query": "Print only a generic kind in agentic-usage where for working repos",
+   "targets": [
+    "bin/agentic_usage.py::improvement_roots",
+    "bin/agentic_usage.py::where",
+    "bin/agentic_usage.py::where_line"
+   ]
+  },
+  {
+   "commit": "6786aff",
+   "query": "Guard bulky reads across supported agent hooks",
+   "targets": [
+    "bin/agentic_guard.py::cat_paths",
+    "bin/agentic_guard.py::check_read",
+    "bin/agentic_guard.py::verdict"
+   ]
+  },
+  {
+   "commit": "a64100b",
+   "query": "Fix local-llm MCP base URL (/v1/v1 404) and spell out the JSON shape for local extract",
+   "targets": [
+    "bin/agentic_ready.py::check",
+    "bin/llm.py::generation_prompt",
+    "bin/llm_generate.py::generate_json"
+   ]
+  },
+  {
+   "commit": "06314ae",
+   "query": "Add render --width for whole-page PDF previews",
+   "targets": [
+    "bin/media_pdf.py::render_page"
+   ]
+  },
+  {
+   "commit": "b34df8b",
+   "query": "Default session notes to ~/local-agent-tools-notes and add instincts.md",
+   "targets": [
+    "bin/agentic_usage.py::state_dir",
+    "bin/agentic_usage.py::state_paths"
+   ]
+  }
+ ]
+}

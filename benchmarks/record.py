@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Run a benchmark, compare it case by case with a reference run and fail on any regression.
 
-    python3 benchmarks/record.py efficiency|traps [--base REF] [--no-save] [--accept REASON]
+    python3 benchmarks/record.py efficiency|traps|search [--base REF] [--no-save] [--accept REASON]
     python3 benchmarks/record.py ask|traps-model|ui|ui-eyes --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
     python3 benchmarks/record.py compare --suite ask|traps-model|ui|ui-eyes MODEL [MODEL ...]
 
 Suites: efficiency (tool output tokens on fixtures; every case must pass), traps (files built to fool
-agents and tools; a case failing in the reference is a known failure), ask and traps-model (answers
+agents and tools; a case failing in the reference is a known failure), search (plain descriptions that
+agentic-code search must find in its top results; a base without the command is scored on rg), ask and traps-model (answers
 of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL), ui and ui-eyes
 (the local UI agents on real tasks, scored on saved app state; ui-eyes adds the vision model, its screenshot
 size set by AGENTIC_EYES_MAX_SIDE and kept in the config).
@@ -61,6 +62,7 @@ HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 SUITES = {  # name: (script relative to the repo, extra args, kind)
     'efficiency': ('benchmarks/efficiency/run.py', [], 'strict'),
     'traps': ('benchmarks/traps/run.py', ['--group', 'tool'], 'tokens'),
+    'search': ('benchmarks/search/run.py', [], 'tokens'),
     'ask': ('benchmarks/local-llm/ask_eval.py', [], 'model'),
     'traps-model': ('benchmarks/traps/run.py', ['--group', 'model'], 'model'),
     'ui': ('benchmarks/ui/run.py', [], 'model'),
@@ -68,7 +70,9 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'ui-vscode': ('benchmarks/ui/run.py', ['--driver', 'vscode'], 'model'),
 }
 UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py')
-SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES}  # task data a suite reads besides its script
+SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
+SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
+               'search': SEARCH_FILES}  # task data a suite reads besides its script
 
 
 SHARED = ('benchmarks/efficiency/run.py', 'benchmarks/traps/run.py')  # scorers the suites import from
