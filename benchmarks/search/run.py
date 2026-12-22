@@ -27,6 +27,23 @@ from defs import enclosing, python_defs  # noqa: E402
 
 CORPUS = ('bin', 'scripts')
 CODE = ROOT / 'bin' / 'agentic_code.py'
+PIN = json.loads((HERE / 'cases.json').read_text())['generated_at']
+
+
+def corpus_root():
+    """bin/ and scripts/ as they were at PIN (cases.json's generated_at), so the suite measures the search tool,
+    not the growth of this repo. --live searches this tree instead."""
+    if '--live' in sys.argv:
+        return ROOT
+    import atexit, shutil, tempfile
+    work = Path(tempfile.mkdtemp(prefix='search-corpus-'))
+    atexit.register(shutil.rmtree, work, ignore_errors=True)
+    tar = subprocess.run(['git', 'archive', PIN, '--', *CORPUS], cwd=ROOT, capture_output=True, check=True).stdout
+    subprocess.run(['tar', '-x', '-C', str(work)], input=tar, check=True)
+    return work
+
+
+CORPUS_ROOT = corpus_root()
 STOP = set('a an and are as at be by for from in into is it its no not of on once only or than that the their '
            'this to when with'.split())
 
@@ -45,7 +62,7 @@ _defs = {}
 
 def defs_of(path):
     if path not in _defs:
-        file = ROOT / path
+        file = CORPUS_ROOT / path
         _defs[path] = python_defs(file.read_text(encoding='utf-8', errors='replace')) if file.is_file() else []
     return _defs[path]
 
@@ -62,8 +79,8 @@ def has_search():
 
 def search_route(query, limit):
     base = [sys.executable, str(CODE), 'search', '--limit', str(limit), '--', query, *CORPUS]
-    text = subprocess.run(base, cwd=ROOT, capture_output=True, text=True, timeout=300).stdout
-    proc = subprocess.run(base[:3] + ['--json'] + base[3:], cwd=ROOT, capture_output=True, text=True, timeout=300)
+    text = subprocess.run(base, cwd=CORPUS_ROOT, capture_output=True, text=True, timeout=300).stdout
+    proc = subprocess.run(base[:3] + ['--json'] + base[3:], cwd=CORPUS_ROOT, capture_output=True, text=True, timeout=300)
     try:
         found = [f"{r['path']}::{r['name']}" for r in json.loads(proc.stdout)['results']]
     except (ValueError, KeyError) as error:
@@ -75,12 +92,11 @@ def rg_route(query):
     """What `rg -n -i -e WORD ... bin scripts --sort path` prints, in plain Python over the tracked files, so the
     reference route runs the same on any machine (CI runners have no ripgrep)."""
     words = [w for w in re.findall(r'[a-z0-9][a-z0-9_-]{2,}', query.lower()) if w not in STOP] or [query.lower()]
-    files = subprocess.run(['git', 'ls-files', '--', *CORPUS], cwd=ROOT, capture_output=True, text=True,
-                           check=True).stdout.split()
+    files = [str(f.relative_to(CORPUS_ROOT)) for d in CORPUS for f in (CORPUS_ROOT / d).rglob('*') if f.is_file()]
     lines, found = [], []
     for path in sorted(files):
         try:
-            text = (ROOT / path).read_text(encoding='utf-8')
+            text = (CORPUS_ROOT / path).read_text(encoding='utf-8')
         except (OSError, UnicodeDecodeError):
             continue  # rg skips binary files too
         for number, line in enumerate(text.splitlines(), 1):
