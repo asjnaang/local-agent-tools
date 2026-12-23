@@ -15,4 +15,4 @@
 - [ ] No personal data (paths, names, emails, screenshots); `tests/test_public_hygiene.py` passes
 - [ ] New dependencies are pinned with hashes and pass `scripts/check-licenses.py`
 - [ ] Commits signed off (`git commit -s`); I have the right to contribute this under MIT
-- [ ] `CHANGELOG.md` updated under Unreleased
+- [ ] Changelog entry added as `changelog.d/<topic>.md`

@@ -1,5 +1,7 @@
 # Changelog
 
+Entries not yet folded in are in `changelog.d/`.
+
 ## Unreleased
 
 - `agentic-media web` reads a page that names no charset (none in the HTTP header, no `<meta charset>`) as UTF-8 when its bytes are valid UTF-8. Before, such a page was read as Latin-1, so curly quotes and accented letters came out as mojibake and `quote-check` could never find a quote containing them. Cached page text from before this change is extracted again.

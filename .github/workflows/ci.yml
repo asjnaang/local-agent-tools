@@ -23,6 +23,11 @@ jobs:
           uv pip sync --require-hashes --python .venv/bin/python requirements.lock
       - name: Unit tests
         run: .venv/bin/python -m unittest discover -s tests
+      - name: Changelog entries are files in changelog.d, not new CHANGELOG.md lines
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: .venv/bin/python scripts/changelog-fragments.py check --base "$BASE"
       - name: Licences of default dependencies
         run: .venv/bin/python scripts/check-licenses.py
       - name: Efficiency, trap and code-search benchmarks, paired against the base commit

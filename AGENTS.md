@@ -76,6 +76,7 @@ Never silently use a remote model, download weights, accept terms or evict model
   the folder `agentic-usage state` prints, never in the repo.
 - New dependencies must be pinned with hashes and permissively licensed
   (`scripts/check-licenses.py`).
-- Record user-visible changes in `CHANGELOG.md` under Unreleased.
+- Record user-visible changes in their own file, `changelog.d/<topic>.md`, not in `CHANGELOG.md`
+  (`changelog.d/README.md`; `scripts/changelog-fragments.py check` must pass).
 - To improve the tools from real usage, follow `IMPROVE.md` (one item per pass, the
   benchmark is the read-only evaluator).
