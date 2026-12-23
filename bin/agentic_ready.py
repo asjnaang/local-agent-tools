@@ -158,7 +158,7 @@ def check():
         if base:
             good = not base.rstrip('/').endswith('/v1')
             add('local-llm MCP base URL', good, '' if good else
-                f'{base} ends in /v1 (calls hit /v1/v1/...); run scripts/local-sidekick.sh bridge', None)
+                'MLX_BASE_URL ends in /v1 (calls hit /v1/v1/...); run scripts/local-sidekick.sh bridge', None)
     return rows
 
 

@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -57,8 +58,28 @@ class HookTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
 
-    def test_offers_setup_when_tools_missing(self):
+    def test_offers_setup_when_tools_missing_once_a_week(self):
         self.assertIn('/local-agent-tools:setup', self.run_hook())
+        self.assertEqual(self.run_hook(), '')
+        stamp = self.tmp / 'data/setup-nudged'
+        old = time.time() - 8 * 86400
+        os.utime(stamp, (old, old))
+        self.assertIn('/local-agent-tools:setup', self.run_hook())
+
+    def test_a_configured_server_address_never_reaches_the_session(self):
+        # agentic-ready's problem lines are added to the agent's context; a base URL can hold a user name and key.
+        home = self.tmp / 'home'
+        (home / 'Library/LaunchAgents').mkdir(parents=True)
+        code = ("import sys, json, pathlib; sys.path.insert(0, sys.argv[1]); import agentic_ready as r; from unittest import mock\n"
+                "r.HOME = pathlib.Path(sys.argv[2]); (r.HOME / f'Library/LaunchAgents/{r.SIDEKICK}.plist').write_text('x')\n"
+                "(r.HOME / '.claude.json').write_text(json.dumps({'mcpServers': {'local-llm': {'env': "
+                "{'MLX_BASE_URL': 'http://user:canary-key@127.0.0.1:8080/v1'}}}}))\n"
+                "with mock.patch.object(r.urllib.request, 'urlopen'), mock.patch.object(r, 'sh', return_value=(0, '')):\n"
+                "    print(json.dumps([x for x in r.check() if not x['ok']]))")
+        result = subprocess.run([sys.executable, '-c', code, str(ROOT / 'bin'), str(home)], capture_output=True, text=True,
+                                env={**os.environ, 'HOME': str(home), 'AGENTIC_MEDIA_HOME': str(self.media)}, timeout=60)
+        self.assertIn('MCP base URL', result.stdout, result.stderr)
+        self.assertNotIn('canary-key', result.stdout)
 
     def test_passes_on_problems(self):
         self.assertIn('skills stale', self.run_hook('skills stale'))
@@ -67,13 +88,16 @@ class HookTest(unittest.TestCase):
         self.assertIn('/local-agent-tools:checkup', self.run_hook(''))
         self.assertEqual(self.run_hook(''), '')
 
-    def test_silent_with_a_fresh_report(self):
-        (self.src / 'temp/benchmarks/report.html').write_text('<html></html>')
+    def test_silent_after_a_recent_checkup(self):
+        (self.src / 'temp/benchmarks/report.html').write_text('<html></html>')  # a benchmark run alone is no checkup
+        self.assertIn('/local-agent-tools:checkup', self.run_hook(''))
+        (self.src / 'temp/benchmarks/checkup-latest.json').write_text('{}')
+        (self.tmp / 'data/checkup-nudged').unlink()  # past the weekly limit: only the checkup keeps it quiet
         self.assertEqual(self.run_hook(''), '')
 
-    def test_old_report_nudges(self):
-        report = self.src / 'temp/benchmarks/report.html'
-        report.write_text('<html></html>')
+    def test_old_checkup_nudges(self):
+        report = self.src / 'temp/benchmarks/checkup-latest.json'
+        report.write_text('{}')
         old = time.time() - 40 * 86400
         os.utime(report, (old, old))
         self.assertIn('/local-agent-tools:checkup', self.run_hook(''))
