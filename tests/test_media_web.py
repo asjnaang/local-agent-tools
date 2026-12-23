@@ -273,19 +273,22 @@ class WebSearchTest(unittest.TestCase):
         (home / '.venv/bin/python').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         (home / '.venv/bin/python').chmod(0o755)
         (home / 'fixture.json').write_text(SEARXNG)
-        # A stand-in for searxng_serve.py: answers /healthz and one search on the asked port, then exits.
+        # A stand-in for searxng_serve.py: answers on the asked port and exits after 20 s.
+        # Not after a set number of requests: a slow first health check is asked again and would use up the count.
         (home / 'bin/searxng_serve.py').write_text(
-            'import http.server, os, pathlib\n'
+            'import http.server, os, pathlib, threading, time\n'
+            'slow = [3]\n'
             'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
             'class H(http.server.BaseHTTPRequestHandler):\n'
             '    def do_GET(self):\n'
+            '        time.sleep(slow.pop() if slow else 0)\n'
             '        body = b"ok" if self.path == "/healthz" else (home / "fixture.json").read_bytes()\n'
             '        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()\n'
             '        self.wfile.write(body)\n'
             '    def log_message(self, *a): pass\n'
-            's = http.server.HTTPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H)\n'
-            's.timeout = 20\n'
-            'for _ in range(2): s.handle_request()\n')
+            's = http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H)\n'
+            'threading.Timer(20, os._exit, (0,)).start()\n'
+            's.serve_forever()\n')
         import socket
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
@@ -299,6 +302,16 @@ class WebSearchTest(unittest.TestCase):
         code, out, _ = self.search('x', url='http://127.0.0.1:9',
                                    extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
         self.assertIn('No SearXNG at http://127.0.0.1:9', out['error'])
+        # One that is set up but dies while starting says so, and does not ask to be installed again.
+        (home / 'bin/searxng_serve.py').write_text('raise SystemExit(3)\n')
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertEqual(code, 1)
+        self.assertIn('SearXNG exited with code 3', out['error'])
+        self.assertNotIn('--with-websearch', out['error'])
 
     def test_page_key_keeps_real_differences(self):
         self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))

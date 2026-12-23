@@ -41,23 +41,27 @@ def searxng_home():
 
 def start_local_searxng(base):
     """Start the SearXNG that ./install.sh --with-websearch set up, if it is the one asked for; True once it answers.
-    It runs detached and exits by itself after its idle time, so nothing stays behind."""
+    It runs detached and exits by itself after its idle time, so nothing stays behind. A set-up server that exits or
+    never answers raises RuntimeError: telling the user to install it again would not help."""
     home = searxng_home()
     python, serve = home / '.venv/bin/python', home / 'bin/searxng_serve.py'
     if base != local_searxng_url() or not (python.is_file() and serve.is_file()):
         return False
     with open(home / 'serve.log', 'ab') as log:
-        subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
+        proc = subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + SEARXNG_WAIT
     while time.monotonic() < deadline:
+        code = proc.poll()  # read before asking: a parallel search may have started the one that answers
         try:
             with opener.open(base + '/healthz', timeout=2):
                 return True
         except (urllib.error.URLError, OSError):
+            if code is not None:
+                raise RuntimeError(f'SearXNG exited with code {code} while starting; see {home / "serve.log"}') from None
             time.sleep(0.5)
-    return False
+    raise RuntimeError(f'SearXNG started but did not answer at {base} within {SEARXNG_WAIT} s; see {home / "serve.log"}')
 TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
