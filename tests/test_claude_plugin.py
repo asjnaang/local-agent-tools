@@ -92,8 +92,21 @@ class HookTest(unittest.TestCase):
         self.assertIn('MCP base URL', result.stdout, result.stderr)
         self.assertNotIn('canary-key', result.stdout)
 
-    def test_passes_on_problems(self):
-        self.assertIn('skills stale', self.run_hook('skills stale'))
+    def test_names_problems_without_their_details(self):
+        # What the hook prints reaches the model: a detail can hold a private path, or an address from an older cache.
+        said = self.run_hook('FAIL launchers: missing: agentic-run\\nFAIL local-llm MCP base URL: http://user:canary@host/v1 ends'
+                             '\\nFAIL media runtime: /private-folder/x failed\\nagentic-ready: local tools degraded; run it')
+        self.assertIn('launchers, local-llm MCP base URL, media runtime', said)
+        self.assertIn('agentic-ready', said)
+        for private in ('canary', 'private-folder', 'missing'):
+            self.assertNotIn(private, said)
+
+    def test_finds_tools_that_are_installed_but_not_on_path(self):
+        local = self.tmp / '.local/bin'
+        local.mkdir(parents=True)
+        (local / 'agentic-ready').write_text('#!/bin/sh\n')
+        (local / 'agentic-ready').chmod(0o755)
+        self.assertNotIn(':setup', self.run_hook())
 
     def test_nudges_checkup_once_a_week(self):
         self.assertIn('/local-agent-tools:checkup', self.run_hook(''))
