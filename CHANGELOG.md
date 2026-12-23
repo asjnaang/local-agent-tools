@@ -270,6 +270,7 @@
   says what each step is for before asking, shows paths as `~/...`, and lists each agent
   instructions file with what will happen to it. Installer output no longer prints raw JSON
   (`--check` still does); `--plan` and the one-click install use the same summaries.
+- `token-retro` reports no longer have a 15-line limit, which was too short for the items they must cover.
 
 ## 0.1.0 - first public release
 
