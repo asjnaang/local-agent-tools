@@ -186,7 +186,7 @@ def regressed(code, row):
     """record.py exits 1 both for a real regression and for a case that has never passed on this machine. The second
     is an open case (the page lists it), not a regression."""
     listed = row.get('regressions')
-    return code == 1 and (not listed or any(not r.endswith('fails with no reference pass') for r in listed))
+    return bool(code == 1 and listed and any(not r.endswith('fails with no reference pass') for r in listed))
 
 
 def save_savings():
@@ -236,12 +236,6 @@ def rows_of(suite):
 
 # ---- suggestions: pure, so tests can feed any machine -------------------------------------
 
-def _install(tool, mac):
-    names = {'rg': 'ripgrep', 'ffmpeg': 'ffmpeg', 'tesseract': 'tesseract'}
-    pkg = names.get(tool, tool)
-    return f'brew install {pkg}' if mac else f'sudo apt install {pkg}   (or your package manager)'
-
-
 def suggest(f, results):
     """[{level, title, why, do, effect}] ranked: fix (broken) first, then gain, then info."""
     out = []
@@ -276,7 +270,8 @@ def suggest(f, results):
                 'Those tasks then return a few hundred tokens instead of whole files.')
     if not f['tools'].get('rg'):
         add('gain', 'Install ripgrep', 'agentic-code and text search fall back to a slower Python scan without rg.',
-            _install('rg', mac), 'Faster symbol and text search on large repos.')
+            'brew install ripgrep' if f['tools'].get('brew') else
+            'install it from https://github.com/BurntSushi/ripgrep#installation', 'Faster symbol and text search on large repos.')
 
     # Local models, by hardware
     want = m.get('want') or []
@@ -327,8 +322,7 @@ def suggest(f, results):
 def open_report(path):
     opener = 'open' if platform.system() == 'Darwin' else 'xdg-open'
     if shutil.which(opener) and (opener == 'open' or os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
-        subprocess.run([opener, str(path)], capture_output=True)
-        return True
+        return subprocess.run([opener, str(path)], capture_output=True).returncode == 0
     return False
 
 
@@ -347,7 +341,8 @@ def main(argv=None):
     codes = {s: run_record(s) for s in suites}
     savings_rows = [{'task': t, 'missing': c['missing']} for t, c in (saved or {}).get('cases', {}).items()]
     suggestions = suggest(f, {'savings': {'rows': savings_rows}})
-    broken = ([] if saved else ['savings']) + [s for s in suites if codes[s] not in (0, 1)]
+    runs = {s: (rows_of(s)[-1] if len(rows_of(s)) > before[s] else {}) for s in suites}  # this run's rows only
+    broken = ([] if saved else ['savings']) + [s for s in suites if codes[s] not in (0, 1) or not runs[s]]
     if broken:
         suggestions.insert(0, {'level': 'fix', 'title': f'{", ".join(broken)}: the benchmark did not finish',
                                'why': 'No new result was saved, so the page shows the last saved run, if any.',
@@ -357,8 +352,11 @@ def main(argv=None):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'checkup-latest.json').write_text(json.dumps({'facts': f, 'suggestions': suggestions}, indent=1))
     report = _module('report', ROOT / 'benchmarks/report.py')
-    out, data = report.write()
-    runs = {s: (rows_of(s)[-1] if len(rows_of(s)) > before[s] else {}) for s in suites}  # this run's rows only
+    try:
+        out, data = report.write()
+    except Exception:
+        (OUT / 'checkup-latest.json').unlink()  # it also marks a finished checkup, and there is no page to show
+        raise
     summary = {'date': f['date'][:16].replace('T', ' '), 'commit': f['commit'],
                'saved_pct': (saved or {}).get('saved_pct'),
                'passed': f"{sum(r.get('passed') or 0 for r in runs.values())}/{sum(r.get('total') or 0 for r in runs.values())}",
