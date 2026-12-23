@@ -206,8 +206,9 @@ def checkup_tip():
     source = repo()
     if not source:
         return ''
-    report = Path(os.environ.get('AGENTIC_BENCH_DIR') or source / 'temp/benchmarks') / 'report.html'
-    if report.exists() and time.time() - report.stat().st_mtime < 30 * 86400:
+    # checkup-latest.json, not report.html: every record.py run rewrites the report, only a checkup writes this
+    done = Path(os.environ.get('AGENTIC_BENCH_DIR') or source / 'temp/benchmarks') / 'checkup-latest.json'
+    if done.exists() and time.time() - done.stat().st_mtime < 30 * 86400:
         return ''
     return ('tip: see where this setup stands and what to improve for its hardware: agentic-checkup '
             '(about a minute; the report stays on this machine)')
