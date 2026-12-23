@@ -5,6 +5,13 @@ Supported inputs are Claude-format Read, Gemini BeforeTool read_file, and
 Codex PreToolUse view_image and plain Bash cat. The hook never runs a command
 from its input. Bounded text reads and small image crops remain available.
 Set AGENTIC_GUARD=off to opt out. Stdlib only, no network.
+
+    agentic-guard inspect DIR [--json]
+
+lists what a folder you were sent would execute with no install step: git hooks and command-valued git config in a
+copied or zipped .git, agent settings hooks and MCP servers, a devcontainer initializeCommand, hidden Unicode in agent
+instruction files, and code that runs a decoded payload. It reads files only; nothing in DIR is run, imported or
+sourced, and symlinks out of DIR are not followed. Exit 1 when it finds something, 0 when clean, 2 on a usage error.
 """
 import json
 import os
@@ -132,7 +139,15 @@ def check_read(path, ranged):
     return None
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv:  # installed hooks pass no arguments; anything on the command line is the CLI
+        if argv[0] == 'inspect':
+            from folder_inspect import inspect_command  # loaded only for the CLI: the hook stays as fast as before
+            return inspect_command(argv[1:])
+        print(__doc__ if argv[0] in ('-h', '--help') else 'usage: agentic-guard inspect DIR [--json]',
+              file=sys.stdout if argv[0] in ('-h', '--help') else sys.stderr)
+        return 0 if argv[0] in ('-h', '--help') else 2
     try:
         event = json.load(sys.stdin)
     except (ValueError, OSError):

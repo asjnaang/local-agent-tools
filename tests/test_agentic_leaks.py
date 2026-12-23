@@ -1,4 +1,5 @@
 import importlib.util
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -120,6 +121,37 @@ class AgenticLeaks(unittest.TestCase):
             self.assertEqual(in_repo(r), 0)
         self.assertRegex('/home/' + 'alice/x', leaks.PATTERNS['home path'])
         self.assertNotRegex('/home/box/x /home/oai/.skills /Users/<owner>/x', leaks.PATTERNS['home path'])
+
+    def test_current_api_key_families_are_tokens_and_near_misses_are_not(self):
+        rx = re.compile(leaks.PATTERNS['token'])
+        a, d = 'Ab3' * 40, 'x-_Y9' * 30  # key bodies built at run time: no key text sits in the repository
+        keys = {
+            'anthropic': 'sk-ant-' + 'api03-' + a[:91] + '-_AA',
+            'anthropic admin': 'sk-ant-' + 'admin01-' + a[:93] + 'AA',
+            'openai project': 'sk-' + 'proj-' + d[:74] + 'T3Blbk' + 'FJ' + d[:58],
+            'openai service': 'sk-' + 'svcacct-' + a[:58] + 'T3Blbk' + 'FJ' + a[:74],
+            'google': 'AI' + 'za' + d[:34] + '-',
+            'stripe': 'sk' + '_live_' + a[:24],
+            'stripe restricted': 'rk' + '_live_' + a[:99],
+            'hugging face': 'hf' + '_' + 'abCD' * 8 + 'ef',
+            'gitlab': 'gl' + 'pat-' + d[:20],
+            'gitlab routable': 'gl' + 'pat-' + d[:40] + '.01' + 'a1b2c3d',
+            'slack refresh': 'xo' + 'xe-1-' + 'AB12' * 36 + 'CD',
+            'stripe prod': 'sk' + '_prod_' + a[:30],
+            'slack config access': 'xo' + 'xe.xo' + 'xp-1-' + 'AB12' * 41,  # found by the older xoxp- rule
+        }
+        for name, key in keys.items():
+            for text in (f'KEY="{key}"', f'{key}\n', f'{{"key": "{key}"}}', f'https://x.test/?k={key}&a=1',
+                         f'export KEY={key}'):
+                self.assertTrue(rx.search(text), f'{name} missed in {text[:20]}')
+            short = {'openai project': 'sk-' + 'proj-' + d[:57] + 'T3Blbk' + 'FJ' + d[:58],
+                     'openai service': 'sk-' + 'svcacct-' + a[:58] + 'T3Blbk' + 'FJ' + a[:57],
+                     'stripe': 'sk' + '_live_' + a[:9], 'stripe restricted': 'rk' + '_live_' + a[:9],
+                     'stripe prod': 'sk' + '_prod_' + a[:9],
+                     'gitlab routable': 'gl' + 'pat-' + d[:40] + '.01' + 'a1b2c3'}.get(name, key[:-1])
+            if name != 'slack config access':  # its xoxp- part is a Slack token at any length
+                self.assertFalse(rx.search(f'KEY="{short}"'), f'{name} near miss matched')
+        self.assertFalse(rx.search('see https://example.test/docs/hf_tokens and sk-ant-api03-REDACTED'))
 
     def test_outside_a_repo_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:

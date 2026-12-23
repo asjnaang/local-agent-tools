@@ -173,7 +173,7 @@ you use to start your agent. You can also call a tool by its full path.
 | 🖱️ | Verify browser, desktop, or device UI | Start with accessibility or DOM state. Run `agentic-tools list --query browser` or `--query desktop` to find the recipe and prerequisites. | Depends on the task. Examples include Playwright and Chrome for browser checks, Cua Driver for macOS apps, and platform tools for devices. |
 | 🧠 | Summarize or extract with a local model | Use `agentic-llm` for bounded text jobs or `agentic-ask` for answers grounded in files and logs. | Install the optional MLX runtime and weights, or use an existing compatible local server where the recipe supports it. |
 | 📊 | See where your tokens went | Use `agentic-usage retro` to review a supported agent's recorded session for avoidable work. `agentic-tools list`, `show` and `doctor` find tools. | The catalog comes with the core. Session details depend on the harness. |
-| 🔒 | Keep secrets out of git | `agentic-leaks` scans commits and history for personal and machine details. | None. |
+| 🔒 | Keep secrets out of git and out of agents' reach | `agentic-leaks` scans commits and history for personal and machine details and API keys. `agentic-usage secrets` lists keys your past sessions sent to a model, so you know what to rotate. `agentic-guard inspect DIR` shows what a folder you were sent would run before you open it with git or an agent. | None. |
 
 The efficiency benchmark measures tool output on fixed tasks. Session retros help
 identify avoidable work in a real session. Actual cloud usage depends on the agent
@@ -217,6 +217,9 @@ agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task
 agentic-usage retro --harness claude --cwd "$PWD"   # this session's avoidable token cost
+agentic-usage secrets --since 2026-12-01      # keys sessions sent to a model: where, never the key
+agentic-guard inspect ~/Downloads/take-home   # what a sent folder runs before any install step
+agentic-llm doctor --context 65536            # will this context fit in GPU memory?
 agentic-usage state                          # where your retros and field reports are kept
 agentic-usage where [--kind TEXT]            # the Where: line for a field report or fix log
 agent-setup rules                            # preview the rules block for each agent
