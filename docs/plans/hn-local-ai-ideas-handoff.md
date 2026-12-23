@@ -1,6 +1,6 @@
 # Handoff: Hacker News local AI ideas (PR #12) and the search-corpus pin
 
-Branches · `hn-local-ai-ideas` (PR #12, head 56e0d13) and `pin-search-corpus` (56e0d13 plus 98ba2a0)
+Branch · `hn-local-ai-ideas` (PR #12)
 Date · 2026-12-22. Plan and decisions: [hn-local-ai-ideas.md](hn-local-ai-ideas.md).
 
 ## State
@@ -28,16 +28,15 @@ the context estimate.
   `bin/` joining the live search corpus. The search tool is unchanged (tool delta 0 on all 8), and every
   case still finds its target in the top 5.
 
-## Open decision (owner)
+## Search gate: corpus pinned (owner's choice, 2026-12-23)
 
-How to clear the search gate. Neither option has been chosen.
+b3a77a3 (from 98ba2a0 on `pin-search-corpus`) makes `benchmarks/search/run.py` search `bin/` and
+`scripts/` as they were at `cases.json` `generated_at` (9cbda1a). Each side still runs its own search tool,
+so the suite scores the tool, not the repo's growth. `--live` searches the working tree as before.
+Regenerating the cases with `make_cases.py` moves the pin on purpose.
 
-1. Pin the corpus: commit 98ba2a0 on `pin-search-corpus` makes `benchmarks/search/run.py` search `bin/`
-   and `scripts/` as they were at `cases.json` `generated_at` (9cbda1a). `--live` keeps the old behaviour.
-   Measured against main: both sides 40/51 at 15,664 tokens, no regressions. Changing the evaluator needs
-   the owner's yes.
-2. Accept for this PR only with `record.py search --accept REASON`. The next PR that adds code to `bin/`
-   fails the same way.
+`record.py search --base origin/main`: both sides 40/51 at 15,664 tokens, no regressions.
+`tests.test_search_bench`: only the history-reproducibility test fails, as it does on main on this host.
 
 ## Mac-only checks still open
 
@@ -45,6 +44,4 @@ How to clear the search gate. Neither option has been chosen.
 
 ## Next step
 
-After the owner picks: for option 1, cherry-pick 98ba2a0 onto `hn-local-ai-ideas`, rerun
-`record.py search --base origin/main`, push, and let CI go green. For option 2, run with `--accept`.
-Then the owner merges PR #12.
+Check CI on PR #12; the owner merges it. `pin-search-corpus` is no longer needed once PR #12 merges.
