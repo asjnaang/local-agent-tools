@@ -44,6 +44,7 @@ ASSIGNS = re.compile(r'(?:^|[\s;(])\$?([A-Za-z_]\w*)\s*(?::[^=]{1,40})?=(?!=)')
 RUNS_NAME = re.compile(r'(?:(?<![.\w])(?:eval|exec|Function|system|popen)|\b(?:execSync|os\.system|os\.popen))\s*\(\s*\$?([A-Za-z_]\w*)'
                        r'|(?<![.\w])eval\s+"?\$\{?([A-Za-z_]\w*)')
 FLOW_LINES = 40
+MAX_INSTRUCTION_BYTES = 50_000_000  # all instruction files together
 
 
 def _inside(root, path):
@@ -217,12 +218,17 @@ def _agents(root, add):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         if Path(folder) != root:
             files += [Path(folder) / name for name in sorted(names.intersection(found))]
+    read = 0
     for path in dict.fromkeys(files):
         if not path.is_file() or path.is_symlink():
             continue
         if path.stat().st_size > MAX_BYTES:
             add(_rel(root, path), 'unreadable', 'over 1 MB, so it was not checked; no real instruction file is that large')
             continue
+        read += path.stat().st_size
+        if read > MAX_INSTRUCTION_BYTES:
+            add(_rel(root, path), 'unreadable', 'too many instruction files; this one and the rest were not checked')
+            break
         for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
             hidden = HIDDEN.findall(line[1:] if number == 1 and line.startswith('\ufeff') else line)
             if hidden:

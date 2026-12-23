@@ -6,8 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 GUARD = Path(__file__).resolve().parents[1] / 'bin/agentic_guard.py'
+sys.path.insert(0, str(GUARD.parent))
+import folder_inspect  # noqa: E402
 
 
 def run(path, tool='Read', extra=None, **env):
@@ -311,6 +314,7 @@ class InspectTests(unittest.TestCase):
         self.put(root, 'c.sh', 'p=$(echo aGk= | base64 -d)\n' + 'ev' + 'al "$p"\n')
         self.put(root, 'd.py', f'raw = {decode}DATA)\ncode = raw\n{run_it}code)\n')
         self.put(root, 'two.py', f'safe = "text"; blob = {decode}DATA)\n{run_it}safe)\n')
+        self.put(root, 'one.py', f'safe = "text"; blob = {decode}DATA); ' + 'ev' + 'al(safe)\n')
         # look-alikes: a decoded value that is only passed as data, and a different name that is run
         self.put(root, 'ok.py', f'data = {decode}DATA)\nsave(data)\nsubprocess.run(["tool", data])\n{run_it}database)\n')
         self.put(root, 'far.js', "const text = " + "atob(blob);\n" + "show(text)\n" * 60 + "ex" + "ec(text)\n")
@@ -325,9 +329,14 @@ class InspectTests(unittest.TestCase):
         self.put(root, 'src/notes.md', 'Hidden\u202e text, but no agent loads it.\n')
         self.put(root, 'node_modules/dep/AGENTS.md', 'Hidden\u202e text.\n')
         self.put(root, 'big/AGENTS.md', 'x' * 1_000_001)
+        for n in range(3):
+            self.put(root, f'many/{n}/AGENTS.md', 'y' * 400_000)
         _, result = inspect(root)
         self.assertEqual([(f['where'], f['kind']) for f in result['findings']],
                          [('big/AGENTS.md', 'unreadable'), ('src/api/AGENTS.md:2', 'hidden unicode')])
+        with unittest.mock.patch.object(folder_inspect, 'MAX_INSTRUCTION_BYTES', 900_000):
+            found = folder_inspect.inspect(root)['findings']
+        self.assertIn(('many/2/AGENTS.md', 'unreadable'), {(f['where'], f['kind']) for f in found})
 
     def test_minified_files_are_skipped_and_counted_and_help_works(self):
         root = self.base / 'web'

@@ -1524,6 +1524,8 @@ def sent_to(models, provider=None):
     if provider:
         return ("local model" if provider.lower() in LOCAL_PROVIDERS else
                 "cloud model" if provider.lower() == "openai" else "unrecognized model")
+    if any(not isinstance(m, str) for m in models):
+        return "unrecognized model"
     if not models or any(CLOUD_MODELS.match(m) for m in models):
         return "cloud model"
     return "likely local model" if all(LOCAL_MODELS.search(m) for m in models) else "unrecognized model"
@@ -1623,7 +1625,7 @@ def scan_secrets(args, cwd=None):
                                 cwd=payload.get("cwd") or "", provider=payload.get("model_provider"))
                 model = message.get("model") or (payload.get("model") if item.get("type") == "turn_context" else None)
                 if model:
-                    meta["models"].add(model)
+                    meta["models"].add(model if isinstance(model, (str, int, float)) else 0)
                 if harness == "claude":
                     meta["id"] = item.get("sessionId") or meta["id"]
                     if not meta["start"] and item.get("timestamp"):

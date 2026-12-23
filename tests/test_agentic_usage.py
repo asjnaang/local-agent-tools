@@ -917,13 +917,13 @@ class SecretsTests(unittest.TestCase):
             os.utime(path, (1797000000, 1797000000))
         for row in (("a", "acme", "custom-model"), ("b", "ollama", "gpt-oss:20b"), ("c", "acme", "qwen3.6-35b-a3b"),
                     ("d", None, "custom-model"), ("e", None, "qwen3.6-35b-a3b"), ("f", "openai", "custom-model"),
-                    ("g", ["bad"], "custom-model")):
+                    ("g", ["bad"], "custom-model"), ("h", None, 123)):
             session(*row)
         result = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models", "--json")
         self.assertEqual({f["session"]: f["sent"] for f in json.loads(result.stdout)["findings"]},
                          {"a": "unrecognized model", "b": "local model", "c": "unrecognized model",
                           "d": "unrecognized model", "e": "likely local model", "f": "cloud model",
-                          "g": "unrecognized model"})
+                          "g": "unrecognized model", "h": "unrecognized model"})
         for path in self.codex.glob("*.jsonl"):
             if path.stem != "b":
                 path.unlink()
