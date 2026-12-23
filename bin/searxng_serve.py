@@ -5,6 +5,7 @@ Run by agentic-media websearch inside the SearXNG runtime (./install.sh --with-w
 login item or a service. AGENTIC_SEARXNG_IDLE sets the idle seconds (default 900)."""
 import os
 from pathlib import Path
+import socket
 import sys
 import threading
 import time
@@ -26,6 +27,7 @@ def main():
         last[0] = time.monotonic()
         return app(environ, start_response)
 
+    socket.getfqdn = lambda name='': name  # HTTPServer looks this up before it listens; slow on some networks, unused here
     server = make_server('127.0.0.1', port, touched, threaded=True)
     pidfile = runtime / 'searxng.pid'
     pidfile.write_text(str(os.getpid()))
