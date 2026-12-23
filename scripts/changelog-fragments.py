@@ -11,6 +11,8 @@ entry continues on lines indented by two spaces. changelog.d/README.md is not an
 Exit 0 ok, 1 a check failed, 2 usage or repository error.
 """
 import argparse
+from collections import Counter
+import os
 import re
 import subprocess
 import sys
@@ -31,14 +33,14 @@ def git(root, *args):
 
 def fragments(root):
     folder = root / FOLDER
-    return sorted(p for p in folder.glob('*.md') if p.name not in SKIP) if folder.is_dir() else []
+    return sorted(p for p in folder.iterdir() if p.name not in SKIP and not p.name.startswith('.')) if folder.is_dir() else []
 
 
 def problems(path):
     """Why one fragment would render wrong; empty when it is fine."""
     out = []
-    if path.is_symlink():
-        return ['is a link; a fragment must be a regular file']
+    if path.is_symlink() or not path.is_file():
+        return ['not a regular file']
     if not NAME.fullmatch(path.name):
         out.append('name must be lowercase letters, digits, ".", "_" or "-" and end in .md')
     raw = path.read_bytes()
@@ -81,26 +83,40 @@ def unreleased(text):
     return start, end
 
 
-def added_unreleased_lines(root, base):
-    """Lines CHANGELOG.md gained inside Unreleased since its merge base with REF; None on a git error."""
-    merge_base = git(root, 'merge-base', base, 'HEAD')
+def items(text):
+    """The Unreleased body as a count of its entries, plus any line that belongs to no entry."""
+    span = unreleased(text)
+    body = text.split('\n')[span[0]:span[1]] if span else []
+    found, count = entries('\n'.join(body)), Counter()
+    count.update(found)
+    held = Counter(line for entry in found for line in entry.split('\n'))
+    count.update((Counter(line for line in body if line.strip()) - held).elements())
+    return count
+
+
+def guard(root, base):
+    """Why CHANGELOG.md may not change this way since the merge base with REF; [] when fine, None on a git error.
+    A fold may add exactly what the deleted fragments held; correcting an old entry is fine; a new entry is not."""
+    merge_base = (git(root, 'merge-base', base, 'HEAD') or '').strip()
     if not merge_base:
         return None
-    old = git(root, 'show', f'{merge_base.strip()}:CHANGELOG.md') or ''
+    old = git(root, 'show', f'{merge_base}:CHANGELOG.md') or ''
     new = (root / 'CHANGELOG.md').read_text(encoding='utf-8')
-    span_old, span_new = unreleased(old), unreleased(new)
-    if span_new is None:
-        return []
-    before = set(old.split('\n')[span_old[0]:span_old[1]]) if span_old else set()
-    return [line for line in new.split('\n')[span_new[0]:span_new[1]] if line.strip() and line not in before]
-
-
-def folded_lines(root, base):
-    """Every line of the fragments deleted since the merge base with REF: what a fold may add to CHANGELOG.md."""
-    merge_base = (git(root, 'merge-base', base, 'HEAD') or '').strip()
+    if unreleased(old) and not unreleased(new):
+        return [f'CHANGELOG.md lost its "{HEADING}" heading']
     listed = git(root, 'diff', '--name-only', '--no-renames', '--diff-filter=D', merge_base, '--', FOLDER) or ''
-    return {line for name in listed.splitlines() if not name.endswith('/README.md')
-            for line in (git(root, 'show', f'{merge_base}:{name}') or '').split('\n')}
+    folded = Counter(entry for name in listed.splitlines() if not name.endswith('/README.md')
+                     for entry in entries(git(root, 'show', f'{merge_base}:{name}') or ''))
+    before, after = items(old), items(new)
+    gained, out = after - before, []
+    extra = gained - folded
+    if sum(extra.values()) > sum((before - after).values()):
+        out.append(f'CHANGELOG.md gained {sum(extra.values())} Unreleased line(s) since {base}; '
+                   f'put the entry in {FOLDER}/<topic>.md instead (see {FOLDER}/README.md)')
+    if gained & folded:  # a fold, not a fragment dropped together with its change
+        out += [f'a deleted fragment held an entry CHANGELOG.md does not have: {entry[:80]}'
+                for entry in folded if entry not in after]
+    return out
 
 
 def check(root, base=None):
@@ -111,16 +127,13 @@ def check(root, base=None):
             print(f'{FOLDER}/{path.name}: {why}')
             bad += 1
     if base:
-        added = added_unreleased_lines(root, base)
-        if added is None:
+        found_bad = guard(root, base)
+        if found_bad is None:
             print(f'cannot find a merge base with {base}', file=sys.stderr)
             return 2
-        folded = folded_lines(root, base) if added else set()
-        added = [line for line in added if line not in folded]
-        if added:
-            print(f'CHANGELOG.md gained {len(added)} Unreleased line(s) since {base}; '
-                  f'put the entry in {FOLDER}/<topic>.md instead (see {FOLDER}/README.md)')
-            bad += 1
+        for why in found_bad:
+            print(why)
+        bad += len(found_bad)
     print(f'{len(found)} fragment(s) pending' + ('' if bad else ', all fine'))
     return 1 if bad else 0
 
@@ -161,7 +174,9 @@ def fold(root):
                 new.extend(entry.split('\n'))
     insert = span[0] + 1 if span[0] < len(lines) and not lines[span[0]].strip() else span[0]
     lines[insert:insert] = new
-    changelog.write_text('\n'.join(lines), encoding='utf-8')  # write first, delete after: nothing is lost
+    part = changelog.with_name('.CHANGELOG.md.part')
+    part.write_text('\n'.join(lines), encoding='utf-8')
+    os.replace(part, changelog)  # whole or not at all, and before any delete: nothing is lost
     for path in found:
         path.unlink()
     print(f'folded {len(found)} fragment(s), {len(new)} line(s) into CHANGELOG.md')

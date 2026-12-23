@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location('changelog_fragments', ROOT / 'scripts' / 'changelog-fragments.py')
@@ -187,6 +188,53 @@ class FragmentTests(unittest.TestCase):
         code, out = run(r.root, 'check', '--base', 'main')
         self.assertEqual(code, 1)
         self.assertIn('gained 1 Unreleased line', out)
+
+    def guard_after(self, fragment, edit, start=BASE_LOG):
+        """check --base main on a branch that starts with FRAGMENT merged and then applies EDIT to CHANGELOG.md's text."""
+        r = self.repo
+        r.write('CHANGELOG.md', start)
+        r.write('changelog.d/x.md', fragment)
+        r.commit('start')
+        r.git('checkout', '-q', '-b', 'work', 'main')
+        (r.root / 'changelog.d/x.md').unlink()
+        r.write('CHANGELOG.md', edit((r.root / 'CHANGELOG.md').read_text()))
+        r.commit('work')
+        return run(r.root, 'check', '--base', 'main')
+
+    def test_guard_fails_a_fold_that_loses_an_entry(self):
+        code, out = self.guard_after('- A.\n- B.\n', lambda t: t.replace('- Older', '- A.\n- Older'))
+        self.assertEqual(code, 1)
+        self.assertIn('- B.', out)
+
+    def test_guard_allows_dropping_a_fragment_with_its_change(self):
+        self.assertEqual(self.guard_after('- A.\n', lambda t: t)[0], 0)
+
+    def test_guard_fails_a_continuation_moved_to_another_entry(self):
+        code, _ = self.guard_after('- A,\n  details.\n', lambda t: t.replace('- Older entry.', '- A,\n  details.\n- Older entry.\n  details.\n- New.'))
+        self.assertEqual(code, 1)
+
+    def test_guard_allows_correcting_an_old_entry_but_not_a_repeat(self):
+        self.assertEqual(self.guard_after('- A.\n', lambda t: t.replace('Older entry.', 'Older entry, corrected.'))[0], 0)
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('branch', '-q', '-D', 'work')
+        self.assertEqual(self.guard_after('- A.\n', lambda t: t.replace('- Older entry.', '- Older entry.\n- Older entry.'), BASE_LOG + '\n')[0], 1)
+
+    def test_guard_fails_a_broken_unreleased_heading(self):
+        code, _ = self.guard_after('- A.\n', lambda t: t.replace('## Unreleased\n', '## Unreleased \n'))
+        self.assertEqual(code, 1)
+
+    def test_every_file_in_the_folder_is_checked(self):
+        for name in ('topic.MD', 'topic.txt'):
+            path = self.repo.write(f'changelog.d/{name}', '- X.\n')
+            self.assertEqual(run(self.repo.root, 'check')[0], 1, name)
+            path.unlink()
+
+    def test_a_failed_write_keeps_the_old_changelog(self):
+        self.repo.write('changelog.d/x.md', '- X.\n')
+        with mock.patch.object(cf.os, 'replace', side_effect=OSError('disk full')), self.assertRaises(OSError):
+            run(self.repo.root, 'fold')
+        self.assertEqual((self.repo.root / 'CHANGELOG.md').read_text(), BASE_LOG)
+        self.assertTrue((self.repo.root / 'changelog.d/x.md').exists())
 
     def test_a_linked_fragment_is_refused_and_never_copied(self):
         outside = Path(self.tmp.name + '-outside.md')

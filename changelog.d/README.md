@@ -12,6 +12,6 @@ conflict on the changelog.
   `## Unreleased`, newest first by when it reached the branch's mainline, and deletes the files. Commit the result
   in its own pull request.
 - **A branch that already added `CHANGELOG.md` lines:** move them by hand. Copy the lines it added under
-  `## Unreleased` into `changelog.d/<branch>.md`, then restore the file from the branch's merge base:
-  `git checkout "$(git merge-base origin/main HEAD)" -- CHANGELOG.md`. A branch built on another branch moves
-  only its own lines; `fold` writes an entry that two files share once.
+  `## Unreleased` into `changelog.d/<branch>.md`, then restore the file from the commit the branch started at:
+  `git checkout "$(git merge-base BASE HEAD)" -- CHANGELOG.md`, where BASE is `origin/main`, or the parent branch when
+  it is built on one. It moves only its own lines; `fold` writes an entry that two files share once.
