@@ -145,6 +145,12 @@ class ReportTest(unittest.TestCase):
             data = json.loads((Path(tmp) / 'report.json').read_text())
         self.assertIn('did not finish', data['suggestions'][0]['title'])
 
+    def test_a_suite_that_crashed_did_not_finish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_main(tmp, facts(), record=1, regressions=['suite exited 2: no such file']), 1)
+            data = json.loads((Path(tmp) / 'report.json').read_text())
+        self.assertIn('did not finish', data['suggestions'][0]['title'])
+
     def test_no_report_means_no_checkup_marker(self):
         broken = mock.Mock(write=mock.Mock(side_effect=OSError('disk full')))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(checkup, '_module', return_value=broken):
