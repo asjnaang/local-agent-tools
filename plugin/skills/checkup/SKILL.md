@@ -4,7 +4,7 @@ description: Show where this machine's local-agent-tools setup stands and what t
 ---
 # Checkup
 
-1. If `agentic-checkup` is not on PATH, the tools are missing or older than this plugin: offer
+1. If `agentic-checkup` is not on PATH, use `~/.local/bin/agentic-checkup`. If that is missing too, the tools are missing or older than this plugin: offer
    `/local-agent-tools:setup` (or `agentic-ready --repair`) and stop.
 2. Run `agentic-checkup` (about a minute; it runs the deterministic benchmarks and reads this
    machine's hardware and configuration). It writes only under `temp/benchmarks/` in

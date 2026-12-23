@@ -9,14 +9,16 @@ offered_this_week() {  # NAME: true when this offer was made in the last week, e
   mkdir -p "$DATA" 2>/dev/null && touch "$DATA/$1" 2>/dev/null
   return 1
 }
-PATH="$PATH:${AGENTIC_BIN_DIR:-$HOME/.local/bin}"  # an app started from the Dock may not have it
-if ! command -v agentic-ready >/dev/null 2>&1; then
+# The installed command first: an app started from the Dock may not have its folder on PATH, and a project may put its own first.
+ready="${AGENTIC_BIN_DIR:-$HOME/.local/bin}/agentic-ready"
+[ -x "$ready" ] || ready=$(command -v agentic-ready 2>/dev/null)
+if [ -z "$ready" ]; then
   offered_this_week setup-nudged && exit 0
   echo "local-agent-tools plugin: its tools are not installed on this machine yet. Offer the user /local-agent-tools:setup once; install nothing without their yes."
   exit 0
 fi
 # Names only: a detail can hold a private path or a server address, and this text goes to the model.
-problems=$(agentic-ready --cached --quiet 2>/dev/null | sed -n 's/^FAIL \([^:]*\).*/\1/p' | paste -sd, - | sed 's/,/, /g')
+problems=$("$ready" --cached --quiet 2>/dev/null | sed -n 's/^FAIL \([^:]*\).*/\1/p' | paste -sd, - | sed 's/,/, /g')
 if [ -n "$problems" ]; then
   echo "local-agent-tools: needs attention: ${problems:0:200}. Run agentic-ready to see why; agentic-ready --repair fixes most of it."
   exit 0

@@ -107,6 +107,8 @@ class HookTest(unittest.TestCase):
         (local / 'agentic-ready').write_text('#!/bin/sh\n')
         (local / 'agentic-ready').chmod(0o755)
         self.assertNotIn(':setup', self.run_hook())
+        # the installed command wins over one that an opened project put first on PATH
+        self.assertNotIn('planted', self.run_hook('FAIL planted: x'))
 
     def test_nudges_checkup_once_a_week(self):
         self.assertIn('/local-agent-tools:checkup', self.run_hook(''))
