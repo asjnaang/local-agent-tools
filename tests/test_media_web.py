@@ -319,6 +319,50 @@ class WebSearchTest(unittest.TestCase):
         self.assertIn('SearXNG exited with code 3', out['error'])
         self.assertNotIn('--with-websearch', out['error'])
 
+    def stand_in(self, script):
+        """(home, port, environment) of a set-up SearXNG whose server is `script`."""
+        import socket
+        home = self.tmp / 'searxng-stand-in'
+        (home / '.venv/bin').mkdir(parents=True)
+        (home / 'bin').mkdir()
+        (home / '.venv/bin/python').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (home / '.venv/bin/python').chmod(0o755)
+        (home / 'bin/searxng_serve.py').write_text(script)
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        return home, port, {'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)}
+
+    def test_a_server_that_never_answers_is_stopped(self):
+        home, port, env = self.stand_in('import os, pathlib, time\n'
+                                        'pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"], "pid").write_text(str(os.getpid()))\n'
+                                        'time.sleep(60)\n')
+        code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}', extra={**env, 'AGENTIC_SEARXNG_WAIT': '3'})
+        self.assertEqual(code, 1)
+        self.assertIn('did not answer', out['error'])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((home / 'pid').read_text()), 0)
+
+    def test_parallel_first_searches_start_one_server(self):
+        from concurrent.futures import ThreadPoolExecutor
+        home, port, env = self.stand_in(
+            'import http.server, os, pathlib, socketserver, threading, time\n'
+            'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
+            'with open(home / "starts", "a") as f: f.write("start\\n")\n'
+            'class H(http.server.BaseHTTPRequestHandler):\n'
+            '    def do_GET(self):\n'
+            '        self.send_response(200); self.end_headers(); self.wfile.write((home / "fixture.json").read_bytes())\n'
+            '    def log_message(self, *a): pass\n'
+            's = socketserver.ThreadingTCPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H, False)\n'
+            's.server_bind(); time.sleep(2); s.server_activate()\n'  # bound, not listening yet: a second start exits
+            'threading.Timer(15, os._exit, (0,)).start()\n'
+            's.serve_forever()\n')
+        (home / 'fixture.json').write_text(SEARXNG)
+        with ThreadPoolExecutor(3) as pool:
+            runs = list(pool.map(lambda _: self.search('deploy', url=f'http://127.0.0.1:{port}', extra=env), range(3)))
+        self.assertEqual([code for code, _, _ in runs], [0, 0, 0], [out for _, out, _ in runs])
+        self.assertEqual((home / 'starts').read_text().split(), ['start'])
+
     def test_page_key_keeps_real_differences(self):
         self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))
         self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))
@@ -363,6 +407,13 @@ class TranslationsTest(unittest.TestCase):
                      'https://site.org/page?id=1', 'https://site.org/page?id=2', 'https://de.org/x']
         self.assertEqual(len({key(u) for u in different}), len(different))
         self.assertIsNone(key('/tmp/page.html'))
+
+    def test_less_common_languages_and_longer_tags_count_as_translations(self):
+        key = media_web.translation_key
+        for tag in ('ca', 'sr', 'sr-Latn', 'hr', 'lt', 'et', 'ka', 'es-419', 'zh-Hans-CN', 'pt_BR'):
+            self.assertEqual(key(f'https://a.org/{tag}/guide'), key('https://a.org/en/guide'), tag)
+        for name in ('ts', 'ml', 'my', 'js', 'go', 'en-2024'):  # also technical words: not taken as a language
+            self.assertNotEqual(key(f'https://a.org/{name}/guide'), key('https://a.org/en/guide'), name)
 
     def test_a_translation_counts_once(self):
         texts = {'https://qwen.readthedocs.io/en/latest/a.html': 'Run vllm serve with the default port and flags.',

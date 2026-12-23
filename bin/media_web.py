@@ -4,11 +4,13 @@
 match cites the page URL and the character offset that `web TARGET --offset N` reads from.
 `websearch QUERY` asks a local SearXNG (JSON format on) and returns a short result list; `web URL` reads one.
 """
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import time
 import urllib.error
@@ -27,7 +29,7 @@ HTML_TYPES = ('text/html', 'application/xhtml+xml')
 SEARXNG_URL = 'http://127.0.0.1:8888'  # SearXNG's own default port; its Docker image publishes 8080
 SEARXNG_SETUP = ('Set it up once with local-agent-tools\' ./install.sh --with-websearch (it then starts on demand), '
                  'or run your own SearXNG with JSON on and set AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
-SEARXNG_WAIT = 30  # seconds for a cold SearXNG to answer; it loads its engines first
+SEARXNG_WAIT = 45  # seconds for a cold SearXNG to answer (it loads its engines first); AGENTIC_SEARXNG_WAIT changes it
 
 
 def local_searxng_url():
@@ -41,27 +43,63 @@ def searxng_home():
 
 def start_local_searxng(base):
     """Start the SearXNG that ./install.sh --with-websearch set up, if it is the one asked for; True once it answers.
-    It runs detached and exits by itself after its idle time, so nothing stays behind. A set-up server that exits or
-    never answers raises RuntimeError: telling the user to install it again would not help."""
+    It runs detached and exits by itself after its idle time, so nothing stays behind. One start at a time: a search that
+    finds another start under way waits for that one. A set-up server that exits or never answers raises RuntimeError:
+    telling the user to install it again would not help."""
     home = searxng_home()
     python, serve = home / '.venv/bin/python', home / 'bin/searxng_serve.py'
     if base != local_searxng_url() or not (python.is_file() and serve.is_file()):
         return False
-    with open(home / 'serve.log', 'ab') as log:
-        proc = subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
+    wait = float(os.environ.get('AGENTIC_SEARXNG_WAIT') or SEARXNG_WAIT)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    deadline = time.monotonic() + SEARXNG_WAIT
-    while time.monotonic() < deadline:
-        code = proc.poll()  # read before asking: a parallel search may have started the one that answers
+    deadline = time.monotonic() + wait
+
+    def answers():
         try:
             with opener.open(base + '/healthz', timeout=2):
                 return True
         except (urllib.error.URLError, OSError):
+            return False
+
+    silent = f'SearXNG started but did not answer at {base} within {wait:g} s; see {home / "serve.log"}'
+    with open(home / 'start.lock', 'w') as lock, open(home / 'serve.log', 'ab') as log:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released when the file closes
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise RuntimeError(silent) from None
+                time.sleep(0.2)
+        if answers():
+            return True
+        deadline = time.monotonic() + wait
+        proc = subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
+        while time.monotonic() < deadline:
+            code = proc.poll()
+            if answers():
+                return True
             if code is not None:
-                raise RuntimeError(f'SearXNG exited with code {code} while starting; see {home / "serve.log"}') from None
+                raise RuntimeError(f'SearXNG exited with code {code} while starting; see {home / "serve.log"}')
             time.sleep(0.5)
-    raise RuntimeError(f'SearXNG started but did not answer at {base} within {SEARXNG_WAIT} s; see {home / "serve.log"}')
+        stop_group(proc)
+    raise RuntimeError(silent)
+
+
+def stop_group(proc):
+    """End a process started in its own session, and what it started."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+            proc.wait(timeout=3)
+            return
+        except ProcessLookupError:
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
@@ -326,14 +364,16 @@ FOLD = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'"
                       '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2212': '-',
                       '\u00a0': ' ', '\u2026': '...'})
 COPY_SIMILARITY = 0.6  # share of 5-word shingles two texts have in common to count as copies of one text
-LANGUAGES = frozenset('ar bg bn cs da de el en es fa fi fr he hi hu id it ja ko ms nb nl no pl pt ro ru sk sv th tr uk vi zh'
-                      .split())
+# Codes that are also technical words in addresses (ts, ml, my, be, is, so, io) are left out on purpose.
+LANGUAGES = frozenset('af ar az bg bn bs ca cs cy da de el en eo es et eu fa fi fil fr ga gl gu he hi hr hu hy id it ja ka '
+                      'kk km kn ko lb lo lt lv mk mn mr ms nb ne nl nn no pl pt ro ru sk sl sq sr sv sw ta te th tr uk '
+                      'ur uz vi zh'.split())
 LANGUAGE_PARAMS = ('lang', 'hl', 'locale', 'language')
 
 
 def is_language(part):
-    head, _, tail = part.lower().replace('_', '-').partition('-')
-    return head in LANGUAGES and (not tail or tail.isalpha() and 2 <= len(tail) <= 4)
+    head, *tail = part.lower().replace('_', '-').split('-')
+    return head in LANGUAGES and len(tail) <= 2 and all(re.fullmatch('[a-z]{2,4}|[0-9]{3}', t) for t in tail)
 
 
 def translation_key(source):
