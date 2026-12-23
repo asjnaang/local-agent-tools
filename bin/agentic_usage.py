@@ -1518,13 +1518,15 @@ LOCAL_PROVIDERS = {"ollama", "lmstudio", "oss"}
 
 def sent_to(models, provider=None):
     """Where a session's text went. A custom provider or a model name we do not know is never called local: the log
-    does not say where that server runs."""
+    does not say where that server runs, and hosted services serve open-weight models too."""
+    if provider and not isinstance(provider, str):
+        return "unrecognized model"
     if provider:
         return ("local model" if provider.lower() in LOCAL_PROVIDERS else
                 "cloud model" if provider.lower() == "openai" else "unrecognized model")
     if not models or any(CLOUD_MODELS.match(m) for m in models):
         return "cloud model"
-    return "local model" if all(LOCAL_MODELS.search(m) for m in models) else "unrecognized model"
+    return "likely local model" if all(LOCAL_MODELS.search(m) for m in models) else "unrecognized model"
 
 
 def secret_rules():
@@ -1655,9 +1657,9 @@ def secrets_text(result):
     if not found:
         return (f"No keys found in what {result['files_scanned']} session file(s) sent to a model"
                 f"{' since ' + result['since'] if result['since'] else ''}.")
-    unknown = sum(f["sent"] == "unrecognized model" for f in found)
+    unknown = sum(f["sent"] in ("unrecognized model", "likely local model") for f in found)
     lines = [f"{len(sent)} key(s) sent to a cloud model, {len(found) - len(sent) - unknown} to a local model"
-             f"{f', {unknown} to a model this tool cannot place (check where it runs)' if unknown else ''} "
+             f"{f', {unknown} to a model whose location the log does not show (check where it runs)' if unknown else ''} "
              f"(since {result['since']}; {result['files_scanned']} session files):"]
     for f in found[:60]:
         lines.append(f"  {f['harness']} {f['session']} {f['date'] or '?'} {f['file']}:{f['line']} "

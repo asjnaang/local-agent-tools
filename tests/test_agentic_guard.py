@@ -309,20 +309,25 @@ class InspectTests(unittest.TestCase):
         self.put(root, 'a.py', f'import base64\npayload = {decode}DATA)\nprint(1)\n{run_it}payload)\n')
         self.put(root, 'b.js', "const code = " + "atob(blob);\n" + "ev" + "al(code)\n")
         self.put(root, 'c.sh', 'p=$(echo aGk= | base64 -d)\n' + 'ev' + 'al "$p"\n')
+        self.put(root, 'd.py', f'raw = {decode}DATA)\ncode = raw\n{run_it}code)\n')
+        self.put(root, 'two.py', f'safe = "text"; blob = {decode}DATA)\n{run_it}safe)\n')
         # look-alikes: a decoded value that is only passed as data, and a different name that is run
         self.put(root, 'ok.py', f'data = {decode}DATA)\nsave(data)\nsubprocess.run(["tool", data])\n{run_it}database)\n')
         self.put(root, 'far.js', "const text = " + "atob(blob);\n" + "show(text)\n" * 60 + "ex" + "ec(text)\n")
         _, result = inspect(root)
         self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
-                         {('a.py:4', 'decoded payload'), ('b.js:2', 'decoded payload'), ('c.sh:2', 'decoded payload')})
+                         {('a.py:4', 'decoded payload'), ('b.js:2', 'decoded payload'), ('c.sh:2', 'decoded payload'),
+                          ('d.py:3', 'decoded payload')})
 
     def test_hidden_characters_in_nested_instruction_files(self):
         root = self.base / 'nested'
         self.put(root, 'src/api/AGENTS.md', 'Fine.\nHidden\u202e text.\n')
         self.put(root, 'src/notes.md', 'Hidden\u202e text, but no agent loads it.\n')
         self.put(root, 'node_modules/dep/AGENTS.md', 'Hidden\u202e text.\n')
+        self.put(root, 'big/AGENTS.md', 'x' * 1_000_001)
         _, result = inspect(root)
-        self.assertEqual([(f['where'], f['kind']) for f in result['findings']], [('src/api/AGENTS.md:2', 'hidden unicode')])
+        self.assertEqual([(f['where'], f['kind']) for f in result['findings']],
+                         [('big/AGENTS.md', 'unreadable'), ('src/api/AGENTS.md:2', 'hidden unicode')])
 
     def test_minified_files_are_skipped_and_counted_and_help_works(self):
         root = self.base / 'web'

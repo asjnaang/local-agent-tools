@@ -220,6 +220,9 @@ def _agents(root, add):
     for path in dict.fromkeys(files):
         if not path.is_file() or path.is_symlink():
             continue
+        if path.stat().st_size > MAX_BYTES:
+            add(_rel(root, path), 'unreadable', 'over 1 MB, so it was not checked; no real instruction file is that large')
+            continue
         for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
             hidden = HIDDEN.findall(line[1:] if number == 1 and line.startswith('\ufeff') else line)
             if hidden:
@@ -255,8 +258,12 @@ def _payloads(root, add, skipped):
             decoded = {}  # variable: line where it last received a decoded value
             for number, line in enumerate(lines, 1):
                 held = any(number - decoded.get(m[1] or m[2], -FLOW_LINES) < FLOW_LINES for m in RUNS_NAME.finditer(line))
-                for name in ASSIGNS.finditer(line):
-                    if DECODES.search(line, name.end(), name.end() + 200):
+                names = [m for m in ASSIGNS.finditer(line) if not line[:m.start(1)].strip(' \t$')
+                         or re.search(r'(?:;|\b(?:const|let|var|export|local))\s*\$?$', line[:m.start(1)])]
+                for name, after in zip(names, names[1:] + [None]):
+                    end = min(name.end() + 200, after.start() if after else len(line))
+                    alias = re.fullmatch(r'\s*"?\$?\{?([A-Za-z_]\w*)\}?"?\s*;?\s*', line[name.end():end])
+                    if DECODES.search(line, name.end(), end) or (alias and number - decoded.get(alias[1], -FLOW_LINES) < FLOW_LINES):
                         decoded[name[1]] = number
                     else:
                         decoded.pop(name[1], None)

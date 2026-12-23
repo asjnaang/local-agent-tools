@@ -894,17 +894,17 @@ class SecretsTests(unittest.TestCase):
             ("claude", "s1", 3, "tool input", "cloud model"),
             ("codex", "c1", 3, "tool result", "cloud model"),
             ("grok", "g1", 1, "tool input", "cloud model"),
-            ("claude", "l1", 1, "user", "local model"),
+            ("claude", "l1", 1, "user", "likely local model"),
             ("claude", "k1", 2, "assistant", "cloud model")})
 
     def test_since_and_cwd_filter_and_text_names_the_rotation(self):
         text = self.run_secrets("--since", "2026-12-01").stdout
-        self.assertIn("5 key(s) sent to a cloud model, 1 to a local model", text)
+        self.assertIn("5 key(s) sent to a cloud model, 0 to a local model, 1 to a model whose location the log does not show", text)
         self.assertIn("Rotate each key", text)
         everything = json.loads(self.run_secrets("--since", "2026-01-01", "--json").stdout)["findings"]
         self.assertIn("old", {f["session"] for f in everything})
-        local = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/local", ok=(0,))
-        self.assertIn("0 key(s) sent to a cloud model, 1 to a local model", local.stdout)
+        local = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/local", ok=(1,))  # a name alone does not prove it ran here
+        self.assertIn("(likely local model)", local.stdout)
 
     def test_only_a_known_local_model_counts_as_local(self):
         def session(name, provider, model):
@@ -916,16 +916,18 @@ class SecretsTests(unittest.TestCase):
                 {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "f", "output": self.key}}])
             os.utime(path, (1797000000, 1797000000))
         for row in (("a", "acme", "custom-model"), ("b", "ollama", "gpt-oss:20b"), ("c", "acme", "qwen3.6-35b-a3b"),
-                    ("d", None, "custom-model"), ("e", None, "qwen3.6-35b-a3b"), ("f", "openai", "custom-model")):
+                    ("d", None, "custom-model"), ("e", None, "qwen3.6-35b-a3b"), ("f", "openai", "custom-model"),
+                    ("g", ["bad"], "custom-model")):
             session(*row)
         result = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models", "--json")
         self.assertEqual({f["session"]: f["sent"] for f in json.loads(result.stdout)["findings"]},
                          {"a": "unrecognized model", "b": "local model", "c": "unrecognized model",
-                          "d": "unrecognized model", "e": "local model", "f": "cloud model"})
+                          "d": "unrecognized model", "e": "likely local model", "f": "cloud model",
+                          "g": "unrecognized model"})
         for path in self.codex.glob("*.jsonl"):
-            if path.stem != "a":
+            if path.stem != "b":
                 path.unlink()
-        self.assertEqual(self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models").returncode, 1)
+        self.assertEqual(self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models").returncode, 0)
 
     def test_no_logs_or_no_keys_is_a_clean_exit(self):
         empty = subprocess.run([sys.executable, str(SCRIPT), "secrets", "--claude-dir", "/nonexistent",
