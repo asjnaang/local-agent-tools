@@ -276,6 +276,9 @@ class WebSearchTest(unittest.TestCase):
         # A stand-in for searxng_serve.py: answers on the asked port and exits after 20 s.
         # Not after a set number of requests: a slow first health check is asked again and would use up the count.
         (home / 'bin/searxng_serve.py').write_text(
+            'import faulthandler, sys\n'
+            'print("stand-in started", file=sys.stderr, flush=True)\n'
+            'faulthandler.dump_traceback_later(8)\n'  # where it is stuck, if it does not answer
             'import http.server, os, pathlib, threading, time\n'
             'slow = [3]\n'
             'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
@@ -296,6 +299,9 @@ class WebSearchTest(unittest.TestCase):
         code, out, _ = self.search('deploy timeout default', url=f'http://127.0.0.1:{port}',
                                    extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
         log = (home / 'serve.log').read_text() if (home / 'serve.log').exists() else 'no serve.log'
+        if code:
+            ps = subprocess.run(['ps', '-axo', 'pid,ppid,etime,stat,command'], capture_output=True, text=True).stdout
+            log += '\n'.join(line for line in ps.splitlines() if 'searxng-home' in line)
         self.assertEqual(code, 0, f'{out}\n{log}')
         self.assertEqual(out['results'][0]['url'], 'https://docs.example.org/deploy/timeouts/')
         # Only the set-up local address is started; any other URL is left alone.
