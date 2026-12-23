@@ -314,6 +314,8 @@ class InspectTests(unittest.TestCase):
         self.put(root, 'c.sh', 'p=$(echo aGk= | base64 -d)\n' + 'ev' + 'al "$p"\n')
         self.put(root, 'd.py', f'raw = {decode}DATA)\ncode = raw\n{run_it}code)\n')
         self.put(root, 'two.py', f'safe = "text"; blob = {decode}DATA)\n{run_it}safe)\n')
+        self.put(root, 'e.py', f'cmd = {decode}DATA)\nsubprocess.run(cmd, shell=True)\n')
+        self.put(root, 'f.js', 'const cmd = ' + 'atob(blob);\nchild_process' + '.exec(cmd)\n')
         self.put(root, 'one.py', f'safe = "text"; blob = {decode}DATA); ' + 'ev' + 'al(safe)\n')
         # look-alikes: a decoded value that is only passed as data, and a different name that is run
         self.put(root, 'ok.py', f'data = {decode}DATA)\nsave(data)\nsubprocess.run(["tool", data])\n{run_it}database)\n')
@@ -321,7 +323,7 @@ class InspectTests(unittest.TestCase):
         _, result = inspect(root)
         self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
                          {('a.py:4', 'decoded payload'), ('b.js:2', 'decoded payload'), ('c.sh:2', 'decoded payload'),
-                          ('d.py:3', 'decoded payload')})
+                          ('d.py:3', 'decoded payload'), ('e.py:2', 'decoded payload'), ('f.js:2', 'decoded payload')})
 
     def test_hidden_characters_in_nested_instruction_files(self):
         root = self.base / 'nested'

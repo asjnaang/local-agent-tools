@@ -41,7 +41,8 @@ MAX_FILES, MAX_BYTES = 20000, 1_000_000
 # A decoded value kept in a variable and run a few lines later. Only calls that run text as code or as a shell line
 # count, so handing decoded data to a program or to a regular expression's .exec() does not.
 ASSIGNS = re.compile(r'(?:^|[\s;(])\$?([A-Za-z_]\w*)\s*(?::[^=]{1,40})?=(?!=)')
-RUNS_NAME = re.compile(r'(?:(?<![.\w])(?:eval|exec|Function|system|popen)|\b(?:execSync|os\.system|os\.popen))\s*\(\s*\$?([A-Za-z_]\w*)'
+RUNS_NAME = re.compile(r'(?:(?<![.\w])(?:eval|exec|Function|system|popen)|\b(?:execSync|os\.system|os\.popen|child_process\.exec))\s*\(\s*\$?([A-Za-z_]\w*)'
+                       r'|\bsubprocess\.\w+\s*\(\s*([A-Za-z_]\w*)\s*,[^)]{0,200}\bshell\s*=\s*True'
                        r'|(?<![.\w])eval\s+"?\$\{?([A-Za-z_]\w*)')
 FLOW_LINES = 40
 MAX_INSTRUCTION_BYTES = 50_000_000  # all instruction files together
@@ -263,7 +264,7 @@ def _payloads(root, add, skipped):
                 continue
             decoded = {}  # variable: line where it last received a decoded value
             for number, line in enumerate(lines, 1):
-                held = any(number - decoded.get(m[1] or m[2], -FLOW_LINES) < FLOW_LINES for m in RUNS_NAME.finditer(line))
+                held = any(number - decoded.get(m[1] or m[2] or m[3], -FLOW_LINES) < FLOW_LINES for m in RUNS_NAME.finditer(line))
                 names = [m for m in ASSIGNS.finditer(line) if not line[:m.start(1)].strip(' \t$')
                          or re.search(r'(?:;|\b(?:const|let|var|export|local))\s*\$?$', line[:m.start(1)])]
                 for name, after in zip(names, names[1:] + [None]):
