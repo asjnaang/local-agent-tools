@@ -22,6 +22,18 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 - **`agentic-llm doctor --context` with quantized KV**: measured with FP16 KV on the Mac (within 1% at 32k and 64k); a
   run with `optiq serve` and its `kv_config.json` is still to measure before `--kv-bits 4` can be trusted.
 
+## UI agents: next steps (2026-12-23)
+
+- **VS Code know-how in the agent's prompt.** `ui-vscode` passes 1 of 3 in both saved runs with the current default model.
+  The two misses are missing knowledge, not clicks: it types "New File" into the file search box, and selects a file
+  without pressing F2 to rename it. Next: a short block (command palette, Cmd+N, Cmd+S, F2, Explorer) used only when
+  the target is VS Code, measured on `ui-vscode` and `ui` before and after, two runs each side.
+- **Inkling 2 Mini as the eyes.** Two runs each against Holo4-27B: screenshots 16/16 (Holo4 14/16), `ui-eyes` 13/13
+  for both in 532 s (Holo4 728 s and 808 s). Before it can be the default: check free memory with an IDE open (it fell
+  to 6% once), confirm that a released llama.cpp serves it, and add a llama.cpp option to `agentic-llm eyes`.
+- **Android Studio tasks.** "Include ignored folder" is blocked by balloon notifications covering the panel: turn them
+  off in the isolated Studio, then make the tasks a `record.py` suite.
+
 ## Candidates measured, not built yet (2026-12-15)
 
 - **Semantic code search (plan item 12): keyword part built.** `agentic-code search` (BM25 per definition, no model)
