@@ -128,9 +128,9 @@ def main():
             local_ref, local_sha, remote_ref, remote_sha = line.split()
             if local_sha == ZERO:
                 continue
-            # A new branch: only commits this remote does not have yet (its merges are already public).
-            # A URL instead of a remote name matches no remote refs, so the whole history is checked as before.
-            spec = [local_sha, '--not', f'--remotes={args[1]}'] if remote_sha == ZERO else [f'{remote_sha}..{local_sha}']
+            # Only commits this remote does not have yet, on any branch (its merges are already public).
+            # A URL instead of a remote name matches no remote refs: a new branch then checks its whole history.
+            spec = [local_sha, '--not', f'--remotes={args[1]}'] + ([] if remote_sha == ZERO else [remote_sha])
             commits += git('rev-list', *spec).split()
             tip = local_sha
         if tip is None:
