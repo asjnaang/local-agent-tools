@@ -100,9 +100,9 @@ def check():
     """Check the core and the configured harnesses and optional integrations."""
     rows, src = core_checks(), repo()
 
-    def add(item, ok, detail='', repair=None):
+    def add(item, ok, detail='', repair=None, status=None):
         rows.append({'item': item, 'ok': ok, 'detail': detail, 'repair': repair,
-                     'status': 'ready' if ok else 'needs attention'})
+                     'status': status or ('ready' if ok else 'needs attention')})
 
     stale = []
     if src:
@@ -138,7 +138,8 @@ def check():
     if settings.exists():
         text = settings.read_text()
         ok = 'agentic-guard' in text
-        add('claude guard hook', ok, '' if ok else 'agentic-guard not in ~/.claude/settings.json', None)
+        add('claude guard hook', True, '' if ok else 'off; the read guard is optional: agent-setup guard --apply',
+            status=None if ok else 'optional')
     if (HOME / f'Library/LaunchAgents/{SIDEKICK}.plist').exists():
         try:
             urllib.request.urlopen('http://127.0.0.1:8080/v1/models', timeout=3).read(64)

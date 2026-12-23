@@ -66,6 +66,17 @@ class HookTest(unittest.TestCase):
         os.utime(stamp, (old, old))
         self.assertIn('/local-agent-tools:setup', self.run_hook())
 
+    def test_the_optional_read_guard_is_no_problem_when_off(self):
+        home = self.tmp / 'home'
+        (home / '.claude').mkdir(parents=True)
+        (home / '.claude/settings.json').write_text('{}')
+        code = ("import sys, json, pathlib; sys.path.insert(0, sys.argv[1]); import agentic_ready as r\n"
+                "r.HOME = pathlib.Path(sys.argv[2]); print(json.dumps([x for x in r.check() if 'guard' in x['item']]))")
+        result = subprocess.run([sys.executable, '-c', code, str(ROOT / 'bin'), str(home)], capture_output=True, text=True,
+                                env={**os.environ, 'HOME': str(home), 'AGENTIC_MEDIA_HOME': str(self.media)}, timeout=60)
+        row, = json.loads(result.stdout)
+        self.assertEqual((row['ok'], row['status']), (True, 'optional'))
+
     def test_a_configured_server_address_never_reaches_the_session(self):
         # agentic-ready's problem lines are added to the agent's context; a base URL can hold a user name and key.
         home = self.tmp / 'home'
