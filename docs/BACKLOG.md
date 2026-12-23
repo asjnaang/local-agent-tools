@@ -9,6 +9,19 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## From the Hacker News local AI ideas (2026-12-21, `docs/plans/hn-local-ai-ideas.md`)
+
+- **`agentic-guard inspect` install and trust vectors.** v1 lists only what runs with no install step. Left: npm
+  lifecycle scripts (incl. `prepublish`), `.yarnrc.yml` `yarnPath`, `.pnpmfile.cjs`, `.npmrc`, `binding.gyp`,
+  `setup.py`, in-tree build backends, `conftest.py`, stdlib-shadowing files, `.envrc`, VS Code `folderOpen` tasks.
+  They fire on most ordinary repos, so add them when a real sent-repo case reaches the field reports.
+- **Local implementation route ("cloud plans, local implements").** A `record.py implement` suite (at least 20
+  commits whose test fails at the parent, diff answers, fixed sampling) decides whether spec'd single-function edits
+  move from the cloud to the local model; the owner sets the pass rate. Plan details are in the plan's Left for later.
+- **8-bit KV cache on the GGUF route**: a promotion candidate under the benchmark rule, never a default change alone.
+- **`agentic-llm doctor --context` with quantized KV**: measured with FP16 KV on the Mac (within 1% at 32k and 64k); a
+  run with `optiq serve` and its `kv_config.json` is still to measure before `--kv-bits 4` can be trusted.
+
 ## Candidates measured, not built yet (2026-12-15)
 
 - **Semantic code search (plan item 12): keyword part built.** `agentic-code search` (BM25 per definition, no model)
