@@ -86,5 +86,17 @@ rule IDs rather than matching secret values. Never send complete reports or
 credential stores to a cloud agent. False positives require review; a clean scan
 is not proof of no secrets. No hooks or external uploads are set up by this pack.
 
+Keys that already reached a model: `agentic-usage secrets --since YYYY-MM-DD` reads what Claude Code, Codex and Grok
+sessions sent (messages, tool inputs and results; default the last 30 days) and lists session, file, line and rule,
+never the key. Exit 1 means a key went to a cloud model: tell the user which keys to rotate at their provider. It
+uses the same key patterns as `agentic-leaks`; a key split across lines or inside an image is missed.
+
+A folder or repository someone sent you (a zip, a copied checkout, a take-home task): before running git, an agent
+or a dev container in it, run `agentic-guard inspect DIR`. It lists git hooks and command-valued git settings in a
+copied `.git`, agent settings hooks, MCP servers with a command, a devcontainer `initializeCommand`, hidden Unicode in
+agent instruction files, and code that runs a payload it decodes first; it runs nothing from DIR. Exit 1: read each
+finding with the user before going on. It does not check install scripts, `.envrc` or editor tasks, so read
+`package.json` scripts and `setup.py` before installing.
+
 Use the catalog's `install --profile code` preview only when this task needs a
 missing capability. Tools on PATH are reused without upgrading them.
