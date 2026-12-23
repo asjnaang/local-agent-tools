@@ -342,7 +342,8 @@ def main(argv=None):
     savings_rows = [{'task': t, 'missing': c['missing']} for t, c in (saved or {}).get('cases', {}).items()]
     suggestions = suggest(f, {'savings': {'rows': savings_rows}})
     runs = {s: (rows_of(s)[-1] if len(rows_of(s)) > before[s] else {}) for s in suites}  # this run's rows only
-    broken = ([] if saved else ['savings']) + [s for s in suites if codes[s] not in (0, 1) or not runs[s]]
+    broken = ([] if saved else ['savings']) + [s for s in suites if codes[s] not in (0, 1) or not runs[s]
+                                              or any(r.startswith('suite exited') for r in runs[s].get('regressions') or [])]
     if broken:
         suggestions.insert(0, {'level': 'fix', 'title': f'{", ".join(broken)}: the benchmark did not finish',
                                'why': 'No new result was saved, so the page shows the last saved run, if any.',
@@ -362,7 +363,7 @@ def main(argv=None):
                'passed': f"{sum(r.get('passed') or 0 for r in runs.values())}/{sum(r.get('total') or 0 for r in runs.values())}",
                'record_exit': codes, 'suggestions': len(data['suggestions']),
                'fixes': sum(s['level'] == 'fix' for s in suggestions),
-               'regressions': [s for s in suites if regressed(codes[s], runs[s])]}
+               'regressions': [s for s in suites if s not in broken and regressed(codes[s], runs[s])]}
     opened = not a.no_open and open_report(out)
     if a.json:
         print(json.dumps({**summary, 'report': str(out), 'top': data['suggestions'][:5]}, indent=1))
