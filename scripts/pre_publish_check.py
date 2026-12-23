@@ -53,6 +53,21 @@ def introduced_paths(commit):
     return paths
 
 
+def remote_tips(url, remote_sha):
+    """Commits the push URL itself says it has now, as far as they are known here. Local tracking refs are not asked:
+    they outlive a deleted branch or a changed URL. If the remote cannot be read, only the pushed branch's old tip."""
+    tips = {remote_sha}
+    try:
+        out = subprocess.run(['git', '-C', str(ROOT), 'ls-remote', '--heads', '--tags', url], capture_output=True,
+                             text=True, timeout=30, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+        if out.returncode == 0:
+            tips.update(line.split()[0] for line in out.stdout.splitlines() if line.strip())
+    except subprocess.TimeoutExpired:
+        pass
+    return [t for t in sorted(tips) if subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e', t + '^{commit}'],
+                                                      capture_output=True).returncode == 0]
+
+
 def check_commits(commits, tip):
     problems = []
     patterns, binary_dirs = hygiene()
@@ -129,9 +144,7 @@ def main():
             if local_sha == ZERO:
                 continue
             # Only commits this remote does not have yet, on any branch (its merges are already public).
-            # A URL instead of a remote name matches no remote refs: a new branch then checks its whole history.
-            spec = [local_sha, '--not', f'--remotes={args[1]}'] + ([] if remote_sha == ZERO else [remote_sha])
-            commits += git('rev-list', *spec).split()
+            commits += git('rev-list', local_sha, '--not', *remote_tips(args[2], remote_sha)).split()
             tip = local_sha
         if tip is None:
             return 0
