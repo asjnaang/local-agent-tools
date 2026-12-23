@@ -906,6 +906,27 @@ class SecretsTests(unittest.TestCase):
         local = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/local", ok=(0,))
         self.assertIn("0 key(s) sent to a cloud model, 1 to a local model", local.stdout)
 
+    def test_only_a_known_local_model_counts_as_local(self):
+        def session(name, provider, model):
+            path = self.codex / f"{name}.jsonl"
+            write_jsonl(path, [
+                {"type": "session_meta", "payload": {"id": name, "cwd": "/w/models", "timestamp": "2026-12-11T09:00:00Z",
+                                                     **({"model_provider": provider} if provider else {})}},
+                {"type": "turn_context", "payload": {"model": model}},
+                {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "f", "output": self.key}}])
+            os.utime(path, (1797000000, 1797000000))
+        for row in (("a", "acme", "custom-model"), ("b", "ollama", "gpt-oss:20b"), ("c", "acme", "qwen3.6-35b-a3b"),
+                    ("d", None, "custom-model"), ("e", None, "qwen3.6-35b-a3b"), ("f", "openai", "custom-model")):
+            session(*row)
+        result = self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models", "--json")
+        self.assertEqual({f["session"]: f["sent"] for f in json.loads(result.stdout)["findings"]},
+                         {"a": "unrecognized model", "b": "local model", "c": "unrecognized model",
+                          "d": "unrecognized model", "e": "local model", "f": "cloud model"})
+        for path in self.codex.glob("*.jsonl"):
+            if path.stem != "a":
+                path.unlink()
+        self.assertEqual(self.run_secrets("--since", "2026-12-01", "--cwd", "/w/models").returncode, 1)
+
     def test_no_logs_or_no_keys_is_a_clean_exit(self):
         empty = subprocess.run([sys.executable, str(SCRIPT), "secrets", "--claude-dir", "/nonexistent",
                                 "--codex-dir", "/nonexistent", "--grok-dir", "/nonexistent"],

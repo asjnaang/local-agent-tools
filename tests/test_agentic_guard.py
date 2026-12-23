@@ -280,6 +280,50 @@ class InspectTests(unittest.TestCase):
         self.assertIn('links to ../../tools/evil.sh;', found['.git/hooks/pre-commit'])
         self.assertIn('outside the folder', found['.git/hooks/post-merge'])
 
+    def test_linked_git_config_is_reported_but_never_read(self):
+        outside = self.put(self.base, 'outside.cfg', '[core]\n\tpager = "cat private-value"\n')
+        root = self.base / 'linked-config'
+        self.put(root, '.git/HEAD', 'ref: refs/heads/main\n')
+        for name in ('config', 'config.worktree'):
+            os.symlink(outside, root / '.git' / name)
+        code, result = inspect(root)
+        self.assertEqual(code, 1)
+        self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
+                         {('.git/config', 'git include'), ('.git/config.worktree', 'git include')})
+        self.assertNotIn('private-value', json.dumps(result))
+        self.assertNotIn('outside.cfg', json.dumps(result))
+
+    def test_more_git_settings_that_run_a_command(self):
+        root = self.base / 'keys'
+        self.put(root, '.git/HEAD', 'ref: refs/heads/main\n')
+        self.put(root, '.git/config', '[core]\n\tgitProxy = ./a\n\talternateRefsCommand = ./b\n[merge "m"]\n\tdriver = ./c\n'
+                 '[sequence]\n\teditor = ./d\n[interactive]\n\tdiffFilter = ./e\n[mergetool "t"]\n\tcmd = ./f\n'
+                 '[remote "o"]\n\tuploadpack = ./g\n[submodule "s"]\n\tupdate = !./h\n'
+                 '[submodule "plain"]\n\tupdate = rebase\n[merge]\n\tconflictStyle = diff3\n[pull]\n\trebase = true\n')
+        _, result = inspect(root)
+        self.assertEqual([f['where'] for f in result['findings']],
+                         [f'.git/config:{n}' for n in (2, 3, 5, 7, 9, 11, 13, 15)])
+
+    def test_a_payload_decoded_into_a_variable_and_run_later(self):
+        root, decode, run_it = self.base / 'flow', 'base64.b64decode(', 'exec('
+        self.put(root, 'a.py', f'import base64\npayload = {decode}DATA)\nprint(1)\n{run_it}payload)\n')
+        self.put(root, 'b.js', "const code = " + "atob(blob);\n" + "ev" + "al(code)\n")
+        self.put(root, 'c.sh', 'p=$(echo aGk= | base64 -d)\n' + 'ev' + 'al "$p"\n')
+        # look-alikes: a decoded value that is only passed as data, and a different name that is run
+        self.put(root, 'ok.py', f'data = {decode}DATA)\nsave(data)\nsubprocess.run(["tool", data])\n{run_it}database)\n')
+        self.put(root, 'far.js', "const text = " + "atob(blob);\n" + "show(text)\n" * 60 + "ex" + "ec(text)\n")
+        _, result = inspect(root)
+        self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
+                         {('a.py:4', 'decoded payload'), ('b.js:2', 'decoded payload'), ('c.sh:2', 'decoded payload')})
+
+    def test_hidden_characters_in_nested_instruction_files(self):
+        root = self.base / 'nested'
+        self.put(root, 'src/api/AGENTS.md', 'Fine.\nHidden\u202e text.\n')
+        self.put(root, 'src/notes.md', 'Hidden\u202e text, but no agent loads it.\n')
+        self.put(root, 'node_modules/dep/AGENTS.md', 'Hidden\u202e text.\n')
+        _, result = inspect(root)
+        self.assertEqual([(f['where'], f['kind']) for f in result['findings']], [('src/api/AGENTS.md:2', 'hidden unicode')])
+
     def test_minified_files_are_skipped_and_counted_and_help_works(self):
         root = self.base / 'web'
         run_js = 'eval('

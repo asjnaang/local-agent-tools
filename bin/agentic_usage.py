@@ -1512,6 +1512,19 @@ def repeats_report(args, cwd, min_sessions=2, min_calls=4, limit=10):
 
 # --- secrets: keys that went to a model -------------------------------------------------------------------------
 CLOUD_MODELS = re.compile(r"^(?:claude|anthropic|gpt|chatgpt|o[1-9]|codex|grok|gemini|xai)", re.I)
+LOCAL_MODELS = re.compile(r"(?:^mlx|gguf|\d-?bit|qwen|llama|gemma|gpt-oss|holo\d|inkling)", re.I)  # open weights people run locally
+LOCAL_PROVIDERS = {"ollama", "lmstudio", "oss"}
+
+
+def sent_to(models, provider=None):
+    """Where a session's text went. A custom provider or a model name we do not know is never called local: the log
+    does not say where that server runs."""
+    if provider:
+        return ("local model" if provider.lower() in LOCAL_PROVIDERS else
+                "cloud model" if provider.lower() == "openai" else "unrecognized model")
+    if not models or any(CLOUD_MODELS.match(m) for m in models):
+        return "cloud model"
+    return "local model" if all(LOCAL_MODELS.search(m) for m in models) else "unrecognized model"
 
 
 def secret_rules():
@@ -1605,7 +1618,7 @@ def scan_secrets(args, cwd=None):
                 message = item.get("message") if isinstance(item.get("message"), dict) else {}
                 if harness == "codex" and item.get("type") == "session_meta":
                     meta.update(id=payload.get("id") or meta["id"], start=payload.get("timestamp") or "",
-                                cwd=payload.get("cwd") or "")
+                                cwd=payload.get("cwd") or "", provider=payload.get("model_provider"))
                 model = message.get("model") or (payload.get("model") if item.get("type") == "turn_context" else None)
                 if model:
                     meta["models"].add(model)
@@ -1628,12 +1641,11 @@ def scan_secrets(args, cwd=None):
             continue
         if cwd and not (meta["cwd"] == cwd or meta["cwd"].startswith(cwd.rstrip("/") + "/")):
             continue
-        local = bool(meta["models"]) and not any(CLOUD_MODELS.match(m) for m in meta["models"])
         unique = {(h["line"], h["where"], h["rule"]) for h in hits}
         for line_no, where, rule in sorted(unique):
             findings.append({"harness": harness, "session": meta["id"], "date": (meta["start"] or "")[:10],
                              "file": str(path), "line": line_no, "where": where, "rule": rule,
-                             "sent": "local model" if local else "cloud model"})
+                             "sent": sent_to(meta["models"], meta.get("provider"))})
     return {"since": args.since, "files_scanned": scanned, "findings": findings}
 
 
@@ -1643,11 +1655,13 @@ def secrets_text(result):
     if not found:
         return (f"No keys found in what {result['files_scanned']} session file(s) sent to a model"
                 f"{' since ' + result['since'] if result['since'] else ''}.")
-    lines = [f"{len(sent)} key(s) sent to a cloud model, {len(found) - len(sent)} to a local model "
+    unknown = sum(f["sent"] == "unrecognized model" for f in found)
+    lines = [f"{len(sent)} key(s) sent to a cloud model, {len(found) - len(sent) - unknown} to a local model"
+             f"{f', {unknown} to a model this tool cannot place (check where it runs)' if unknown else ''} "
              f"(since {result['since']}; {result['files_scanned']} session files):"]
     for f in found[:60]:
         lines.append(f"  {f['harness']} {f['session']} {f['date'] or '?'} {f['file']}:{f['line']} "
-                     f"{f['where']}, {f['rule']}{'' if f['sent'] == 'cloud model' else ' (local model)'}")
+                     f"{f['where']}, {f['rule']}{'' if f['sent'] == 'cloud model' else ' (' + f['sent'] + ')'}")
     if len(found) > 60:
         lines.append(f"  ... {len(found) - 60} more (--json lists all)")
     lines.append("Rotate each key at its provider: it was in the model's context. The session file still holds it;"
@@ -1718,7 +1732,7 @@ def main(argv=None):
     if args.command == "secrets":
         result = scan_secrets(args, cwd)
         print(json.dumps(result, indent=2) if args.json else secrets_text(result))
-        return 1 if any(f["sent"] == "cloud model" for f in result["findings"]) else 0
+        return 1 if any(f["sent"] != "local model" for f in result["findings"]) else 0
 
     if args.command == "state":
         try:
