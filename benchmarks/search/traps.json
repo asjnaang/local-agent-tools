@@ -1,0 +1,10 @@
+{
+ "note": "Hand-written. 'name' traps: an exact identifier must rank its own definition first. 'meaning' traps: a description that shares no word stem with its target (tests/test_search_bench.py checks this), so only meaning-based search can find it; a keyword ranker is expected to miss them.",
+ "cases": [
+  {"id": "name searchable", "query": "searchable", "targets": ["bin/media_pdf.py::searchable"], "rank": 1},
+  {"id": "name check_endpoint", "query": "check_endpoint", "targets": ["bin/llm_client.py::check_endpoint"], "rank": 1},
+  {"id": "meaning loopback", "query": "which destination means this very computer", "targets": ["bin/llm_client.py::is_loopback"], "rank": 5},
+  {"id": "meaning sniff", "query": "tell a photo apart from a document by peeking at its beginning", "targets": ["bin/agentic_guard.py::sniff"], "rank": 5},
+  {"id": "meaning clip", "query": "shorten an overlong row of text and report how much was dropped", "targets": ["bin/agentic_code.py::clip"], "rank": 5}
+ ]
+}

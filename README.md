@@ -171,14 +171,14 @@ you use to start your agent. You can also call a tool by its full path.
 
 | | Task | Start here | Requirements |
 | --- | --- | --- | --- |
-| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
+| 🔎 | Find code and trace a bug | Use scoped `rg` and `git diff`. Use `agentic-code outline` for a file map, `symbol` for a definition with line numbers, `refs` for every definition and call, `search "what it does"` when you can describe code but not name it, or `diff` for a large, conflicted or CRLF diff: changed files first, then one file or hunk. | Python parsing comes with the core. Installed `ast-grep` adds structural search and syntax trees for other languages. |
 | 🧪 | Diagnose tests and builds | Run `agentic-run -- CMD`. Read the failure summary and inspect the relevant lines of the saved log. | The project's own test or build command. |
 | 📄 | Read PDFs | Use `agentic-media index`, then `search`, `pages`, or `render`. Cite page numbers. For a scan, `recognize` OCRs the low-text pages into that same index. | The core handles embedded text and page rendering. Scanned pages need OCR. |
 | 🖼️ | Inspect images and recordings | Use `agentic-media info`, `crop`, `diff`, or `sheet`. Use `text` for OCR and `frames` for distinct screens in a recording. | Native OCR needs macOS 26 and its SDK. Video and audio recipes list their optional media tools. |
 | 🖱️ | Verify browser, desktop, or device UI | Start with accessibility or DOM state. Run `agentic-tools list --query browser` or `--query desktop` to find the recipe and prerequisites. | Depends on the task. Examples include Playwright and Chrome for browser checks, Cua Driver for macOS apps, and platform tools for devices. |
 | 🧠 | Summarize or extract with a local model | Use `agentic-llm` for bounded text jobs or `agentic-ask` for answers grounded in files and logs. | Install the optional MLX runtime and weights, or use an existing compatible local server where the recipe supports it. |
 | 📊 | See where your tokens went | Use `agentic-usage retro` to review a supported agent's recorded session for avoidable work. `agentic-tools list`, `show` and `doctor` find tools. | The catalog comes with the core. Session details depend on the harness. |
-| 🔒 | Keep secrets out of git | `agentic-leaks` scans commits and history for personal and machine details. | None. |
+| 🔒 | Keep secrets out of git and out of agents' reach | `agentic-leaks` scans commits and history for personal and machine details and API keys. `agentic-usage secrets` lists keys your past sessions sent to a model, so you know what to rotate. `agentic-guard inspect DIR` shows what a folder you were sent would run before you open it with git or an agent. | None. |
 
 The efficiency benchmark measures tool output on fixed tasks. Session retros help
 identify avoidable work in a real session. Actual cloud usage depends on the agent
@@ -199,6 +199,7 @@ and the task.
 | [token-retro](skills/token-retro/SKILL.md) | Review a recorded agent session for avoidable work |
 | [make-demo-video](skills/make-demo-video/SKILL.md) | Capture and verify a scripted UI walkthrough |
 | [leak-check](skills/leak-check/SKILL.md) | Keep personal and machine details out of git in any repository (`agentic-leaks`) |
+| [model-scout](skills/model-scout/SKILL.md) | Check the Hugging Face top models against this machine and skip what was already checked (`agentic-scout`) |
 
 </details>
 
@@ -208,16 +209,22 @@ and the task.
 ```bash
 agentic-code outline src/app.py              # structure of a file without reading it all
 agentic-code refs parse_config src           # who calls it and where it is defined, matched by name
+agentic-code search "retry a failed upload" src  # code you can describe but not name, best 5 first
 agentic-code diff                            # changed files with counts; then: diff src/app.py --hunk 2
 agentic-run -- npm test                      # full log on disk, short summary to the agent
 agentic-media index report.pdf               # then: search 'gross margin' --file report.pdf
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index
 agentic-media pages report.pdf 2,5 --chars 6000
 agentic-media render report.pdf 2 /tmp/page2.png
+agentic-media websearch "deploy timeout default"   # a local SearXNG's results, short; then: web URL
+agentic-media quote-check "QUOTE" URL1 URL2    # word for word in each page? copies of one story count once
 agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task
 agentic-usage retro --harness claude --cwd "$PWD"   # this session's avoidable token cost
+agentic-usage secrets --since 2026-12-01      # keys sessions sent to a model: where, never the key
+agentic-guard inspect ~/Downloads/take-home   # what a sent folder runs before any install step
+agentic-llm doctor --context 65536            # will this context fit in GPU memory?
 agentic-usage state                          # where your retros and field reports are kept
 agentic-usage where [--kind TEXT]            # the Where: line for a field report or fix log
 agent-setup rules                            # preview the rules block for each agent

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -319,6 +320,27 @@ class ToolboxSafetyTests(unittest.TestCase):
                         self.module.apply_steps(npm, root)
                     self.assertEqual(Path(run.call_args.kwargs['cwd']), root / profile)
 
+
+    def test_agent_browser_is_linked_onto_path_without_touching_user_files(self):
+        # The browser recipe names `agent-browser`, but it lived only inside the profile folder: agents that
+        # typed the bare name got "command not found" (9 times in 6 local sessions).
+        with tempfile.TemporaryDirectory() as tmp:
+            root, bindir = Path(tmp) / 'state', Path(tmp) / 'bin'
+            def npm(*a, **k):
+                command = root / 'browser/node_modules/.bin/agent-browser'
+                command.parent.mkdir(parents=True, exist_ok=True)
+                command.write_text('#!/bin/sh\nexit 0\n')
+                command.chmod(0o755)
+                return subprocess.CompletedProcess([], 0)
+            with patch.dict(os.environ, {'AGENTIC_BIN_DIR': str(bindir)}), \
+                    patch.object(self.module.subprocess, 'run', npm):
+                self.module.apply_steps([{'argv': ['npm', 'ci'], 'kind': 'npm', 'profile': 'browser'}], root)
+                link = bindir / 'agent-browser'
+                self.assertEqual(link.resolve(), (root / 'browser/node_modules/.bin/agent-browser').resolve())
+                link.unlink()
+                link.write_text('my own wrapper')  # a user's file is never replaced
+                self.module.apply_steps([{'argv': ['npm', 'ci'], 'kind': 'npm', 'profile': 'browser'}], root)
+                self.assertEqual(link.read_text(), 'my own wrapper')
 
     def test_media_helpers_install_by_formula_and_copyleft_needs_a_yes(self):
         from unittest.mock import patch

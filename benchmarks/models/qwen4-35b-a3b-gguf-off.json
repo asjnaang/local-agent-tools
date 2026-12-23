@@ -1,0 +1,53 @@
+{
+ "model": "unsloth/Qwen4-35B-A3B-GGUF",
+ "served_ids": [
+  "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
+  "unsloth/Qwen4-35B-A3B-GGUF:UD-Q5_K_XL",
+  "unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K_XL"
+ ],
+ "role": "candidate, reasoning off with the card's non-thinking sampling",
+ "engine": "llama.cpp",
+ "engine_min": "",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+  "https://github.com/ggml-org/llama.cpp/releases"
+ ],
+ "fixes": [
+  "native Qwen4 MTP landed in llama.cpp around Dec 16 with fixes from Dec 9 (owner's model-hunt notes); the build in the logs reports itself as b1-7b923e6, which cannot show it has them: record the release tag on the Mac"
+ ],
+ "server_flags": [
+  "--jinja"
+ ],
+ "request": {
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 1.5,
+  "chat_template_kwargs": {
+   "reasoning_effort": "off",
+   "enable_thinking": false
+  }
+ },
+ "card_says": {
+  "thinking_off": {
+   "temperature": 0.7,
+   "top_p": 0.8,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 1.5,
+   "repetition_penalty": 1.0
+  },
+  "thinking_switch": "chat_template_kwargs.reasoning_effort off|low|high|xhigh (high is the default); enable_thinking=false equals off",
+  "agent_warning": "in multi-turn agent tasks lower effort does not always cut total task time",
+  "context": "1,048,576 native",
+  "mtp": "1 layer, updated 2026-12-07 for speed; n-gram embedding table 20B parameters"
+ },
+ "unverified_until_the_mac_reports": [
+  "llama.cpp release tag",
+  "whether the mmproj (image) file is loaded",
+  "the server's own chat template hash"
+ ],
+ "notes": "Earlier runs sent temperature 0 or 0.2 from the tools, so the server's t0.7 settings never applied."
+}

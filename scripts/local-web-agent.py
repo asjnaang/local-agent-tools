@@ -79,6 +79,22 @@ def open_page(session, url, cdp=None):
     time.sleep(1.5)
 
 
+READY_SECONDS = float(os.environ.get('LOCAL_WEB_READY', '90'))
+
+
+def wait_ready(session, seconds=READY_SECONDS):
+    """Wait until the snapshot lists a control. VS Code in a browser stays blank for 30-60 s on a cold start, and a
+    model that steps through a blank page only spends its steps."""
+    deadline = time.monotonic() + seconds
+    while True:
+        _, out, _ = ab(session, 'snapshot', '-i')
+        if '[ref=' in out:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(2)
+
+
 SEEN = {}
 KEY_DENY = r'^(Meta|Control)\+(q|w|Shift\+w|Shift\+Delete|Backspace)$|^Alt\+F4$'
 
@@ -232,7 +248,7 @@ EYES = ('The tester just did this in a web app: {did}. The first screenshot is b
 
 
 def shot(session):
-    """Viewport screenshot bytes, scaled to at most 1280 px (UI text stays readable; prefill stays short)."""
+    """Viewport screenshot bytes, scaled to AGENTIC_EYES_MAX_SIDE (default 1280 px, 0 = native size)."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix='agentic-eyes-') as folder:  # screenshots never stay on disk
         path = os.path.join(folder, 'shot.png')
@@ -244,7 +260,7 @@ def shot(session):
             from PIL import Image
             with Image.open(path) as im:
                 im = im.convert('RGB')
-                im.thumbnail((1280, 1280))
+                eyes_client.fit(im)
                 buffer = BytesIO()
                 im.save(buffer, format='JPEG', quality=85)
             return buffer.getvalue(), 'image/jpeg'
@@ -275,9 +291,45 @@ def model_for(url):
     return MODEL or llm_client.pick_model('agent', url=url)
 
 
+def eyes_routing(forced):
+    """(url, model) for the decisions when --eyes is on and LOCAL_LLM_URL is unset. One model decides and sees
+    (a second resident model pushed the top RAM tier into swap, measured), unless ASK_MODEL forces another
+    model: that one stays on its own server (url None), because sending it to the vision server makes the server
+    unload the vision model and load a second copy of the text model."""
+    try:
+        seen = eyes_client.model()
+    except RuntimeError:
+        if forced:
+            return None, forced  # the eyes report themselves unavailable per step; the decisions still run
+        raise
+    if forced and forced != seen:
+        return None, forced
+    return eyes_client.eyes_url(), seen
+
+
+def retry_past_menu_shield(session, argv, code, out, err):
+    """VS Code covers the window with a transparent `context-view-block` while a menu, dropdown or hover is open;
+    every click then fails and a small model keeps retrying it. Close the menu with Escape and retry once.
+    Only that shield: a real dialog that blocks a click is left for the model, since Escape would cancel it."""
+    if code == 0 or 'context-view-block' not in (err or out or ''):
+        return code, out, err, False
+    ab(session, 'press', 'Escape')
+    time.sleep(0.3)
+    code, out, err = ab(session, *argv)
+    return code, out, err, True
+
+
+MODEL_TIME = {'seconds': 0.0, 'calls': 0, 'eyes': 0.0}  # per scenario: how much of a run is waiting on the local model
+
+
 def ask(port, messages):
     url = os.environ.get('LOCAL_LLM_URL') or f'http://127.0.0.1:{port}/v1'
-    text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+    t0 = time.monotonic()
+    try:
+        text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+    finally:
+        MODEL_TIME['seconds'] += time.monotonic() - t0
+        MODEL_TIME['calls'] += 1
     try:
         return llm_client.parse_json_reply(text)
     except ValueError:
@@ -291,7 +343,9 @@ def observe(session, before, did, step, history, observations):
     except RuntimeError as error:
         history.append(f'   eyes: {error}')
         return
+    t0 = time.monotonic()
     verdict, issue = judge(before, after, did)
+    MODEL_TIME['eyes'] = MODEL_TIME.get('eyes', 0.0) + time.monotonic() - t0
     print(f"     eyes {verdict[:110]}", flush=True)
     if issue:
         history.append(f'   eyes after step {step}: {verdict}')
@@ -299,18 +353,26 @@ def observe(session, before, did, step, history, observations):
 
 
 def run(scenario, args):
+    MODEL_TIME.update(seconds=0.0, calls=0, eyes=0.0)
     try:
         result = _run(scenario, args, observations := [])
     except re.error as error:  # a bad expect/deny pattern is the scenario's fault: report it, keep the batch going
         return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=0, evidence=f'invalid regex: {error}',
                     observations=[])
     result['observations'] = observations
+    # Split the time: model replies versus browser work and settle waits, so a slow run says which to fix.
+    result['model_seconds'] = round(MODEL_TIME['seconds'], 1)
+    result['model_calls'] = MODEL_TIME['calls']
+    result['eyes_seconds'] = round(MODEL_TIME.get('eyes', 0.0), 1)
     return result
 
 
 def _run(scenario, args, observations):
     session, deny = args.session, scenario.get('deny', args.deny)
     open_page(session, scenario.get('url', args.url), args.cdp)
+    if not wait_ready(session):
+        return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=READY_SECONDS,
+                    evidence=f'the page showed no controls within {READY_SECONDS:.0f} s (LOCAL_WEB_READY)')
     SEEN.pop(session, None)
     history, done_actions, started = [], [], time.monotonic()
     last_toggles = last_target = last_did = None  # for exact side-effect checks on the next snapshot
@@ -395,6 +457,7 @@ def _run(scenario, args, observations):
         last_target = (re.search(r'"([^"]+)"', target) or [None, None])[1]
         last_did = f'{kind} {target[:70]}'
         code, out, err = ab(session, *argv)
+        code, out, err, unblocked = retry_past_menu_shield(session, argv, code, out, err)
         if kind == 'select' and code == 0:
             # agent-browser's select fires only `change`; a person's selection fires `input` first (HTML spec), and
             # forms that listen for `input` stay stale without it. Fire it on the select with this accessible name.
@@ -403,7 +466,7 @@ def _run(scenario, args, observations):
                "const l=(e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||'').replace(/\\s+/g,' ').trim();"
                "if(l&&(n.startsWith(l)||l.startsWith(n))){e.dispatchEvent(new Event('input',{bubbles:true}));return l}}return null})()")
         time.sleep(args.settle)
-        result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
+        result = ('ok' if code == 0 else f'failed: {(err or out)[:80]}') + (' (an open menu was closed with Escape first)' if unblocked else '')
         history.append(f"{step}. {kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''} -> {result}")
         print(f"  {step:2d} {kind:6s} {target[:70]}{' = ' + repr(argv[2])[:40] if len(argv) > 2 else ''} -> {result}",
               flush=True)
@@ -416,7 +479,8 @@ def _run(scenario, args, observations):
     return dict(name=scenario['name'], verdict='PASS' if hit else 'FAIL', steps=len(history),
                 seconds=round(time.monotonic() - started, 1),
                 evidence=hit or ('checks not met: ' + ', '.join(k for k in ('expect', 'expect_js', 'expect_file', 'expect_cmd') if scenario.get(k)) +
-                                 f"; status={[t[:60] for t in state['status'][:3]]}"))
+                                 f"; status={[t[:60] for t in state['status'][:3]]}"),
+                history=[str(h)[:160] for h in history[-3:]] if not hit else [])
 
 
 def main():
@@ -448,10 +512,10 @@ def main():
                          'screenshots and records unexpected changes as observations; screenshots stay on this Mac')
     a = ap.parse_args()
     if a.eyes and not os.environ.get('LOCAL_LLM_URL'):
-        # One model decides and sees: a second resident model pushed the top RAM tier into swap (measured).
         global MODEL
-        os.environ['LOCAL_LLM_URL'] = eyes_client.eyes_url()
-        MODEL = MODEL or eyes_client.model()
+        url, MODEL = eyes_routing(MODEL)
+        if url:
+            os.environ['LOCAL_LLM_URL'] = url
     if not (a.url or a.cdp):
         ap.error("give --url or --cdp")
     if a.trust_js and a.cdp and not a.isolated:

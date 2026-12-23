@@ -1,0 +1,47 @@
+{
+ "model": "unsloth/Qwen3.8-27B-GGUF",
+ "served_ids": [
+  "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_XL"
+ ],
+ "role": "candidate, dense, thinking off with the card's non-thinking sampling",
+ "engine": "llama.cpp",
+ "engine_min": "",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen3.8-27B"
+ ],
+ "server_flags": [
+  "--jinja"
+ ],
+ "request": {
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 1.5,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "card_says": {
+  "thinking_off": {
+   "temperature": 0.7,
+   "top_p": 0.8,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 1.5
+  },
+  "thinking_on": {
+   "temperature": 1.0,
+   "top_p": 0.95,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 0.0
+  },
+  "context": "262,144 native"
+ },
+ "unverified_until_the_mac_reports": [
+  "llama.cpp release tag",
+  "whether the mmproj file was loaded in the 'own eyes' run that scored 0 of 13"
+ ]
+}

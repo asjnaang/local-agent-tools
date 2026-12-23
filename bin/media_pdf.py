@@ -13,6 +13,8 @@ from media_common import BASE, bounded, cache_json, digest, output_path, source,
 
 
 EXTRACTOR = 'pdfium1'  # bump when extraction output changes; old caches are then ignored
+INDEXER = 'join1'  # bump when indexed text changes; indexes rebuild, extraction caches stay
+LINE_HYPHEN = re.compile(r'(?<=[^\W\d_])-[ \t]*\n[ \t]*(?=[a-z])')  # 'roll-\nout': a word broken by typesetting
 LOW_TEXT_CHARS = 30  # below this, a page is a scan candidate; blank pages and diagrams qualify too
 
 
@@ -45,6 +47,12 @@ def connect():
 
 def low_text_pages(texts):
     return [i + 1 for i, text in enumerate(texts) if len(text.strip()) < LOW_TEXT_CHARS]
+
+
+def searchable(text):
+    """Page text as indexed: words hyphenated across a line end are joined, so a search for the word finds
+    them. Excerpts come from this text too; pages still returns the extracted text unchanged."""
+    return LINE_HYPHEN.sub('', text)
 
 
 def with_recognized(db, sha, texts):
@@ -81,12 +89,13 @@ def index_pdf(filename, force=False):
     candidates = low_text_pages(texts)
     with connect() as db:
         existing = db.execute('SELECT sha FROM documents WHERE path=?', (str(p),)).fetchone()
-        if force or not existing or existing[0] != f'{sha}:{EXTRACTOR}':
+        stamp = f'{sha}:{EXTRACTOR}:{INDEXER}'
+        if force or not existing or existing[0] != stamp:
             stored = with_recognized(db, sha, texts)
             db.execute('DELETE FROM page_search WHERE path=?', (str(p),))
             db.executemany('INSERT INTO page_search VALUES (?,?,?)',
-                           [(str(p), i + 1, text) for i, text in enumerate(stored)])
-            db.execute('INSERT OR REPLACE INTO documents VALUES (?,?,?)', (str(p), f'{sha}:{EXTRACTOR}', len(texts)))
+                           [(str(p), i + 1, searchable(text)) for i, text in enumerate(stored)])
+            db.execute('INSERT OR REPLACE INTO documents VALUES (?,?,?)', (str(p), stamp, len(texts)))
     db.close()
     return {'path': str(p), 'sha256': sha, 'pages': len(texts), 'cached': cached,
             'text_chars': sum(map(len, texts)), 'extraction': str(BASE / 'extracted' / f'{sha}-{EXTRACTOR}.json'),

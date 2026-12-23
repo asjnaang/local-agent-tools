@@ -109,3 +109,77 @@ class AndroidDriverTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MacKeysTests(unittest.TestCase):
+    """A calculator has no focused text field: cua-driver refuses type_text, so keys go one key at a time."""
+
+    def load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('local_ui_agent', ROOT / 'scripts/local-ui-agent.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def drive(self, refuse_type):
+        mod = self.load()
+        drv = mod.Mac.__new__(mod.Mac)
+        drv.pid, drv.window, calls = 7, 9, []
+
+        def call(tool, payload):
+            calls.append((tool, payload.get('key') or payload.get('keys') or payload.get('text')))
+            if tool == 'type_text' and refuse_type:
+                return {'status': 'refused', 'effect': 'refused', 'code': 'no_focused_text_input'}
+            return {}
+        drv.call = call
+        return drv.act('keys', None, '(4+5)/3=-2*1%'), calls
+
+    def test_refused_typing_falls_back_to_single_keys(self):
+        problem, calls = self.drive(refuse_type=True)
+        self.assertEqual(problem, '')
+        self.assertEqual(calls[1:], [
+            ('hotkey', ['shift', '9']), ('press_key', '4'), ('hotkey', ['shift', '=']), ('press_key', '5'),
+            ('hotkey', ['shift', '0']), ('hotkey', ['/']), ('press_key', '3'), ('hotkey', ['=']),
+            ('hotkey', ['-']), ('press_key', '2'), ('hotkey', ['shift', '8']), ('press_key', '1'),
+            ('hotkey', ['shift', '5'])])
+
+    def test_a_text_field_still_gets_one_type_call(self):
+        problem, calls = self.drive(refuse_type=False)
+        self.assertEqual((problem, calls), ('', [('type_text', '(4+5)/3=-2*1%')]))
+
+    def test_typing_on_a_button_sends_the_keys_to_the_app(self):
+        # Qwen4 typed "(45+55)/4=" onto Calculator's Equals button: a button takes no text, so it is a keys action.
+        mod = self.load()
+        drv = mod.Mac.__new__(mod.Mac)
+        drv.pid, drv.window, calls = 7, 9, []
+
+        def call(tool, payload):
+            calls.append((tool, payload.get('element_token'), payload.get('key') or payload.get('keys') or payload.get('text')))
+            if tool == 'type_text' and not payload.get('element_token'):
+                return {'status': 'refused', 'effect': 'refused', 'code': 'no_focused_text_input'}
+            return {}
+        drv.call = call
+        button = {'snap': 's1', 'n': 4, 'line': 'AXButton (Equals) [id=Equals actions=[press]]'}
+        self.assertEqual(drv.act('type', button, '(1)='), '')
+        self.assertEqual(calls, [('type_text', None, '(1)='), ('hotkey', None, ['shift', '9']), ('press_key', None, '1'),
+                                 ('hotkey', None, ['shift', '0']), ('hotkey', None, ['='])])
+        # look-alike: a text field keeps its element-targeted type call
+        calls.clear()
+        field = {'snap': 's1', 'n': 2, 'line': 'AXTextField (Search) [id=search actions=[confirm]]'}
+        drv.act('type', field, 'abc')
+        self.assertEqual(calls, [('type_text', 's1:2', 'abc')])
+
+    def test_fresh_clears_the_window_before_the_first_look(self):
+        mod = self.load()
+        drv = mod.Mac.__new__(mod.Mac)
+        drv.bundle, drv.pid_arg, drv.window_arg, calls = 'com.apple.calculator', None, None, []
+
+        def call(tool, payload):
+            calls.append((tool, payload.get('key')))
+            return {'pid': 7} if tool == 'launch_app' else {'windows': [{'window_id': 9}]}
+        drv.call = call
+        drv.open({'bundle_id': 'com.apple.calculator', 'fresh': True})
+        self.assertEqual(calls[-2:], [('press_key', 'escape'), ('press_key', 'escape')])
+        calls.clear()
+        drv.open({'bundle_id': 'com.apple.calculator'})
+        self.assertNotIn(('press_key', 'escape'), calls)
