@@ -207,6 +207,18 @@ Checked 2026-12-21 on the cloud host (Linux, Python 3.12 venv; no MLX, no sessio
   KV: peak 24.80 GiB at 32k, 27.49 GiB at 64k. `secrets --since 2026-11-21`: 166 files in 4 s, one real token found
   (the owner was told to rotate it), two header-only private-key false positives (fixed), one AWS key id inside a
   presigned URL. `inspect` over 10 local repos: findings real except one minified file (fixed).
+- 8-bit KV, measured 2026-12-24 on a 64 GB Mac: default model, mlx-lm 0.32.0, mlx 0.32.4, `kv_bits=8`, group size 64,
+  quantized from token 5000, peak from `mx.get_peak_memory()`. Both 8-bit lengths were run twice with the same peak; the
+  16-bit run repeats the earlier measurement as a control. The estimate is within 1.2%, so the code stays as it is.
+
+  | Context | KV bits | Estimate | Measured peak | Gap |
+  | --- | --- | --- | --- | --- |
+  | 32,768 | 16 (control) | 24.59 GiB | 24.80 GiB | -0.8% |
+  | 32,768 | 8 | 24.29 GiB | 24.52 GiB | -0.9% |
+  | 65,536 | 8 | 26.63 GiB | 26.95 GiB | -1.2% |
+
+  8-bit KV saves 0.28 GiB at 32k and 0.54 GiB at 64k (against the earlier 27.49 GiB) on this model: only 10 of its 40
+  layers hold a KV cache.
 - Not verified here: the Metal budget from `mx.device_info()` and peak memory of the default model at 32k and 64k
   (needs the Mac); `secrets` on real Claude, Codex and Grok logs (none on this host; fixtures follow the shapes the
   existing parsers read); whether each agent asks for workspace trust before running project hooks or MCP servers.
