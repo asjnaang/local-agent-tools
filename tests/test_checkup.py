@@ -111,9 +111,10 @@ class ReportTest(unittest.TestCase):
 
     def run_main(self, tmp, f, record=0, savings=fake_savings_row, regressions=None):
         def run_record(suite):
-            if regressions is not None:
+            if regressions is not None or record == 0:  # like record.py: a finished run always saves its row
                 row = {'suite': suite, 'date': '2026-12-23', 'commit': 'abc1234', 'passed': 0, 'total': 1,
-                       'score_tokens': 1, 'regressions': regressions, 'cases': {'image: clear text': {'ok': False, 'tokens': 1}}}
+                       'score_tokens': 1, 'regressions': regressions or [],
+                       'cases': {'image: clear text': {'ok': False, 'tokens': 1}}}
                 with (checkup.OUT / f'{suite}.jsonl').open('a') as fh:
                     fh.write(json.dumps(row) + '\n')
             return record
@@ -134,7 +135,33 @@ class ReportTest(unittest.TestCase):
 
     def test_a_regression_exits_1_without_a_fix(self):
         with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_main(tmp, facts(), record=1, regressions=['code: x: passed in the reference, fails now']), 1)
+            data = json.loads((Path(tmp) / 'report.json').read_text())
+        self.assertFalse(any('did not finish' in t for t in titles(data['suggestions'])))
+
+    def test_exit_1_without_a_saved_row_did_not_finish(self):
+        with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_main(tmp, facts(), record=1), 1)
+            data = json.loads((Path(tmp) / 'report.json').read_text())
+        self.assertIn('did not finish', data['suggestions'][0]['title'])
+
+    def test_no_report_means_no_checkup_marker(self):
+        broken = mock.Mock(write=mock.Mock(side_effect=OSError('disk full')))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(checkup, '_module', return_value=broken):
+            with self.assertRaises(OSError):
+                self.run_main(tmp, facts())
+            self.assertFalse((Path(tmp) / 'checkup-latest.json').exists())
+
+    def test_a_failed_open_is_not_called_opened(self):
+        with mock.patch.object(checkup.shutil, 'which', return_value='/usr/bin/open'), \
+             mock.patch.object(checkup.platform, 'system', return_value='Darwin'), \
+             mock.patch.object(checkup.subprocess, 'run', return_value=mock.Mock(returncode=1)):
+            self.assertFalse(checkup.open_report('x'))
+
+    def test_ripgrep_advice_needs_homebrew_to_say_brew(self):
+        for brew, start in ((True, 'brew install ripgrep'), (False, 'install it from https://')):
+            s = checkup.suggest(facts(tools={'rg': False, 'ffmpeg': True, 'yq': True, 'brew': brew}), results())
+            self.assertTrue(next(x for x in s if x['title'] == 'Install ripgrep')['do'].startswith(start))
 
     def test_a_case_that_never_passed_here_is_no_regression(self):
         never = 'image: clear text: fails with no reference pass'
