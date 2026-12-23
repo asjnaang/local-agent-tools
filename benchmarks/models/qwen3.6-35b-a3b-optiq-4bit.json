@@ -1,0 +1,60 @@
+{
+ "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+ "served_ids": [
+  "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit:no-think",
+  "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit:think"
+ ],
+ "role": "current default (agent): recorded as it runs today, not as the card recommends",
+ "engine": "optiq",
+ "engine_min": "0.8.4",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+  "https://huggingface.co/mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit"
+ ],
+ "server_flags": [
+  "--mtp"
+ ],
+ "request": {},
+ "as_run_today": {
+  "launch": "scripts/local-sidekick.sh: optiq serve --model <this> --host 127.0.0.1 --port 8080 --mtp (mlx-optiq pinned 0.8.4, own uv tool env)",
+  "thinking": "off: served id ends :no-think and every request sends chat_template_kwargs.enable_thinking=false; ask-local --think uses :think",
+  "sampling": "set by each tool, not by the model: UI agents temperature 0 (greedy), ask-local and traps-model 0.2; top_p, top_k, presence_penalty unset (server defaults)",
+  "max_tokens": "desktop UI agent 120, web UI agent 200, ask-local 800 (8000 with --think)",
+  "context": "no flag: optiq's default"
+ },
+ "card_says": {
+  "thinking_off": {
+   "temperature": 0.7,
+   "top_p": 0.8,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 1.5,
+   "repetition_penalty": 1.0
+  },
+  "thinking_on": {
+   "temperature": 1.0,
+   "top_p": 0.95,
+   "top_k": 20,
+   "min_p": 0.0,
+   "presence_penalty": 1.5
+  },
+  "thinking_switch": "chat_template_kwargs.enable_thinking; /no_think soft switch not supported",
+  "max_tokens": 32768,
+  "context": "keep >= 128K to preserve thinking",
+  "mtp": "optiq serve --mtp, about 1.4x decode, acceptance about 70% at depth 2"
+ },
+ "differences": [
+  "greedy or 0.2 instead of the card's 0.7/0.8/20 with presence 1.5",
+  "context left at the engine default"
+ ],
+ "unverified_until_the_mac_reports": [
+  "installed mlx-optiq version (0.8.12 was on PyPI on Dec 17)",
+  "mlx and mlx-lm versions inside the optiq tool env",
+  "Python version of that env",
+  "MTP depth optiq uses by default",
+  "context size optiq uses by default",
+  "chat template optiq applies"
+ ],
+ "notes": "Promotion rule: a change to this setup (sampling, version, flags) is a candidate and must win on the benchmarks first; this file records what runs today."
+}

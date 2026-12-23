@@ -9,15 +9,30 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## From the Hacker News local AI ideas (2026-12-21, `docs/plans/hn-local-ai-ideas.md`)
+
+- **`agentic-guard inspect` install and trust vectors.** v1 lists only what runs with no install step. Left: npm
+  lifecycle scripts (incl. `prepublish`), `.yarnrc.yml` `yarnPath`, `.pnpmfile.cjs`, `.npmrc`, `binding.gyp`,
+  `setup.py`, in-tree build backends, `conftest.py`, stdlib-shadowing files, `.envrc`, VS Code `folderOpen` tasks.
+  They fire on most ordinary repos, so add them when a real sent-repo case reaches the field reports.
+- **Local implementation route ("cloud plans, local implements").** A `record.py implement` suite (at least 20
+  commits whose test fails at the parent, diff answers, fixed sampling) decides whether spec'd single-function edits
+  move from the cloud to the local model; the owner sets the pass rate. Plan details are in the plan's Left for later.
+- **8-bit KV cache on the GGUF route**: a promotion candidate under the benchmark rule, never a default change alone.
+- **`agentic-llm doctor --context` with quantized KV**: measured with FP16 KV on the Mac (within 1% at 32k and 64k); a
+  run with `optiq serve` and its `kv_config.json` is still to measure before `--kv-bits 4` can be trusted.
+
 ## Candidates measured, not built yet (2026-12-15)
 
-- **Semantic code search (plan item 12).** Qwen3-Embedding-0.6B 8-bit on mlx-lm 0.32, last-token pooling over
+- **Semantic code search (plan item 12): keyword part built.** `agentic-code search` (BM25 per definition, no model)
+  finds 40 of 51 on the `record.py search` suite (commit subjects as blind queries plus traps) against `rg` 1 of 51.
+  Left: the three meaning traps it misses; embeddings are added only if they beat it on that suite
+  (`docs/plans/smart-search.md`, item 4). Earlier measurement: Qwen3-Embedding-0.6B 8-bit on mlx-lm 0.32, last-token pooling over
   every function in `bin/` and `scripts/` (525 chunks, 18 s to index): concept queries whose words are not in the
   code found the target in the top 5 for 8/8 queries in two runs, about 300 tokens of results, against `rg` on the
   query's words with 2/8 and 4/8 in its first 15 lines (about 3,400 tokens). Biased: the queries were written by
-  someone who knew the targets. Next: queries written blind from real sessions, a trap where `rg` and
-  `agentic-code refs` both miss, a CLI (`agentic-code search`, no per-turn MCP tool cost) with an index cached by
-  file hash; skip in CI without the model.
+  someone who knew the targets. Done since: blind queries (commit subjects), meaning traps and the CLI.
+  Next: score embeddings on the search suite on the Mac (two runs each); skip in CI without the model.
 - **Speech engines (plan item 8): later, with real use cases.** Parakeet TDT 0.6B v3 (sherpa-onnx, int8) was more
   accurate than Apple SpeechTranscriber on three synthetic clips (word error rate 0.07-0.15 vs 0.18-0.21) and
   slower (0.7-1.0 s vs 0.6-0.7 s per 25 s clip, 2.3 s load). Dictation apps built on FluidAudio (Apache-2.0)

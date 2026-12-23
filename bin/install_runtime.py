@@ -202,7 +202,8 @@ def main():
                             ('agentic-usage', 'agentic_usage.py'), ('agent-usage', 'agentic_usage.py'),
                             ('agent-setup', 'agent_setup.py'), ('agentic-guard', 'agentic_guard.py'),
                             ('agentic-ready', 'agentic_ready.py'), ('agentic-leaks', 'agentic_leaks.py'),
-                            ('agentic-rules-bench', 'agentic_rules_bench.py')):
+                            ('agentic-rules-bench', 'agentic_rules_bench.py'),
+                            ('agentic-scout', 'model_scout.py')):
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
         context_launcher = bindir / command
         readiness_paths = (
@@ -225,6 +226,7 @@ def main():
                        + 'os.execv(sys.executable, [sys.executable, script] + sys.argv[1:])\n').encode()
     context_launchers.append(checkup)
     assets[runtime / 'bin/harnesses.py'] = (ROOT / 'bin/harnesses.py').read_bytes()  # agent-setup check
+    assets[runtime / 'bin/folder_inspect.py'] = (ROOT / 'bin/folder_inspect.py').read_bytes()  # agentic-guard inspect
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
     # agent-setup init reads templates relative to its runtime copy (runtime/templates/project).
     for item in sorted((ROOT / 'templates/project').glob('*.md')):

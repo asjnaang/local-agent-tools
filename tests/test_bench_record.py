@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,6 +85,37 @@ class AskRegressions(unittest.TestCase):
         bad, known = record.model_regressions(ask_row('m', 10, x=False), ask_row('m', 10, x=False), None, 1.25)
         self.assertEqual((bad, known), ([], ['x']))
 
+    def test_skipped_case_is_neither_failure_nor_counted(self):
+        row = ask_row('m', 10, x=True)
+        row['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
+        ref = ask_row('ref', 10, x=True, locked=True)
+        bad, known = record.model_regressions(row, None, ref, 1.25)
+        self.assertEqual((bad, known), (['locked: passes on ref, skipped here (the screen was locked): rerun to compare'], []))
+        # skipped on both sides: nothing measured, nothing to compare
+        ref['cases']['locked'] = {'ok': False, 'passes': 0, 'seconds': None, 'skipped': 'the screen was locked'}
+        self.assertEqual(record.model_regressions(row, None, ref, 1.25), ([], []))
+
+    def test_each_run_gets_its_own_answers_file(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(record, 'HISTORY', Path(d)):
+            row = {'date': '2026-12-18', 'tree': 'clean', 'config': {'runtime': 'a'}}
+            first = record.answers_path(row, 'ask', 'org/m:Q6')
+            first.write_text('[]')
+            self.assertNotEqual(record.answers_path(row, 'ask', 'org/m:Q6'), first)
+            self.assertNotEqual(record.answers_path({**row, 'config': {'runtime': 'b'}}, 'ask', 'org/m:Q6').name[-13:],
+                                first.name[-13:])
+
+    def test_merged_runs_skip_only_when_every_run_skipped(self):
+        ran = {'name': 'c', 'ok': True, 'seconds': 2}
+        locked = {'name': 'c', 'ok': False, 'skipped': 'the screen was locked'}
+        runs = iter([{'cases': [ran], 'seconds': 5}, {'cases': [locked], 'seconds': 4}])
+        with mock.patch.object(record, 'run_suite', lambda *a, **k: (next(runs), mock.Mock(returncode=0))):
+            result, _ = record.model_result('ui', 'm', 2, 'u')
+        self.assertEqual((result['passed'], result['total'], result['cases']['c'].get('skipped')), (1, 1, None))
+        runs = iter([{'cases': [locked], 'seconds': 5}, {'cases': [locked], 'seconds': 4}])
+        with mock.patch.object(record, 'run_suite', lambda *a, **k: (next(runs), mock.Mock(returncode=0))):
+            result, _ = record.model_result('ui', 'm', 2, 'u')
+        self.assertEqual((result['passed'], result['total'], result['skipped']), (0, 0, 1))
+
     def test_first_run_failure_is_fatal(self):
         bad, _ = record.model_regressions(ask_row('m', 10, x=False), None, None, 1.25)
         self.assertEqual(len(bad), 1)
@@ -164,3 +196,19 @@ class EfficiencyScoring(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EyesModelTests(unittest.TestCase):
+    def test_the_loaded_eyes_model_is_recorded_not_the_first_listed(self):
+        import io
+        import json
+        listing = {'data': [{'id': 'org/Ocr-4bit', 'loaded': False}, {'id': 'org/Eyes-4bit', 'loaded': True}]}
+        with mock.patch('urllib.request.urlopen', lambda *a, **k: io.BytesIO(json.dumps(listing).encode())):
+            self.assertEqual(record.eyes_model(), 'org/Eyes-4bit')
+
+    def test_a_server_that_reports_no_loaded_state_names_its_one_model(self):
+        import io
+        import json
+        listing = {'data': [{'id': 'org/Eyes-GGUF:Q4'}]}  # llama.cpp lists the model it serves, with no "loaded"
+        with mock.patch('urllib.request.urlopen', lambda *a, **k: io.BytesIO(json.dumps(listing).encode())):
+            self.assertEqual(record.eyes_model(), 'org/Eyes-GGUF:Q4')

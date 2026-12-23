@@ -36,10 +36,7 @@ def facts(**over):
 
 
 def results(**over):
-    r = {'savings': {'rows': [{'task': 'Failing test run', 'before': 1000, 'after': 10, 'saved_pct': 99.0, 'note': ''}],
-                     'total': {'task': 'All tasks', 'before': 1000, 'after': 10, 'saved_pct': 99.0, 'note': ''}},
-         'suites': [{'suite': 'efficiency', 'passed': 2, 'total': 2, 'seconds': 1.0,
-                     'cases': {'a': {'ok': True, 'tokens': 5}, 'b': {'ok': True, 'tokens': 7}}}]}
+    r = {'savings': {'rows': [{'task': 'Failing test run', 'missing': []}]}}
     r.update(over)
     return r
 
@@ -67,45 +64,28 @@ class SuggestTest(unittest.TestCase):
         s = checkup.suggest(facts(ram_gb=8, want=[]), results())
         self.assertIn('Keep local models off on this Mac', titles(s))
 
-    def test_linux_gets_server_advice_not_mlx(self):
+    def test_linux_gets_no_mlx_advice(self):
         s = checkup.suggest(facts(system='Linux', apple_silicon=False, arch='x86_64', ram_gb=32,
                                   gpus=['GPU A, 24 GB'], tools={'rg': True, 'ffmpeg': True}), results())
-        tip = next(x for x in s if 'local model server' in x['title'])
-        self.assertIn('Ollama', tip['why'])
-        self.assertIn('GPU A', tip['why'])
-        self.assertFalse(any('on-device models' in t for t in titles(s)))
+        self.assertFalse(any('on-device models' in t or 'eyes model' in t for t in titles(s)), titles(s))
 
-    def test_models_present_but_no_server(self):
-        s = checkup.suggest(facts(present=['text-8b', 'agent-35b', 'eyes-27b']), results())
-        self.assertIn('Start the local model server', titles(s))
-
-    def test_server_with_another_model_is_pointed_at_the_roster_pick(self):
+    def test_server_and_run_advice_is_left_to_the_report(self):
         servers = [{'url': 'http://127.0.0.1:1234/v1', 'label': 'LM Studio', 'models': ['tiny-1b']}]
-        s = checkup.suggest(facts(present=['text-8b', 'agent-35b', 'eyes-27b'], servers=servers), results())
-        serve = next(x for x in s if x['title'].startswith('Serve the model'))
-        self.assertIn('agent-35b', serve['do'])
-        self.assertIn('Measure your local model too', titles(s))
+        for f in (facts(present=['text-8b', 'agent-35b', 'eyes-27b']),
+                  facts(present=['text-8b', 'agent-35b', 'eyes-27b'], servers=servers)):
+            for t in titles(checkup.suggest(f, results())):
+                self.assertFalse(t.startswith(('Start the local model server', 'Serve the model', 'Measure your')), t)
 
-    def test_broken_install_and_lost_fact_are_fixes_ranked_first(self):
+    def test_broken_install_is_a_fix_ranked_first(self):
         bad = [{'item': 'launchers', 'ok': False, 'status': 'needs attention', 'detail': 'agentic-run missing'}]
-        res = results(suites=[{'suite': 'efficiency', 'passed': 1, 'total': 2, 'seconds': 1,
-                               'cases': {'a': {'ok': True}, 'pdf keeps page': {'ok': False}}}])
-        s = checkup.suggest(facts(ready=bad, present=['text-8b', 'agent-35b', 'eyes-27b']), res)
-        self.assertEqual([x['level'] for x in s[:2]], ['fix', 'fix'])
-        self.assertIn('agentic-ready --repair', [x['do'] for x in s])
-        self.assertIn('pdf keeps page', s[1]['why'])
-
-    def test_trap_failures_are_info_and_skips_point_at_ffmpeg(self):
-        res = results(suites=[{'suite': 'traps', 'passed': 1, 'total': 2, 'seconds': 1,
-                               'cases': {'x': {'ok': False}, 'video: steady': {'ok': False, 'skipped': True}}}])
-        s = checkup.suggest(facts(tools={'rg': True, 'ffmpeg': False, 'brew': True}), res)
-        self.assertEqual(next(x for x in s if 'traps' in x['title'])['level'], 'info')
-        self.assertIn('brew install ffmpeg', next(x for x in s if 'ffmpeg' in x['title'])['do'])
+        s = checkup.suggest(facts(ready=bad, present=['text-8b', 'agent-35b', 'eyes-27b']), results())
+        self.assertEqual(s[0]['level'], 'fix')
+        self.assertEqual(s[0]['do'], 'agentic-ready --repair')
+        self.assertIn('agentic-run missing', s[0]['why'])
 
     def test_missing_ast_grep_names_the_savings_task_it_cost(self):
-        lost = {'task': 'Find every caller of a function across a 42-file repo', 'before': 2011, 'after': 2011,
-                'saved_pct': 0.0, 'note': "(missing ['a.py:4'])"}
-        res = results(savings={'rows': [lost], 'total': lost})
+        lost = {'task': 'Find every caller of a function across a 42-file repo', 'missing': ['a.py:4']}
+        res = results(savings={'rows': [lost]})
         s = checkup.suggest(facts(catalog={'ast-grep': False, 'yq': True}, tools={'rg': True, 'ffmpeg': True}), res)
         tip = next(x for x in s if x['title'].startswith('Add ast-grep'))
         self.assertIn('every caller', tip['why'])
@@ -116,42 +96,109 @@ class SuggestTest(unittest.TestCase):
         self.assertEqual(s[0]['do'], './install.sh')
 
 
+def fake_savings_row():
+    row = {'suite': 'savings', 'date': '2026-12-23', 'commit': 'abc1234', 'passed': 1, 'total': 2, 'score_tokens': 20,
+           'before_tokens': 2000, 'saved_pct': '99.0%', 'seconds': 0.1, 'regressions': [],
+           'cases': {'Failing test run': {'ok': True, 'tokens': 10, 'before': 1000, 'missing': []},
+                     'Find every caller': {'ok': False, 'tokens': 10, 'before': 1000, 'missing': ['a.py:4']}}}
+    with (checkup.OUT / 'savings.jsonl').open('a') as fh:
+        fh.write(json.dumps(row) + '\n')
+    return row
+
+
 class ReportTest(unittest.TestCase):
-    def test_parse_savings_reads_the_markdown_table(self):
-        text = ('| Task | Without the tools | With the tools | Saved |\n| --- | ---: | ---: | ---: |\n'
-                '| Failing test run, 1,500 tests | 18,413 | 143 | 99.2% |\n'
-                "| Read one job | 124 | 124 | 0.0% (missing ['x']) |\n"
-                '| **All tasks** | **18,537** | **267** | **98.5%** |\n')
-        out = checkup.parse_savings(text)
-        self.assertEqual(len(out['rows']), 2)
-        self.assertEqual(out['rows'][0]['before'], 18413)
-        self.assertIn('missing', out['rows'][1]['note'])
-        self.assertEqual(out['total']['saved_pct'], 98.5)
+    """The checkup writes no page of its own: its rows and findings land on report.py's one page."""
 
-    def test_report_escapes_text_and_lists_suggestions(self):
-        f = facts(chip='<script>alert(1)</script>')
-        page = checkup.render(f, results(), checkup.suggest(f, results()), [])
-        self.assertNotIn('<script>alert', page)
-        self.assertIn('Add the on-device models', page)
-        self.assertIn('99.0%', page)
-        self.assertIn('nothing was uploaded', page)
+    def run_main(self, tmp, f, record=0, savings=fake_savings_row, regressions=None):
+        def run_record(suite):
+            if regressions is not None:
+                row = {'suite': suite, 'date': '2026-12-23', 'commit': 'abc1234', 'passed': 0, 'total': 1,
+                       'score_tokens': 1, 'regressions': regressions, 'cases': {'image: clear text': {'ok': False, 'tokens': 1}}}
+                with (checkup.OUT / f'{suite}.jsonl').open('a') as fh:
+                    fh.write(json.dumps(row) + '\n')
+            return record
+        with mock.patch.object(checkup, 'OUT', Path(tmp)), mock.patch.dict(os.environ, {'AGENTIC_BENCH_DIR': tmp}), \
+             mock.patch.object(checkup, 'gather', return_value=f), \
+             mock.patch.object(checkup, 'save_savings', side_effect=savings), \
+             mock.patch.object(checkup, 'run_record', side_effect=run_record), \
+             mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+            return checkup.main(['--no-open', '--quick'])
 
-    def test_main_writes_report_and_history_under_the_bench_dir_only(self):
+    def test_a_benchmark_that_did_not_finish_is_a_fix_and_exits_1(self):
+        for record, savings in ((None, fake_savings_row), (2, fake_savings_row), (0, lambda: None)):
+            with tempfile.TemporaryDirectory() as tmp:
+                code = self.run_main(tmp, facts(), record=record, savings=savings)
+                data = json.loads((Path(tmp) / 'report.json').read_text())
+            self.assertEqual(code, 1)
+            self.assertIn('did not finish', data['suggestions'][0]['title'])
+
+    def test_a_regression_exits_1_without_a_fix(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(checkup, 'OUT', Path(tmp)), \
-                 mock.patch.object(checkup, 'gather', return_value=facts()), \
-                 mock.patch.object(checkup, 'run_savings', return_value=results()['savings']), \
-                 mock.patch.object(checkup, 'run_tool_suite', return_value=results()['suites'][0]), \
-                 mock.patch('sys.stdout'), mock.patch('sys.stderr'):
-                code = checkup.main(['--no-open', '--quick'])
-                checkup.main(['--no-open', '--quick'])
-            self.assertEqual(code, 0)
-            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()),
-                             ['checkup-latest.json', 'checkups.jsonl', 'report.html'])
-            history = (Path(tmp) / 'checkups.jsonl').read_text().splitlines()
-            self.assertEqual(len(history), 2)
-            self.assertEqual(json.loads(history[0])['saved_pct'], 99.0)
-            self.assertIn('Earlier checkups', (Path(tmp) / 'report.html').read_text())
+            self.assertEqual(self.run_main(tmp, facts(), record=1), 1)
+
+    def test_a_case_that_never_passed_here_is_no_regression(self):
+        never = 'image: clear text: fails with no reference pass'
+        for rows, code in (([never], 0), ([never, 'code: x: passed in the reference, fails now'], 1)):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.run_main(tmp, facts(), record=1, regressions=rows), code)
+
+    def test_benchmarks_use_the_installed_ocr_when_the_checkout_has_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout, runtime = Path(tmp) / 'checkout', Path(tmp) / 'runtime'
+            installed = runtime / 'bin/native-vision'
+            installed.parent.mkdir(parents=True)
+            env = {'AGENTIC_MEDIA_HOME': str(runtime)}
+            with mock.patch.object(checkup, 'ROOT', checkout), mock.patch.dict(os.environ, env):
+                os.environ.pop('AGENTIC_MEDIA_NATIVE', None)
+                checkup.use_installed_ocr()
+                self.assertNotIn('AGENTIC_MEDIA_NATIVE', os.environ)  # nothing installed: the cases really fail
+                installed.write_text('x')
+                checkup.use_installed_ocr()
+                self.assertEqual(os.environ.pop('AGENTIC_MEDIA_NATIVE'), str(installed))
+                (checkout / 'artifacts').mkdir(parents=True)
+                (checkout / 'artifacts/native-vision').write_text('x')
+                checkup.use_installed_ocr()
+                self.assertNotIn('AGENTIC_MEDIA_NATIVE', os.environ)  # the checkout's own build is what it measures
+
+    def test_record_failure_is_caught(self):
+        with mock.patch.object(checkup.subprocess, 'run', side_effect=checkup.subprocess.TimeoutExpired('x', 1)), \
+             mock.patch('sys.stderr'):
+            self.assertIsNone(checkup.run_record('traps'))
+
+    def test_report_ignores_a_corrupt_or_old_checkup_file(self):
+        report = checkup._module('report', ROOT / 'benchmarks/report.py')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(report, 'HISTORY', Path(tmp)):
+            path = Path(tmp) / 'checkup-latest.json'
+            path.write_text('not json')
+            self.assertEqual(report.checkup_suggestions(), [])
+            path.write_text(json.dumps({'suggestions': [{'level': 'gain', 'title': 'Add yq', 'why': 'w', 'do': 'd'}]}))
+            self.assertEqual(report.checkup_suggestions(), [(4, 'Add yq', 'w', 'd')])
+            os.utime(path, (0, 0))
+            self.assertEqual(report.checkup_suggestions(), [])
+
+    def test_main_writes_one_report_with_the_checkup_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = self.run_main(tmp, facts())
+            names = sorted(p.name for p in Path(tmp).iterdir())
+            data = json.loads((Path(tmp) / 'report.json').read_text())
+        self.assertEqual(code, 0)
+        for name in ('checkup-latest.json', 'report-data.js', 'report.html', 'report.json', 'savings.jsonl'):
+            self.assertIn(name, names)
+        self.assertNotIn('checkups.jsonl', names)
+        self.assertIn('savings', data['suites'])
+        found = titles(data['suggestions'])
+        self.assertTrue(any(t.startswith('Add the on-device models') for t in found), found)
+        lost = next(x for x in data['suggestions'] if x['title'].startswith('Tokens saved'))
+        self.assertEqual(lost['command'], 'agentic-checkup')
+        self.assertIn('Find every caller', lost['because'])
+
+    def test_a_broken_install_exits_1_and_tops_the_report(self):
+        bad = [{'item': 'launchers', 'ok': False, 'status': 'needs attention', 'detail': 'agentic-run missing'}]
+        with tempfile.TemporaryDirectory() as tmp:
+            code = self.run_main(tmp, facts(ready=bad))
+            data = json.loads((Path(tmp) / 'report.json').read_text())
+        self.assertEqual(code, 1)
+        self.assertEqual(data['suggestions'][0]['command'], 'agentic-ready --repair')
 
     def test_results_folder_is_gitignored(self):
         self.assertIn('temp/', (ROOT / '.gitignore').read_text().splitlines())
@@ -166,10 +213,12 @@ class NudgeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(agentic_ready, 'repo', return_value=Path(tmp)), \
                 mock.patch.dict(os.environ, {'AGENTIC_BENCH_DIR': tmp}):
             self.assertIn('agentic-checkup', agentic_ready.checkup_tip())
-            report = Path(tmp) / 'report.html'
-            report.write_text('x')
+            (Path(tmp) / 'report.html').write_text('x')  # a record.py run alone does not count as a checkup
+            self.assertIn('agentic-checkup', agentic_ready.checkup_tip())
+            done = Path(tmp) / 'checkup-latest.json'
+            done.write_text('{}')
             self.assertEqual(agentic_ready.checkup_tip(), '')
-            os.utime(report, (0, 0))  # a report older than 30 days nudges again
+            os.utime(done, (0, 0))  # a checkup older than 30 days nudges again
             self.assertIn('agentic-checkup', agentic_ready.checkup_tip())
 
     def test_install_ends_by_suggesting_the_checkup(self):

@@ -11,17 +11,66 @@ never committed) and fails on any regression against a reference run.
 | `cost.py` | The savings tasks in dollars; recorded sessions priced; paired live runs (pass rate, turns, $ per task) | an API key for `live` only | ~1 s (`live`: minutes, spends up to `--budget`) |
 | `traps` | Tools on files built to fool them (Word, PDF, images, video, logs, code) | ffmpeg for video | ~1 min |
 | `ask` | The local model answering real repo questions through `ask-local` | a model server | ~3 min/run |
+| `search` | `agentic-code search` on 46 of this repo's commit subjects (the functions each commit changed) and 5 traps; a target must be in the top 5. Without the command it scores `rg` on the same words. `search/embed_eval.py` scores embeddings on the same cases | nothing (`embed_eval.py`: a local embedding server) | ~10 s |
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
+| `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
+| `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
+| `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
 | compact | Session handoff summaries (`compact/run_via_server.py` or `agentic-llm benchmark run`) | a model server | ~1 min/run |
 
 ## Use
 ```sh
 python3 benchmarks/record.py efficiency --base origin/main    # every change: paired run on this machine
 python3 benchmarks/record.py traps --base origin/main
+python3 benchmarks/record.py search --base origin/main    # code search: agentic-code search against rg
 python3 benchmarks/record.py traps-model --model ID --repeat 2 --runtime "ENGINE FLAGS" [--against DEFAULT_ID]
 python3 benchmarks/record.py compare --suite traps-model DEFAULT_ID CANDIDATE_ID   # side-by-side matrix
+python3 benchmarks/record.py ui --model ID --repeat 2 --runtime "ENGINE FLAGS"   # UI agents; skips what this Mac cannot run
+python3 benchmarks/ui/run.py --driver web   # quick look, one run, no history; nothing opens on screen
+AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat 2 --runtime "ENGINE FLAGS"
 python3 benchmarks/record.py show                             # history on this machine
 ```
+Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
+benchmarks on their own machine, split into tabs so no tab needs long scrolling. The tabs people check
+most come first (Overview, Live run, Better model?, Next steps, Models by job); the deeper tables sit after
+a divider (Results, Cases, Setups, Machine, History). Badges show what waits in each tab. The page opens on
+Live run while a suite runs and otherwise on the tab you read last; `report.html#cases` links straight to a
+tab, and the arrow keys move along the tab bar. It follows the system's light or dark mode and fits a
+window down to about 600 px without scrolling sideways.
+
+- **Overview:** is the default model still the best (and on which suites other models win or lose), how
+  many cases need a look, how many suites pass in full, the last or running suite, the next step, and one
+  row per suite with its score, change and status. A model suite is judged by the default model's latest
+  run, never by the candidate that happened to run last.
+- **Live run:** the suite, model, runtime and repeats being measured, every planned case with its result,
+  time and what went wrong in plain words, the case running now with its usual time, how many are left and
+  about how long. A run that is killed or crashes shows as stopped.
+- **Better model?:** one row per measured model, one column per suite, each cell Better, Same, Worse,
+  Slower or Needs runs with the score and time beside the default's. Select a row for the five checks
+  behind it (same suite and prompt, two runs a side, keeps every pass, at most 1.25x slower, better at
+  something) and the command that would settle a missing one.
+- **Next steps:** ranked, each with its reason and a command to copy. A failing case is named as one of
+  three kinds, the same words the Overview uses: it got worse (it passed before for this model), it passed
+  only some repeats, or this model has not passed it yet. A model suite the default passes in full is
+  flagged as too easy to rank models on accuracy.
+- **Models by job:** the roster's pick for this machine's memory per job (UI agents and cited answers,
+  eyes, video, compact), whether a local server has it loaded, its licence and size, and its score per
+  suite with a link to how the other models did.
+- **Results:** pick a suite to see every model and setup on its newest version, best first, with runs,
+  passes and time, a case-by-case table, and older suite versions folded away.
+- **Cases:** filters for failing, flaky and skipped, each case's history for the shown model, and for
+  model suites what the model said or did when it missed.
+- **Setups:** every saved run is stamped with its model setup (the roster version, its pick per job for
+  this memory, the model under test and its runtime). Name a round with `--setup "2026-12 candidates"`
+  (or `BENCH_SETUP`); runs with the same name and roster compare as one version.
+- **Machine** and **History:** hardware, served models and tools, and every saved run, newest first.
+
+The page reloads its data by itself while a run goes and after it ends. `python3 benchmarks/report.py`
+rewrites it any time. `BENCH_LIVE=0` turns live progress off; `BENCH_NO_REPORT=1` skips rewriting the
+report. Everything stays in gitignored `temp/benchmarks/`; the page names no person, home folder or
+hostname and loads nothing from the network. If a `temp/report.html` exists, a small live panel is added
+to it too.
+
 Exit 1 means a regression; the message names the case. Exit 2 means the suite, server or reference
 could not run.
 
@@ -33,6 +82,22 @@ could not run.
   revision, `--runtime`, and server build/context when the server reports them.
 - Full answers of every model run are in `temp/benchmarks/answers/`; read them before trusting a
   verdict: a scorer can be wrong in both directions.
+
+## Why did a case fail: the test, the setup or the model?
+A miss is not proof that a model is worse. `benchmarks/judge.py` sorts every failing case of a run:
+```
+python3 benchmarks/judge.py latest --suite ui --server-log path/to/server.log      # rules only
+python3 benchmarks/judge.py latest --suite ui --model ggml-org/gpt-oss-20b-GGUF --url http://127.0.0.1:8082/v1
+```
+- Rules first, no model: a context error in the server log, an empty answer or one in under a second,
+  a run where every case failed (dead server) mean setup; no steps taken or a driver refusal mean the test.
+- A judge model only for what the rules leave open. Pick one from another family than the model under
+  test, because judges favour their own family; a same-family judge is refused (`--same-family-ok` to override).
+  Start it after the run, on its own port, so it never shares memory with the model under test.
+- Check the judge first: `python3 benchmarks/judge.py calibrate --model ID --url URL --judge-only` scores it
+  on cases with known causes (`fixtures/judge-calibration.json`). Trust it only when it says yes: agreement
+  beyond chance (kappa 0.6 or more) and no broken test or setup blamed on the model.
+- Labels go beside the answers file (`*.judge.json`, never overwritten) and the report shows them on each miss.
 
 ## Add a case
 Add one entry to the suite's case list (`efficiency/run.py`, `traps/run.py` `tool_cases`/`model_cases`,

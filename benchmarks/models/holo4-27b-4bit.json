@@ -1,0 +1,29 @@
+{
+ "model": "mlx-community/Holo4-27B-4bit",
+ "served_ids": [],
+ "role": "current eyes model (port 8091); called by bin/eyes_client.py, not by the shared client, so this file documents it and record.py does not apply it",
+ "engine": "mlx-vlm",
+ "engine_min": "0.8.0",
+ "checked": "2026-12-18",
+ "sources": [
+  "https://huggingface.co/mlx-community/Holo4-27B-4bit"
+ ],
+ "request": {},
+ "as_run_today": {
+  "sampling": "temperature 0",
+  "thinking": "enable_thinking false sent at the top level of the request",
+  "max_tokens": 150,
+  "max_image_side": "AGENTIC_EYES_MAX_SIDE, default 1280"
+ },
+ "card_says": {
+  "sampling": "greedy (temperature 0)",
+  "thinking": "off",
+  "coordinates": "integers in [0, 1000]",
+  "engine": "mlx-vlm 0.8.0 and mlx 0.32.4",
+  "max_tokens": "64 in the examples"
+ },
+ "unverified_until_the_mac_reports": [
+  "eyes server engine and version",
+  "which model the eyes server listed in the Dec 18 default ui-eyes run (the log named a different, OCR model)"
+ ]
+}

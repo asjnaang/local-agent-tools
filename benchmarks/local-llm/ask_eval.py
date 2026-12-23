@@ -24,6 +24,7 @@ ASK = ROOT / 'scripts/ask-local.sh'
 _spec = importlib.util.spec_from_file_location('traps_run', ROOT / 'benchmarks/traps/run.py')
 traps = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(traps)
+live = traps.live  # live progress page under temp/ (benchmarks/live.py)
 
 
 def line_of(path, pattern):
@@ -86,9 +87,11 @@ def main():
     verbose = '--verbose' in sys.argv
     json_out = sys.argv[sys.argv.index('--json-out') + 1] if '--json-out' in sys.argv else None
     passed, total, start, rows = 0, 0, time.time(), []
+    live.phase_start('ask')
     with tempfile.TemporaryDirectory() as temp:
         for name, question, files, facts, forbidden, *flags in cases(Path(temp)):
             flags = flags[0] if flags else []
+            live.item_start(name + (' ' + ' '.join(flags) if flags else ''))
             t = time.time()
             result = subprocess.run([str(ASK), *flags, question, *map(str, files)], capture_output=True,
                                     text=True, timeout=900, env=os.environ)
@@ -104,6 +107,7 @@ def main():
             rows.append({'name': name + (' ' + ' '.join(flags) if flags else ''), 'ok': ok,
                          'seconds': round(time.time() - t, 1), 'missing': missing, 'guessed': wrong,
                          'exit': result.returncode, 'answer': answer[:2000]})
+            live.item_end(rows[-1]['name'], 'pass' if ok else 'fail', rows[-1]['seconds'], note.strip())
             print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
             if result.stderr.strip():
                 print('     stderr: ' + result.stderr.strip()[:400])
@@ -111,6 +115,7 @@ def main():
                 print('     ' + answer[:400].replace('\n', '\n     '))
     seconds = round(time.time() - start)
     print(f'passed={passed}/{total} seconds={seconds}')
+    live.phase_end(f'passed {passed} of {total} in {seconds} s')
     if json_out:
         Path(json_out).write_text(json.dumps({'passed': passed, 'total': total, 'seconds': seconds, 'cases': rows}))
     return 0 if passed == total else 1

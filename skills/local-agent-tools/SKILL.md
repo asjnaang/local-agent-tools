@@ -12,7 +12,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 
 1. Find the smallest input: `rg --files`, scoped `rg -n`, `git diff`, then
    `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
-   whole-file reads; "who calls X / where is X defined": `agentic-code refs X PATH` (a distinctive name: `rg -n -w X`); a large, conflicted or CRLF diff: `agentic-code diff`. Run tests, builds and log producers through
+   whole-file reads; code you can describe but not name: `agentic-code search "what it does" PATH`; "who calls X / where is X defined": `agentic-code refs X PATH` (a distinctive name: `rg -n -w X`); a large, conflicted or CRLF diff: `agentic-code diff`. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
    status, error lines and tail. Do not hide failures behind output filters.
 2. Choose just the relevant workflow below; load one recipe for the task.
@@ -35,7 +35,8 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Task | Local route; read only when relevant |
 | --- | --- |
 | Existing PDFs, scans, explorer `timeline.pdf` | Read [pdf-efficient](../pdf-efficient/SKILL.md): `M index` first, then search/pages. Cover-only (~1 page, ~2KB) files skip render. |
-| Web pages, docs sites (a URL or a saved `.html`) | Read [media](references/media.md): `M web URL` (main text, cached, cited with the URL), `M search "terms" --file URL` for one fact; not a raw `curl` or web fetch. |
+| Web pages, docs sites (a URL or a saved `.html`); web search with a local SearXNG | Read [media](references/media.md): `M websearch "query"` (short result list, one line per page) when SearXNG runs locally, then `M web URL` (main text, cached, cited with the URL), `M search "terms" --file URL` for one fact; not a raw `curl` or web fetch. |
+| Research across several web sources (a cited answer) | Read [research](references/research.md): plan where to look, `M websearch`, read with `M web`, extract with quotes, `M quote-check "QUOTE" URL...` for every quote, count independent sources. |
 | Word, PowerPoint, Excel, EPUB (`.docx/.pptx/.xlsx/.epub`) | Read [media](references/media.md): `M search "terms" --file FILE` cites the slide, sheet or section; never unzip and read the XML. |
 | Pixels on a PDF page (phone screenshot beside logs, scans) | pdf-efficient `M render`, then [image-efficient](../image-efficient/SKILL.md): `M info`, crop the screenshot pane, OCR the crop. |
 | Images, screenshots, diagrams, visual differences | Read [image-efficient](../image-efficient/SKILL.md): metadata/crop, cached native OCR, optional explicit local vision. |
@@ -46,9 +47,14 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Native macOS app UI (install, click, verify on screen), Android Studio, VS Code | Read [computer-use](references/computer-use.md) and [computer-use skill](../computer-use/SKILL.md): Cua Driver AX clicks; `agentic-ui-agent mac` lets the local model drive (OCR fallback), VS Code/Electron via `agentic-web-agent --cdp`. |
 | Android app UI on a device or emulator | Read [computer-use](references/computer-use.md) › Local-model app agent: `agentic-ui-agent android` (uiautomator + adb, local model, script-verified). |
 | Browser MCP or DevTools debugging | Read [MCP](references/mcp.md): task-scoped servers and privacy settings; enable only when needed. |
-| How well the tools work on this machine; what to improve for its memory, models and helpers; after install; `agentic-ready` prints the checkup tip | Offer `agentic-checkup` once (about a minute; read-only apart from its report). After it runs, show the user `temp/benchmarks/report.html` in the checkout (it opens by itself on a Mac; the path is the last line it prints), name the top suggestions in a sentence each, and run a suggested command only after the user says yes: several download models or install packages. |
+| How well the tools work on this machine; what to improve for its memory, models and helpers; after install; `agentic-ready` prints the checkup tip | Offer `agentic-checkup` once (about a minute; it writes only under `temp/benchmarks/`: its report and the benchmark rows later runs compare with). After it runs, show the user `temp/benchmarks/report.html` in the checkout (it opens by itself on a Mac; the path is the last line it prints), name the top suggestions in a sentence each, and run a suggested command only after the user says yes: several download models or install packages. |
 | Runtime or context-efficiency comparisons | Read [benchmark](references/benchmark.md): repeatable timing and honest measurement limits. |
+| Where this machine's setup stands; `agentic-ready` notes `benchmarks` | From the repo, suggest `python3 benchmarks/record.py efficiency` (then `traps`, `ui`). Point the user to `temp/benchmarks/report.html`: it shows the run live, the model per job, each model's results, whether a candidate can replace the default, and every case. After the run, summarise the top suggestions it printed; each is tied to a measured result and this machine's chip, memory and models. All output is in gitignored `temp/`. |
 | Shared agent rules or new project instructions | `agent-setup check`; `agent-setup init [DIR]` keeps existing rules and adds missing connections. Benchmark a rules change: `agentic-rules-bench --base HEAD` in the rules repo (its `rules-bench.json`; `--model ID` runs scenarios locally). |
+| Could a newer open model beat the local picks here? | [model-scout](../model-scout/SKILL.md): `agentic-scout scan` checks the Hugging Face top 50 against this machine's memory and jobs and skips what it already looked at. |
+| A folder or repo you were sent, before running git, an agent or a dev container in it | Read [code](references/code.md): `agentic-guard inspect DIR` lists what would run with no install step; it runs nothing. |
+| Did an API key reach a cloud model in a past session? | Read [code](references/code.md): `agentic-usage secrets --since YYYY-MM-DD` gives session, file and line, never the key; rotate what it lists. |
+| Will a long context fit in local GPU memory? | `agentic-llm doctor --context N [--model ID]`; see [local-llm](../local-llm/SKILL.md). |
 | Before a commit, push or release; leaked personal or machine details | Read [leak-check](../leak-check/SKILL.md): `agentic-leaks install-hooks` once per repo; `agentic-leaks --history` before a push. |
 | Session retro, token review or self-check | Read [token-retro](../token-retro/SKILL.md): `agentic-usage retro --harness H --cwd "$PWD" --save`. |
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
