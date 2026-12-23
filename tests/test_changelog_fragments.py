@@ -219,12 +219,18 @@ class FragmentTests(unittest.TestCase):
         self.repo.git('branch', '-q', '-D', 'work')
         self.assertEqual(self.guard_after('- A.\n', lambda t: t.replace('- Older entry.', '- Older entry.\n- Older entry.'), BASE_LOG + '\n')[0], 1)
 
+    def test_guard_fails_a_new_entry_put_in_place_of_an_old_one(self):
+        self.assertEqual(self.guard_after('- A.\n', lambda t: t.replace('Older entry.', 'Brand new feature that does something else.'))[0], 1)
+
+    def test_guard_fails_a_second_unreleased_heading(self):
+        self.assertEqual(self.guard_after('- A.\n', lambda t: t + '\n## Unreleased\n\n- New.\n')[0], 1)
+
     def test_guard_fails_a_broken_unreleased_heading(self):
         code, _ = self.guard_after('- A.\n', lambda t: t.replace('## Unreleased\n', '## Unreleased \n'))
         self.assertEqual(code, 1)
 
     def test_every_file_in_the_folder_is_checked(self):
-        for name in ('topic.MD', 'topic.txt'):
+        for name in ('topic.MD', 'topic.txt', '.topic.md'):
             path = self.repo.write(f'changelog.d/{name}', '- X.\n')
             self.assertEqual(run(self.repo.root, 'check')[0], 1, name)
             path.unlink()

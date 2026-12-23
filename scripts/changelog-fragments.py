@@ -12,6 +12,7 @@ Exit 0 ok, 1 a check failed, 2 usage or repository error.
 """
 import argparse
 from collections import Counter
+from difflib import SequenceMatcher
 import os
 import re
 import subprocess
@@ -33,7 +34,7 @@ def git(root, *args):
 
 def fragments(root):
     folder = root / FOLDER
-    return sorted(p for p in folder.iterdir() if p.name not in SKIP and not p.name.startswith('.')) if folder.is_dir() else []
+    return sorted(p for p in folder.iterdir() if p.name not in SKIP and not (p.name.startswith('.') and p.suffix.lower() != '.md')) if folder.is_dir() else []
 
 
 def problems(path):
@@ -102,16 +103,21 @@ def guard(root, base):
         return None
     old = git(root, 'show', f'{merge_base}:CHANGELOG.md') or ''
     new = (root / 'CHANGELOG.md').read_text(encoding='utf-8')
-    if unreleased(old) and not unreleased(new):
-        return [f'CHANGELOG.md lost its "{HEADING}" heading']
+    if new.split('\n').count(HEADING) != 1:
+        return [f'CHANGELOG.md must have exactly one "{HEADING}" heading']
     listed = git(root, 'diff', '--name-only', '--no-renames', '--diff-filter=D', merge_base, '--', FOLDER) or ''
     folded = Counter(entry for name in listed.splitlines() if not name.endswith('/README.md')
                      for entry in entries(git(root, 'show', f'{merge_base}:{name}') or ''))
     before, after = items(old), items(new)
     gained, out = after - before, []
-    extra = gained - folded
-    if sum(extra.values()) > sum((before - after).values()):
-        out.append(f'CHANGELOG.md gained {sum(extra.values())} Unreleased line(s) since {base}; '
+    extra, dropped = list((gained - folded).elements()), list((before - after).elements())
+    for entry in list(extra):  # a correction still reads like the entry it replaces
+        match = next((o for o in dropped if SequenceMatcher(None, o, entry, autojunk=False).ratio() >= 0.6), None)
+        if match is not None:
+            dropped.remove(match)
+            extra.remove(entry)
+    if extra:
+        out.append(f'CHANGELOG.md gained {len(extra)} Unreleased line(s) since {base}; '
                    f'put the entry in {FOLDER}/<topic>.md instead (see {FOLDER}/README.md)')
     if gained & folded:  # a fold, not a fragment dropped together with its change
         out += [f'a deleted fragment held an entry CHANGELOG.md does not have: {entry[:80]}'
