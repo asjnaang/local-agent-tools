@@ -14,6 +14,7 @@
 #   --guard             add the read guard hook to Claude Code's settings (interactive setup asks)
 #   --helpers           install the PDF OCR helpers (OCRmyPDF, Tesseract) with Homebrew
 #   --copyleft          with --helpers: also ffmpeg for video (LGPL/GPL licensed)
+#   --with-websearch    local web search: SearXNG in its own folder, started on demand (needs uv and git)
 #   --no-rules          leave every agent rules file alone
 #   --include-linked    also add the block to symlinked rules files or files in git checkouts
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
@@ -21,7 +22,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
-MODE=install LLM=0 MODELS=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -41,7 +42,8 @@ for ARG in "$@"; do
         --helpers) HELPERS=1 ;;
         --copyleft) HELPERS=1; COPYLEFT=1 ;;
         --include-linked) LINKED=(--include-linked) ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        --with-websearch) WEBSEARCH=1 ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) ARGS+=("$ARG") ;;
     esac
 done
@@ -70,6 +72,7 @@ ask() {  # ask "question" default(y|n) -> 0 for yes
 }
 step() { echo; say header "Step $1 of 3 · $2"; }
 ram_gb() { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
+searxng_set_up() { [[ -f "${AGENTIC_SEARXNG_HOME:-$HOME/.local/share/agentic-searxng}/agentic-searxng.json" ]]; }
 NOARGS=()
 for ARG in ${ARGS[@]+"${ARGS[@]}"}; do [[ "$ARG" == --check ]] || NOARGS+=("$ARG"); done
 
@@ -77,6 +80,7 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     if [[ "$MODE" == check ]]; then
         python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
         [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
+        [[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check
         exit 0
     fi
     say header "What setup would do (preview only; nothing is changed)"
@@ -84,6 +88,7 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} | "${UI[@]}" preflight \
         || say note "Setup would stop here. The message above names the file that is in the way."
     [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
+    [[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check || true
     echo; echo "Agent instructions files:"
     python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
@@ -92,6 +97,7 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
         echo; echo "Optional, only if you ask for them:"
         echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
         echo "   --models            with the runtime, download the models this Mac's memory suits"
+        echo "   --with-websearch    local web search (SearXNG, ~120 MB, started only when a search needs it)"
     else
         echo; echo "On Linux the core tools install; on-device OCR and the MLX model runtime are Mac-only."
         echo "   To use a model server you already run (llama.cpp, Ollama, LM Studio), set LOCAL_LLM_URL."
@@ -170,6 +176,13 @@ if [[ "$MODE" == interactive ]]; then
         if [[ "$HELPERS_JSON" == *'ffmpeg (LGPL/GPL'* ]] && ask "Install ffmpeg for video (LGPL/GPL licensed)?" n; then HELPERS=1; COPYLEFT=1; fi
     fi
 
+    if [[ "$WEBSEARCH" == 0 ]] && ! searxng_set_up; then
+        echo
+        echo "   Agents can search the web without a cloud search tool through a local SearXNG (~120 MB,"
+        echo "   needs uv and git). It starts only when a search needs it and stops after 15 idle minutes."
+        if ask "Set up local web search?" n; then WEBSEARCH=1; fi
+    fi
+
     RAM=$(ram_gb); RAM=${RAM%%.*}; [[ "$RAM" =~ ^[0-9]+$ ]] || RAM=0
     if [[ "$RAM" -ge 16 && "$(uname -s)" == Darwin ]]; then  # the MLX runtime is Mac-only
         step 3 "Optional on-device text"
@@ -194,6 +207,7 @@ print('   Add --apply to that command when you want to download the weights.')" 
     [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft)
     [[ "$LLM" == 0 ]] || CHOSEN+=(--llm)
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
+    [[ "$WEBSEARCH" == 0 ]] || CHOSEN+=(--with-websearch)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
     exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
         ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
@@ -205,6 +219,7 @@ fi
 # Preflight everything already requested before changing anything.
 python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
 [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+[[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check >/dev/null
 echo; say header "Installing local-agent-tools"
 say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
 INSTALL_JSON=$(python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
@@ -243,6 +258,13 @@ if [[ "$MODELS" == 1 ]]; then
     say dim "   Downloading the models for this Mac (resumes if interrupted; already-present models are skipped)..."
     if "$LLM_HOME/.venv/bin/python" "$LLM_HOME/bin/llm.py" models --recommended --apply >/dev/null; then say ok "On-device models ready."
     else say note "The model download did not finish. Run it again with: agentic-llm models --recommended --apply" >&2; FAILED+=("model download"); fi
+fi
+if [[ "$WEBSEARCH" == 1 ]]; then
+    say dim "   Setting up local web search (SearXNG; the first run downloads about 120 MB)..."
+    if python3 "$ROOT/bin/install_websearch.py" >/dev/null; then say ok "Local web search ready: agentic-media websearch starts it when needed."
+    else say note "Local web search did not install (the message above says why)." >&2; FAILED+=("local web search"); fi
+elif ! searxng_set_up; then
+    say dim "   Tip: local web search for agents: ./install.sh --with-websearch"
 fi
 TILDE="~"
 if ! "${UI[@]}" receipt <<<"$INSTALL_JSON"; then FAILED+=("installed command check"); fi

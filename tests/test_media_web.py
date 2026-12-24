@@ -263,6 +263,124 @@ class WebSearchTest(unittest.TestCase):
         code, out, _ = self.search('   ')
         self.assertEqual(code, 1)
 
+    def test_installed_searxng_starts_on_demand_and_a_missing_one_says_how_to_set_it_up(self):
+        code, out, _ = self.search('x', url='http://127.0.0.1:9')
+        self.assertIn('--with-websearch', out['error'])
+        home = self.tmp / 'searxng-home'
+        (home / '.venv/bin').mkdir(parents=True)
+        (home / 'bin').mkdir()
+        # A wrapper, not a symlink: a linked venv interpreter may not start outside its venv.
+        (home / '.venv/bin/python').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (home / '.venv/bin/python').chmod(0o755)
+        (home / 'fixture.json').write_text(SEARXNG)
+        # A stand-in for searxng_serve.py: answers on the asked port and exits after 20 s.
+        # Not after a set number of requests: a slow first health check is asked again and would use up the count.
+        (home / 'bin/searxng_serve.py').write_text(
+            'import faulthandler, sys\n'
+            'print("stand-in started", file=sys.stderr, flush=True)\n'
+            'faulthandler.dump_traceback_later(8)\n'  # where it is stuck, if it does not answer
+            'import http.server, os, pathlib, threading, time\n'
+            'slow = [3]\n'
+            'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
+            'class H(http.server.BaseHTTPRequestHandler):\n'
+            '    def do_GET(self):\n'
+            '        time.sleep(slow.pop() if slow else 0)\n'
+            '        body = b"ok" if self.path == "/healthz" else (home / "fixture.json").read_bytes()\n'
+            '        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()\n'
+            '        self.wfile.write(body)\n'
+            '    def log_message(self, *a): pass\n'
+            's = http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H)\n'
+            'threading.Timer(20, os._exit, (0,)).start()\n'
+            's.serve_forever()\n')
+        import socket
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        code, out, _ = self.search('deploy timeout default', url=f'http://127.0.0.1:{port}',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        log = (home / 'serve.log').read_text() if (home / 'serve.log').exists() else 'no serve.log'
+        if code:
+            ps = subprocess.run(['ps', '-axo', 'pid,ppid,etime,stat,command'], capture_output=True, text=True).stdout
+            log += '\n'.join(line for line in ps.splitlines() if 'searxng-home' in line)
+        self.assertEqual(code, 0, f'{out}\n{log}')
+        self.assertEqual(out['results'][0]['url'], 'https://docs.example.org/deploy/timeouts/')
+        # Only the set-up local address is started; any other URL is left alone.
+        code, out, _ = self.search('x', url='http://127.0.0.1:9',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertIn('No SearXNG at http://127.0.0.1:9', out['error'])
+        # One that is set up but dies while starting says so, and does not ask to be installed again.
+        (home / 'bin/searxng_serve.py').write_text('raise SystemExit(3)\n')
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}',
+                                   extra={'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertEqual(code, 1)
+        self.assertIn('SearXNG exited with code 3', out['error'])
+        self.assertNotIn('--with-websearch', out['error'])
+
+    def stand_in(self, script):
+        """(home, port, environment) of a set-up SearXNG whose server is `script`."""
+        import socket
+        home = self.tmp / 'searxng-stand-in'
+        (home / '.venv/bin').mkdir(parents=True)
+        (home / 'bin').mkdir()
+        (home / '.venv/bin/python').write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (home / '.venv/bin/python').chmod(0o755)
+        (home / 'bin/searxng_serve.py').write_text(script)
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        return home, port, {'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)}
+
+    def test_a_server_that_never_answers_is_stopped(self):
+        home, port, env = self.stand_in('import os, pathlib, time\n'
+                                        'pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"], "pid").write_text(str(os.getpid()))\n'
+                                        'time.sleep(60)\n')
+        code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}', extra={**env, 'AGENTIC_SEARXNG_WAIT': '3'})
+        self.assertEqual(code, 1)
+        self.assertIn('did not answer', out['error'])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((home / 'pid').read_text()), 0)
+
+    def test_a_slow_name_lookup_does_not_delay_the_server(self):
+        # HTTPServer, which werkzeug builds on, looks up the name of 127.0.0.1 before it listens: seconds on some networks.
+        home, port, env = self.stand_in((ROOT / 'bin/searxng_serve.py').read_text())
+        fakes = {'searx/webapp.py': 'import socket, time\n'
+                                    'socket.getfqdn = lambda name="": time.sleep(8) or name\n'
+                                    'def app(environ, start_response):\n'
+                                    '    start_response("200 OK", [("Content-Type", "application/json")])\n'
+                                    '    return [open(__file__ + ".json", "rb").read()]\n',
+                 'searx/webapp.py.json': SEARXNG,
+                 'werkzeug/serving.py': 'from wsgiref.simple_server import make_server as make\n'
+                                        'def make_server(host, port, app, threaded): return make(host, port, app)\n'}
+        for name, text in fakes.items():
+            (home / 'searxng' / name).parent.mkdir(parents=True, exist_ok=True)
+            (home / 'searxng' / name).write_text(text)
+        code, out, _ = self.search('deploy', url=f'http://127.0.0.1:{port}',
+                                   extra={**env, 'AGENTIC_SEARXNG_WAIT': '5', 'AGENTIC_SEARXNG_IDLE': '2'})
+        self.assertEqual(code, 0, f'{out}\n{(home / "serve.log").read_text()}')
+
+    def test_parallel_first_searches_start_one_server(self):
+        from concurrent.futures import ThreadPoolExecutor
+        home, port, env = self.stand_in(
+            'import http.server, os, pathlib, socketserver, threading, time\n'
+            'home = pathlib.Path(os.environ["AGENTIC_SEARXNG_HOME"])\n'
+            'with open(home / "starts", "a") as f: f.write("start\\n")\n'
+            'class H(http.server.BaseHTTPRequestHandler):\n'
+            '    def do_GET(self):\n'
+            '        self.send_response(200); self.end_headers(); self.wfile.write((home / "fixture.json").read_bytes())\n'
+            '    def log_message(self, *a): pass\n'
+            's = socketserver.ThreadingTCPServer(("127.0.0.1", int(os.environ["AGENTIC_SEARXNG_PORT"])), H, False)\n'
+            's.server_bind(); time.sleep(2); s.server_activate()\n'  # bound, not listening yet: a second start exits
+            'threading.Timer(15, os._exit, (0,)).start()\n'
+            's.serve_forever()\n')
+        (home / 'fixture.json').write_text(SEARXNG)
+        with ThreadPoolExecutor(3) as pool:
+            runs = list(pool.map(lambda _: self.search('deploy', url=f'http://127.0.0.1:{port}', extra=env), range(3)))
+        self.assertEqual([code for code, _, _ in runs], [0, 0, 0], [out for _, out, _ in runs])
+        self.assertEqual((home / 'starts').read_text().split(), ['start'])
+
     def test_page_key_keeps_real_differences(self):
         self.assertEqual(media_web.page_key('https://www.A.org/x/?utm_source=1#top'), media_web.page_key('http://a.org/x'))
         self.assertNotEqual(media_web.page_key('https://a.org/x?page=2'), media_web.page_key('https://a.org/x'))
@@ -287,6 +405,43 @@ def page(body, site):
     return (f'<!doctype html><html><head><meta charset="utf-8"><title>{site} news</title></head><body><nav>{nav}</nav><main><article>'
             f'<h1>Night buses</h1>{body}</article></main><footer>{site} footer, all rights reserved</footer>'
             '</body></html>')
+
+
+class TranslationsTest(unittest.TestCase):
+    """quote-check: translations of one page are one source; different pages on one site are not."""
+
+    def test_translation_key_drops_only_a_language(self):
+        key = media_web.translation_key
+        same = ['https://qwen.readthedocs.io/en/latest/deployment/vllm.html',
+                'https://qwen.readthedocs.io/zh-cn/latest/deployment/vllm.html',
+                'https://qwen.readthedocs.io/zh_CN/latest/deployment/vllm.html',
+                'https://en.qwen.readthedocs.io/latest/deployment/vllm.html',
+                'https://www.qwen.readthedocs.io/latest/deployment/vllm.html?lang=ja']
+        self.assertEqual(len({key(u) for u in same}), 1)
+        different = ['https://qwen.readthedocs.io/en/latest/deployment/vllm.html',
+                     'https://qwen.readthedocs.io/en/latest/deployment/sglang.html',
+                     'https://other.readthedocs.io/en/latest/deployment/vllm.html',
+                     'https://site.org/docs/js/intro', 'https://site.org/docs/py/intro',
+                     'https://site.org/page?id=1', 'https://site.org/page?id=2', 'https://de.org/x']
+        self.assertEqual(len({key(u) for u in different}), len(different))
+        self.assertIsNone(key('/tmp/page.html'))
+
+    def test_less_common_languages_and_longer_tags_count_as_translations(self):
+        key = media_web.translation_key
+        for tag in ('ca', 'sr', 'sr-Latn', 'hr', 'lt', 'et', 'ka', 'es-419', 'zh-Hans-CN', 'pt_BR'):
+            self.assertEqual(key(f'https://a.org/{tag}/guide'), key('https://a.org/en/guide'), tag)
+        for name in ('ts', 'ml', 'my', 'js', 'go', 'en-2024'):  # also technical words: not taken as a language
+            self.assertNotEqual(key(f'https://a.org/{name}/guide'), key('https://a.org/en/guide'), name)
+
+    def test_a_translation_counts_once(self):
+        texts = {'https://qwen.readthedocs.io/en/latest/a.html': 'Run vllm serve with the default port and flags.',
+                 'https://qwen.readthedocs.io/zh-cn/latest/a.html': '\u4f7f\u7528 vllm serve with the default port \u542f\u52a8',
+                 'https://blog.example.org/post': 'We ran vllm serve with the default port and it worked.'}
+        with mock.patch.object(media_web, 'index_web', lambda t: ({'title': t}, {'text': texts[t]})):
+            out = media_web.quote_check('vllm serve with the default port', list(texts))
+        self.assertEqual(out['found_in'], 3)
+        self.assertEqual(out['independent_sources'], 2)
+        self.assertEqual(out['copies'], [list(texts)[:2]])
 
 
 @unittest.skipUnless(HAVE_TRAFILATURA, 'needs trafilatura (agentic-tools install --profile web --apply)')

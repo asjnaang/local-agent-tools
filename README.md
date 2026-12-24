@@ -4,6 +4,8 @@
 
 <p align="center"><b>Your coding agent reads everything. Now it doesn't have to.</b></p>
 
+<p align="center">Also called <b>the toolkit</b> or <b>local toolkit</b>.</p>
+
 <p align="center">
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
@@ -216,7 +218,7 @@ agentic-media index report.pdf               # then: search 'gross margin' --fil
 agentic-media recognize scan.pdf             # OCR low-text pages into that file's index
 agentic-media pages report.pdf 2,5 --chars 6000
 agentic-media render report.pdf 2 /tmp/page2.png
-agentic-media websearch "deploy timeout default"   # a local SearXNG's results, short; then: web URL
+agentic-media websearch "deploy timeout default"   # a local SearXNG's results, short; then: web URL  (set up once: ./install.sh --with-websearch)
 agentic-media quote-check "QUOTE" URL1 URL2    # word for word in each page? copies of one story count once
 agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
@@ -289,7 +291,8 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
 - **Model server for ask-local and the UI agents**: anything OpenAI-compatible on loopback
   works (LM Studio :1234, Ollama :11434, llama.cpp or `mlx_lm.server` :8080).
   `scripts/local-sidekick.sh setup` sets one up with MLX (downloads the model for your RAM
-  and installs a login agent: run it only if you want that). Then
+  and installs a login agent: run it only if you want that). The model loads with the first
+  request and leaves memory after 15 idle minutes (`SIDEKICK_IDLE=0` keeps it loaded). Then
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
 - **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,
   SGLang, Ollama, LM Studio, OptiQ and the rest in the layer where each works, with setups
