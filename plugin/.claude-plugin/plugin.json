@@ -1,0 +1,14 @@
+{
+  "name": "local-agent-tools",
+  "displayName": "Local Agent Tools",
+  "version": "0.1.0",
+  "description": "Installs local-agent-tools and checks your setup: logs, PDFs, images and code search handled by local tools, so your agent reads far fewer tokens.",
+  "author": {
+    "name": "asjnaang",
+    "url": "https://github.com/asjnaang"
+  },
+  "homepage": "https://github.com/asjnaang/local-agent-tools#readme",
+  "repository": "https://github.com/asjnaang/local-agent-tools",
+  "license": "MIT",
+  "keywords": ["tokens", "context", "local-first", "pdf", "logs", "code-search", "apple-silicon", "mlx", "benchmarks"]
+}

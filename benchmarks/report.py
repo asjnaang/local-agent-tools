@@ -22,12 +22,13 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 sys.path.insert(0, str(ROOT / 'bin'))
-SUITE_ORDER = ('efficiency', 'traps', 'search', 'ask', 'traps-model', 'ui', 'ui-eyes', 'ui-vscode')
+SUITE_ORDER = ('savings', 'efficiency', 'traps', 'search', 'ask', 'traps-model', 'ui', 'ui-eyes', 'ui-vscode')
 STALE_DAYS = 14
 DRIVERS = {  # command: what it enables
     'agent-browser': 'web UI tasks (headless browser)', 'cua-driver': 'Mac app UI tasks',
@@ -110,6 +111,27 @@ def skipped(row):
     return sorted(n for n, c in (row.get('cases') or {}).items() if c.get('skipped'))
 
 
+def rerun(suite):
+    """The command that saves a fresh run of SUITE: savings rows come from agentic-checkup, the rest from record.py."""
+    return 'agentic-checkup' if suite == 'savings' else f'python3 benchmarks/record.py {suite}'
+
+
+def checkup_suggestions():
+    """What agentic-checkup found about this machine's install (tools, helpers, models for its memory), from
+    checkup-latest.json, as (priority, title, because, command): broken installs first, the rest after the runs.
+    Findings older than STALE_DAYS are dropped: the install has likely changed since."""
+    path = HISTORY / 'checkup-latest.json'
+    try:
+        if time.time() - path.stat().st_mtime > STALE_DAYS * 86400:
+            return []
+        found = json.loads(path.read_text()).get('suggestions') or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    rank = {'fix': -1, 'gain': 4, 'info': 6}  # a broken install or run explains everything after it
+    return [(rank.get(x.get('level'), 6), x['title'], ' '.join(t for t in (x.get('why'), x.get('effect')) if t),
+             x.get('do') or '') for x in found if x.get('title')]
+
+
 def suggest(hw, sw, latest, picks, commit, views=None):
     """Ranked suggestions: (priority, title, because, command). Lower priority comes first."""
     out = []
@@ -117,7 +139,7 @@ def suggest(hw, sw, latest, picks, commit, views=None):
     if not latest:
         out.append((0, 'Run the tool checks to see where this setup stands',
                     'No benchmark has been saved on this machine yet.',
-                    'python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps'))
+                    'agentic-checkup   (or: python3 benchmarks/checkup.py)'))
     for suite, row in latest.items():
         regs = row.get('regressions') or []
         cases = (views or {}).get(suite, {}).get('cases')
@@ -150,17 +172,20 @@ def suggest(hw, sw, latest, picks, commit, views=None):
             because = f'{listed} never fully passed with this model. Rerun {them} to see whether {them} settle.'
         else:
             title = f'{name}: {plural(n, "case")} not passed yet'
-            because = f'This model has not passed {listed} in any saved run.'
+            because = (f'This model has not passed {listed} in any saved run.'
+                       if SUITE_INFO.get(suite, ('', '', ''))[2] == 'model' else
+                       f'No saved run has passed {listed}.' + (' A missing or wrong helper is the usual cause: '
+                                                                 'see the Add suggestions.' if suite == 'savings' else ''))
         if rest:
             because += f' {plural(rest, "other case")} also {"fails" if rest == 1 else "fail"}.'
         out.append((1, title, because +
                     (' The Cases tab shows what the model did on each.' if SUITE_INFO.get(suite, ('', '', ''))[2] == 'model' else ''),
                     'python3 benchmarks/ui/run.py ' + ' '.join('--only "' + c['name'] + '"' for c in group[:3]) if suite == 'ui' else
-                    f'python3 benchmarks/record.py show --suite {suite}'))
-    for suite in ('efficiency', 'traps'):
+                    rerun(suite) if suite == 'savings' else f'python3 benchmarks/record.py show --suite {suite}'))
+    for suite in ('savings', 'efficiency', 'traps'):
         if suite not in latest and latest:
             out.append((2, f'Run the {suite} suite', 'It has no saved run here, so its tools are unmeasured.',
-                        f'python3 benchmarks/record.py {suite}'))
+                        rerun(suite)))
     traps = latest.get('traps')
     if traps:
         miss = skipped(traps)
@@ -175,7 +200,7 @@ def suggest(hw, sw, latest, picks, commit, views=None):
                         ', '.join(bad[:6]) + '. These are the next tool fixes to look at.',
                         'python3 benchmarks/traps/run.py --verbose'))
     agent = picks.get('agent', {}).get('recommended')
-    if not sw['servers']:
+    if not sw['servers'] and agent:  # no agent pick: this memory runs no local model
         out.append((5, 'Start a local model server before the next model suite',
                     'Nothing answered on the usual ports (8080, 1234, 11434, 8888) when this page was written. '
                     'The model suites (cited answers, model traps, UI) need one running. LM Studio, Ollama or mlx_lm.server on loopback work too.',
@@ -208,9 +233,10 @@ def suggest(hw, sw, latest, picks, commit, views=None):
             out.append((4, f'{plural(len(bad), "UI task")} fail', ', '.join(bad[:5]) + '. The Cases tab shows the '
                         'steps and what the agent said on each.', 'python3 benchmarks/ui/run.py ' + ' '.join(f'--only "{b}"' for b in bad[:3])))
     for name, what in DRIVERS.items():
-        if not sw['drivers'][name] and name in ('agent-browser', 'ffmpeg') and hw['apple_silicon']:
+        if not sw['drivers'][name] and (name == 'ffmpeg' or (name == 'agent-browser' and hw['apple_silicon'])):
             out.append((6, f'Install {name} for {what}', f'{name} is not found on this machine.',
-                        'agentic-tools install --profile browser' if name == 'agent-browser' else 'brew install ffmpeg'))
+                        'agentic-tools install --profile browser' if name == 'agent-browser' else
+                        'brew install ffmpeg' if hw['apple_silicon'] else 'install ffmpeg with your package manager'))
     today = datetime.date.today()
     for suite, row in latest.items():
         try:
@@ -220,15 +246,19 @@ def suggest(hw, sw, latest, picks, commit, views=None):
         if age > STALE_DAYS or (commit and row.get('commit') and row['commit'] != commit and age > 1):
             out.append((7, f'Rerun {suite}: the saved result may be out of date',
                         f'Last run {row["date"]} on commit {row.get("commit")}; this checkout is {commit}.',
-                        f'python3 benchmarks/record.py {suite}'))
+                        rerun(suite)))
     if hw['free_disk_gb'] < 40 and hw['apple_silicon']:
         out.append((6, 'Free some disk before downloading more models',
                     f'{hw["free_disk_gb"]} GB free; an agent model takes about 20 GB.', ''))
+    seen = {t for _, t, _, _ in out}
+    out += [x for x in checkup_suggestions() if x[1] not in seen]
     out.sort(key=lambda s: s[0])
     return [{'title': t, 'because': b, 'command': c} for _, t, b, c in out]
 
 
 SUITE_INFO = {  # name: (title, what it measures, kind)
+    'savings': ('Tokens saved', 'What an agent reads without the tools beside what the tools return, on realistic '
+                'tasks (agentic-checkup runs it). A task whose tool output drops a required fact saves nothing.', 'tool'),
     'efficiency': ('Tool output size', 'Tokens our tools hand an agent on fixed fixtures, with every required fact '
                    'kept. Lower is better; a fact lost is a fail.', 'tool'),
     'traps': ('Tool traps', 'Files built to fool a tool: Word, PDF, images, video, logs, code, web pages. The '

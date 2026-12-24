@@ -586,7 +586,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
   function renderSummary() {
     renderVerdict(); renderGlance();
     var S = R.suites || {}, names = Object.keys(S);
-    if (!names.length) { $('summary-box').innerHTML = '<div style="padding:16px 18px"><p class="empty" style="margin:0 0 10px">No saved runs yet. Start with the tool checks:</p>' + cmd('python3 benchmarks/record.py efficiency && python3 benchmarks/record.py traps') + '</div>'; return; }
+    if (!names.length) { $('summary-box').innerHTML = '<div style="padding:16px 18px"><p class="empty" style="margin:0 0 10px">No saved runs yet. Start with the checkup (about a minute):</p>' + cmd('agentic-checkup') + '</div>'; return; }
     $('summary-box').innerHTML = names.map(function (n) {
       var v = S[n], r = shownRow(v), p = v.prev != null ? v.rows[v.prev] : null;
       var t = tally(v.cases), skips = t.skipped;

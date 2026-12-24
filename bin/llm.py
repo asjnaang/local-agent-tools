@@ -118,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parser().parse_args(argv)
         exit_code = 0
+        if args.command == "doctor" and args.context is not None and args.context < 1:
+            _parser().error("--context must be 1 or more")
         if args.command == "doctor" and args.context:
             ram = detect_ram_gb()
             model = args.model or recommend(ram, "agent")["recommended"]
