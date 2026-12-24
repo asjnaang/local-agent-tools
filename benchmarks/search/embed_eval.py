@@ -6,7 +6,7 @@ Needs a local embedding server with an OpenAI-compatible /v1/embeddings route, f
     llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --port 8090
     python3 benchmarks/search/embed_eval.py --url http://127.0.0.1:8090/v1 --model qwen3-embedding [--repeat 2]
 
-Corpus and cases are the search suite's (bin/ and scripts/, cases.json, traps.json). Each definition is embedded
+Corpus and cases are the search suite's (bin/ and scripts/ at its pinned commit, cases.json, traps.json). Each definition is embedded
 as "path name" plus its first 60 lines; a query is sent with --query-prefix (default: the instruction format used
 with Qwen3-Embedding, an instruction line then "Query:"; pass "" for models without one). Fusion follows qmd:
 reciprocal rank fusion, score = sum of 1/(60 + rank + 1) over the keyword and vector lists, plus 0.05 for a first
@@ -41,7 +41,7 @@ def chunk_texts(index):
     """[(id, text)] in a stable order: one per definition, "path name" then its first CHUNK_LINES lines."""
     out = []
     for path in sorted(index):
-        lines = (ROOT / path).read_text(encoding='utf-8', errors='replace').splitlines()
+        lines = (suite.CORPUS_ROOT / path).read_text(encoding='utf-8', errors='replace').splitlines()
         for chunk in index[path]:
             body = '\n'.join(lines[chunk['start'] - 1:min(chunk['end'], chunk['start'] + CHUNK_LINES - 1)])
             out.append((f"{path}::{chunk['name']}", f"{path} {chunk['name']}\n{body}"))
@@ -111,9 +111,9 @@ def main():
     args = parser.parse_args()
     url = llm_client.base_url(args.url)
     llm_client.check_endpoint(url)
-    paths = [ROOT / p for p in suite.CORPUS]
+    paths = [suite.CORPUS_ROOT / p for p in suite.CORPUS]
     index, _ = agentic_code.search_index(paths)
-    index = {str(Path(p).relative_to(ROOT)): chunks for p, chunks in index.items()}
+    index = {str(Path(p).relative_to(suite.CORPUS_ROOT)): chunks for p, chunks in index.items()}
     cases = [c for c in suite.load_cases() if any(suite.exists(t) for t in c['targets'])]
     texts = chunk_texts(index)
     runs = []

@@ -17,7 +17,7 @@
  ],
  "request": {},
  "as_run_today": {
-  "launch": "scripts/local-sidekick.sh: optiq serve --model <this> --host 127.0.0.1 --port 8080 --mtp (mlx-optiq pinned 0.8.4, own uv tool env)",
+  "launch": "scripts/local-sidekick.sh: optiq serve --model <this> --mtp --prompt-cache-bytes 4294967296 behind bin/llm_on_demand.py on 127.0.0.1:8080, stopped after 900 idle seconds (mlx-optiq pinned 0.8.4, own uv tool env)",
   "thinking": "off: served id ends :no-think and every request sends chat_template_kwargs.enable_thinking=false; ask-local --think uses :think",
   "sampling": "set by each tool, not by the model: UI agents temperature 0 (greedy), ask-local and traps-model 0.2; top_p, top_k, presence_penalty unset (server defaults)",
   "max_tokens": "desktop UI agent 120, web UI agent 200, ask-local 800 (8000 with --think)",

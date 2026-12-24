@@ -9,6 +9,26 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## Local model server under load (2026-12-24)
+
+The server now leaves memory when idle (`bin/llm_on_demand.py`). Measured with the 35B default on `optiq serve` 0.8.4:
+
+- **One long answer blocks every other request.** The server answers this model one request at a time (three at once
+  finished after 3.8, 8.1 and 12.2 s), and a request without `max_tokens` may write 32,768 tokens. Probable cause of 8 to
+  18 minute gaps and 900 s client timeouts on 2026-12-24, not proven. Measure a lower `--max-tokens` default in
+  `scripts/local-sidekick.sh`; the risk is cutting long answers of tools that set no limit. The owner decides.
+  Check: a short request behind an unlimited one returns within a set time, and `ask` and `traps-model` lose no case.
+- **A request goes on after its client has left.** After a client gave up at 2 s, the next 5-token request waited 21.8 s.
+  Idea: the front queues requests itself and drops those whose client is gone; stopping one already running needs a
+  change in the engine. Check: a test where a client leaves the queue and its request never reaches the server.
+- **Peak memory under load is unchanged**: 33 GB with three 58,000-token prompts. A 50 GB peak was seen once and not
+  reproduced; prompts near 144,000 tokens are untested. The engine keeps up to 10% of memory in reusable buffers and has
+  no flag for it.
+- **Report to mlx-optiq:** `--idle-timeout` logs "freed RAM" but frees none for a model it batches (982 MB before and
+  after with a 0.6B model; same code in 0.9.1). Posting it needs the owner's yes.
+- **The `ask` case `doc: extract --think` is a coin flip** (3/6 and 4/6 on one server), and answers that pass often say
+  the evaluator is "not explicitly named". Make the question or the check decide, so the gate stops failing by chance.
+
 ## From the Hacker News local AI ideas (2026-12-21, `docs/plans/hn-local-ai-ideas.md`)
 
 - **`agentic-guard inspect` install and trust vectors.** v1 lists only what runs with no install step. Left: npm
@@ -21,6 +41,14 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
 - **8-bit KV cache on the GGUF route**: a promotion candidate under the benchmark rule, never a default change alone.
 - **`agentic-llm doctor --context` with quantized KV**: measured with FP16 KV on the Mac (within 1% at 32k and 64k); a
   run with `optiq serve` and its `kv_config.json` is still to measure before `--kv-bits 4` can be trusted.
+
+## UI agents: next steps (2026-12-23)
+
+- **Inkling 2 Mini as the eyes.** Two runs each against Holo4-27B: screenshots 16/16 (Holo4 14/16), `ui-eyes` 13/13
+  for both in 532 s (Holo4 728 s and 808 s). Before it can be the default: check free memory with an IDE open (it fell
+  to 6% once), confirm that a released llama.cpp serves it, and add a llama.cpp option to `agentic-llm eyes`.
+- **Android Studio tasks.** "Include ignored folder" is blocked by balloon notifications covering the panel: turn them
+  off in the isolated Studio, then make the tasks a `record.py` suite.
 
 ## Candidates measured, not built yet (2026-12-15)
 

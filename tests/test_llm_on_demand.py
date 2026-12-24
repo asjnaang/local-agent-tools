@@ -1,0 +1,191 @@
+"""The on-demand front of the local model server, run as a real process against a stand-in server."""
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+STAND_IN = r'''
+import http.server, json, os, socketserver, sys, time
+open(sys.argv[2], 'a').write(f'{os.getpid()}\n')
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, *a): pass
+    def send(self, body):
+        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_GET(self): self.send(b'{"data": [{"id": "m:no-think"}]}')
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if body.get('die'): os._exit(3)
+        if body.get('stream'):
+            self.send_response(200); self.send_header('Transfer-Encoding', 'chunked'); self.end_headers()
+            for w in (b'one', b'two'):
+                self.wfile.write(b'%x\r\n%s\r\n' % (len(w), w)); self.wfile.flush(); time.sleep(0.6)
+            self.wfile.write(b'0\r\n\r\n'); return
+        time.sleep(body.get('sleep', 0)); self.send(json.dumps({'echo': body, 'auth': self.headers.get('Authorization')}).encode())
+http.server.HTTPServer.server_bind = socketserver.TCPServer.server_bind  # no name lookup: slow on CI runners
+http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+'''
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+class OnDemand(unittest.TestCase):
+    IDLE = 1.0
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / 'server.py').write_text(STAND_IN)
+        self.starts = self.dir / 'starts'
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            self.port = s.getsockname()[1]
+        self.launch()
+
+    def launch(self, *extra):
+        self.front = subprocess.Popen(
+            [sys.executable, str(ROOT / 'bin/llm_on_demand.py'), '--port', str(self.port), '--idle', str(self.IDLE),
+             '--state', str(self.dir / 'state.json'), '--', sys.executable, str(self.dir / 'server.py'), '{port}',
+             str(self.starts), *extra], stderr=subprocess.DEVNULL)
+        self.addCleanup(self.front.wait)
+        self.addCleanup(self.front.terminate)
+        for _ in range(100):
+            try:
+                socket.create_connection(('127.0.0.1', self.port), 1).close()
+                return
+            except OSError:
+                time.sleep(0.05)
+        self.fail('the front never listened')
+
+    def call(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+        self.addCleanup(c.close)
+        c.request(method, path, json.dumps(body) if body is not None else None, headers or {})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def pids(self):
+        return [int(x) for x in self.starts.read_text().split()] if self.starts.exists() else []
+
+    def gone(self, pid, within):
+        end = time.time() + within
+        while time.time() < end:
+            if not alive(pid):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_starts_on_a_post_stops_when_idle_and_starts_again(self):
+        self.assertEqual(self.pids(), [])
+        status, body = self.call('POST', '/v1/chat/completions', {'n': 1}, {'Authorization': 'Bearer k'})
+        self.assertEqual((status, json.loads(body)), (200, {'echo': {'n': 1}, 'auth': 'Bearer k'}))
+        first = self.pids()[0]
+        self.assertTrue(self.gone(first, 5), 'still running after the idle time')
+        self.assertEqual(self.call('POST', '/v1/chat/completions', {'n': 2})[0], 200)
+        self.assertEqual(len(self.pids()), 2)
+
+    def test_looking_never_starts_or_keeps_the_server(self):
+        self.assertEqual(self.call('GET', '/props')[0], 503)
+        self.assertEqual(self.pids(), [])
+        self.call('POST', '/v1/chat/completions', {})
+        pid, end = self.pids()[0], time.time() + 6
+        while alive(pid) and time.time() < end:
+            self.assertEqual(self.call('GET', '/v1/models')[0], 200)  # a poller, more often than the idle time
+            time.sleep(0.1)
+        self.assertFalse(alive(pid), 'polling /v1/models kept the model loaded')
+        self.assertEqual(json.loads(self.call('GET', '/v1/models')[1])['data'][0]['id'], 'm:no-think')
+        self.assertEqual(len(self.pids()), 1)
+
+    def test_a_request_longer_than_the_idle_time_finishes(self):
+        self.assertEqual(self.call('POST', '/v1/x', {'sleep': 2.5})[0], 200)
+        self.assertEqual(len(self.pids()), 1)
+
+    def test_requests_at_once_share_one_server(self):
+        seen = []
+        threads = [threading.Thread(target=lambda: seen.append(self.call('POST', '/v1/x', {})[0])) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual((seen, len(self.pids())), ([200] * 8, 1))
+
+    def test_streamed_tokens_arrive_as_they_are_made(self):
+        self.call('POST', '/v1/x', {})
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+        self.addCleanup(c.close)
+        began = time.time()
+        c.request('POST', '/v1/x', '{"stream": true}')
+        r = c.getresponse()
+        self.assertEqual(r.read1(100), b'one')
+        self.assertLess(time.time() - began, 0.5)
+        self.assertEqual(r.read(), b'two')
+
+    def test_listens_at_once_when_name_lookup_is_slow(self):
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        slow = ("import runpy, socket, sys, time; socket.getfqdn = lambda *a: time.sleep(30); sys.argv = sys.argv[1:]; "
+                "runpy.run_path(sys.argv[0], run_name='__main__')")
+        front = subprocess.Popen([sys.executable, '-c', slow, str(ROOT / 'bin/llm_on_demand.py'), '--port', str(port),
+                                  '--state', str(self.dir / 'other.json'), '--', 'true', '{port}'],
+                                 stderr=subprocess.DEVNULL)
+        self.addCleanup(front.wait)
+        self.addCleanup(front.terminate)
+        end = time.time() + 15
+        while time.time() < end:
+            try:
+                return socket.create_connection(('127.0.0.1', port), 1).close()
+            except OSError:
+                time.sleep(0.1)
+        self.fail('not listening while the name lookup hangs')
+
+    def test_a_crash_is_an_error_and_the_next_request_recovers(self):
+        self.assertEqual(self.call('POST', '/v1/x', {'die': 1})[0], 502)
+        self.assertEqual(self.call('POST', '/v1/x', {})[0], 200)
+
+    def test_another_command_does_not_get_the_old_model_list(self):
+        self.call('GET', '/v1/models')
+        self.front.terminate()
+        self.front.wait()
+        self.assertTrue(self.gone(self.pids()[0], 5), 'stopping the front left the server running')
+        self.launch('--other-model')
+        self.assertEqual(self.call('GET', '/v1/models')[0], 200)
+        self.assertEqual(len(self.pids()), 2)
+
+
+class Start(unittest.TestCase):
+    def test_start_unloads_the_old_agent_so_new_settings_apply(self):
+        # launchd keeps a loaded agent's old command: bootstrap fails and a restart runs the old settings.
+        with tempfile.TemporaryDirectory() as tmp:
+            home, fake = Path(tmp) / 'home', Path(tmp) / 'bin'
+            home.mkdir()
+            fake.mkdir()
+            (fake / 'curl').write_text('#!/bin/sh\nexit 0\n')
+            (fake / 'launchctl').write_text(
+                f'#!/bin/sh\necho "$1" >> {tmp}/calls\n'
+                f'case "$1" in bootout) touch {tmp}/out;; bootstrap) test -e {tmp}/out;; esac\n')
+            for tool in fake.iterdir():
+                tool.chmod(0o755)
+            env = {**os.environ, 'HOME': str(home), 'PATH': f'{fake}:/usr/bin:/bin', 'SIDEKICK_MODEL': 'org/m',
+                   'SIDEKICK_ENGINE': 'mlx_lm', 'LOCAL_AGENT_TOOLS_ENV': str(home / 'none')}
+            run = subprocess.run(['bash', str(ROOT / 'scripts/local-sidekick.sh'), 'start'], env=env,
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((Path(tmp) / 'calls').read_text().split(), ['bootout', 'bootstrap'])
+
+
+if __name__ == '__main__':
+    unittest.main()

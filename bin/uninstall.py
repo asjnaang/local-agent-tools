@@ -64,6 +64,9 @@ def plan(include_linked=False):
     plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
     import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
     steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
+    searxng = Path(os.environ.get('AGENTIC_SEARXNG_HOME') or HOME / '.local/share/agentic-searxng').expanduser()
+    # The web search folder is made whole by install_websearch.py; its marker proves it is ours.
+    steps['searxng'] = str(searxng) if (searxng / 'agentic-searxng.json').is_file() and not searxng.is_symlink() else None
     backups = agent_setup.backup_root(HOME)
     if backups.exists():
         steps['keep_data'].append(str(backups))  # your rules-file backups: never removed
@@ -83,6 +86,17 @@ def stop_login_agent():
     import agentic_ready
     if plist.exists() and agentic_ready.owns_agent_plist(plist):
         subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{AGENT}'], capture_output=True)
+
+
+def stop_searxng(home):
+    """Stop the on-demand SearXNG if it is running from this folder (its own pid file, its own script)."""
+    try:
+        pid = int((home / 'searxng.pid').read_text())
+        command = subprocess.run(['ps', '-o', 'command=', '-p', str(pid)], capture_output=True, text=True).stdout
+        if str(home / 'bin/searxng_serve.py') in command:
+            os.kill(pid, 15)
+    except (OSError, ValueError):
+        pass
 
 
 def apply(steps):
@@ -105,6 +119,9 @@ def apply(steps):
             parent.rmdir()
     for name in steps['remove_dirs']:
         shutil.rmtree(name)
+    if steps['searxng']:
+        stop_searxng(Path(steps['searxng']))
+        shutil.rmtree(steps['searxng'])
     if steps['login_agent']:
         Path(steps['login_agent']).unlink(missing_ok=True)  # already stopped by stop_login_agent()
     # Journals go last: if anything above failed, a rerun still knows what this tool owns.
@@ -133,7 +150,7 @@ def main():
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],
                'rules': [{k: v for k, v in i.items() if k != 'new'} for i in steps['rules']],
-               'login_agent_removed': steps['login_agent'], 'read_guard': steps['guard']['action']}
+               'login_agent_removed': steps['login_agent'], 'web_search_removed': steps['searxng'], 'read_guard': steps['guard']['action']}
     print(json.dumps(summary, indent=2))
     if args.dry_run:
         print('Dry run: nothing changed. Run without --dry-run to uninstall.', file=sys.stderr)
