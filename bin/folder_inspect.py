@@ -11,9 +11,11 @@ from pathlib import Path
 import re
 import sys
 
-GIT_COMMAND_KEYS = re.compile(r'^(?:core\.(?:fsmonitor|sshcommand|pager|editor|askpass|hookspath)|diff\.external'
+GIT_COMMAND_KEYS = re.compile(r'^(?:core\.(?:fsmonitor|sshcommand|pager|editor|askpass|hookspath|gitproxy|alternaterefscommand)|diff\.external'
                               r'|filter\..+\.(?:clean|smudge|process)|diff\..+\.textconv|credential(?:\..+)?\.helper'
-                              r'|gpg(?:\..+)?\.program|alias\..+)$', re.I)
+                              r'|gpg(?:\..+)?\.program|merge\..+\.driver|(?:diff|merge)tool\..+\.cmd|sequence\.editor'
+                              r'|interactive\.difffilter|remote\..+\.(?:uploadpack|receivepack)|submodule\..+\.update'
+                              r'|alias\..+)$', re.I)
 GIT_INCLUDE_KEYS = re.compile(r'^(?:include|includeif\..+)\.path$', re.I)
 GIT_WHEN = {'core.fsmonitor': 'every git status', 'core.sshcommand': 'fetch and push', 'core.pager': 'log and diff',
             'core.editor': 'commit', 'core.askpass': 'a credential prompt', 'diff.external': 'diff',
@@ -36,6 +38,14 @@ RUNS = re.compile(r'(?:\b(?:eval|exec|execSync|execFile|spawn|spawnSync|Function
 DECODES = re.compile(r'(?:\batob\s*\(|b64decode|decodebytes|decodestring|Buffer\.from\([^)]*["\'](?:base64|hex)["\']'
                      r'|fromCharCode|bytes\.fromhex|unhexlify|codecs\.decode|base64\s+(?:-d|--decode)|xxd\s+-r)')
 MAX_FILES, MAX_BYTES = 20000, 1_000_000
+# A decoded value kept in a variable and run a few lines later. Only calls that run text as code or as a shell line
+# count, so handing decoded data to a program or to a regular expression's .exec() does not.
+ASSIGNS = re.compile(r'(?:^|[\s;(])\$?([A-Za-z_]\w*)\s*(?::[^=]{1,40})?=(?!=)')
+RUNS_NAME = re.compile(r'(?:(?<![.\w])(?:eval|exec|Function|system|popen)|\b(?:execSync|os\.system|os\.popen|child_process\.exec))\s*\(\s*\$?([A-Za-z_]\w*)'
+                       r'|\bsubprocess\.\w+\s*\(\s*([A-Za-z_]\w*)\s*,[^)]{0,200}\bshell\s*=\s*True'
+                       r'|(?<![.\w])eval\s+"?\$\{?([A-Za-z_]\w*)')
+FLOW_LINES = 40
+MAX_INSTRUCTION_BYTES = 50_000_000  # all instruction files together
 
 
 def _inside(root, path):
@@ -113,7 +123,7 @@ def _git_config(root, path, add, seen, depth=0):
                 add(where, 'git include', f'{key} points outside the folder ({value[:80]}); not followed')
         elif GIT_COMMAND_KEYS.match(key):
             low = key.lower()
-            if low.startswith('alias.') and not value.startswith('!'):
+            if low.startswith(('alias.', 'submodule.')) and not value.startswith('!'):  # only !CMD runs a program
                 continue
             if low == 'core.fsmonitor' and value.lower() in ('true', 'false', '0', '1', 'yes', 'no', 'on', 'off', ''):
                 continue
@@ -161,7 +171,9 @@ def _git(root, add):
         return
     seen = set()
     for name in ('config', 'config.worktree'):
-        if (git / name).is_file():
+        if not _inside(root, git / name):
+            add(_rel(root, git / name), 'git include', 'a link to a file outside the folder; git uses it, and it was not read')
+        elif (git / name).is_file():
             _git_config(root, (git / name).resolve(), add, seen)
     _git_hooks(root, git / 'hooks', add)
 
@@ -202,9 +214,22 @@ def _agents(root, add):
     for folder in INSTRUCTION_DIRS:
         if (root / folder).is_dir() and _inside(root, root / folder):
             files += sorted(p for p in (root / folder).rglob('*') if p.is_file() and not p.is_symlink())
-    for path in files:
+    names = {name for name in INSTRUCTION_FILES if '/' not in name}
+    for folder, dirs, found in os.walk(root, followlinks=False):  # agents also load the file nearest the code they edit
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        if Path(folder) != root:
+            files += [Path(folder) / name for name in sorted(names.intersection(found))]
+    read = 0
+    for path in dict.fromkeys(files):
         if not path.is_file() or path.is_symlink():
             continue
+        if path.stat().st_size > MAX_BYTES:
+            add(_rel(root, path), 'unreadable', 'over 1 MB, so it was not checked; no real instruction file is that large')
+            continue
+        read += path.stat().st_size
+        if read > MAX_INSTRUCTION_BYTES:
+            add(_rel(root, path), 'unreadable', 'too many instruction files; this one and the rest were not checked')
+            break
         for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
             hidden = HIDDEN.findall(line[1:] if number == 1 and line.startswith('\ufeff') else line)
             if hidden:
@@ -237,8 +262,19 @@ def _payloads(root, add, skipped):
             if any(len(line) > LONG_LINE for line in lines):  # minified or generated: every line matches something
                 skipped.append(_rel(root, path))
                 continue
+            decoded = {}  # variable: line where it last received a decoded value
             for number, line in enumerate(lines, 1):
-                if any(DECODES.search(line, max(0, run.start() - 200), run.start()) if run.group().startswith('|')
+                held = any(number - decoded.get(m[1] or m[2] or m[3], -FLOW_LINES) < FLOW_LINES for m in RUNS_NAME.finditer(line))
+                names = [m for m in ASSIGNS.finditer(line) if not line[:m.start(1)].strip(' \t$')
+                         or re.search(r'(?:;|\b(?:const|let|var|export|local))\s*\$?$', line[:m.start(1)])]
+                for name, after in zip(names, names[1:] + [None]):
+                    end = min(name.end() + 200, after.start() if after else len(line))
+                    alias = re.fullmatch(r'\s*"?\$?\{?([A-Za-z_]\w*)\}?"?\s*;?\s*', line[name.end():end])
+                    if DECODES.search(line, name.end(), end) or (alias and number - decoded.get(alias[1], -FLOW_LINES) < FLOW_LINES):
+                        decoded[name[1]] = number
+                    else:
+                        decoded.pop(name[1], None)
+                if held or any(DECODES.search(line, max(0, run.start() - 200), run.start()) if run.group().startswith('|')
                        else DECODES.search(line, run.end(), run.end() + 200) for run in RUNS.finditer(line)):
                     add(f'{path.relative_to(root)}:{number}', 'decoded payload',
                         'runs code it decodes first (base64, hex or char codes), which hides what it does')
@@ -264,8 +300,8 @@ def inspect(folder):
 def inspect_text(result):
     found = result['findings']
     if not found:
-        text = ('Nothing in this folder runs on a git command or when an agent starts here, and no code runs a '
-                'decoded payload.')
+        text = ('Nothing in this folder runs on a git command or when an agent starts here, and no code was '
+                'seen running a payload it decodes just before.')
     else:
         text = f'{len(found)} thing(s) in this folder would run without an install step:\n' + '\n'.join(
             f'  {f["where"]}  {f["kind"]}: {f["what"]}' for f in found[:50])

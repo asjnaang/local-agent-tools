@@ -6,8 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 GUARD = Path(__file__).resolve().parents[1] / 'bin/agentic_guard.py'
+sys.path.insert(0, str(GUARD.parent))
+import folder_inspect  # noqa: E402
 
 
 def run(path, tool='Read', extra=None, **env):
@@ -279,6 +282,63 @@ class InspectTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('links to ../../tools/evil.sh;', found['.git/hooks/pre-commit'])
         self.assertIn('outside the folder', found['.git/hooks/post-merge'])
+
+    def test_linked_git_config_is_reported_but_never_read(self):
+        outside = self.put(self.base, 'outside.cfg', '[core]\n\tpager = "cat private-value"\n')
+        root = self.base / 'linked-config'
+        self.put(root, '.git/HEAD', 'ref: refs/heads/main\n')
+        for name in ('config', 'config.worktree'):
+            os.symlink(outside, root / '.git' / name)
+        code, result = inspect(root)
+        self.assertEqual(code, 1)
+        self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
+                         {('.git/config', 'git include'), ('.git/config.worktree', 'git include')})
+        self.assertNotIn('private-value', json.dumps(result))
+        self.assertNotIn('outside.cfg', json.dumps(result))
+
+    def test_more_git_settings_that_run_a_command(self):
+        root = self.base / 'keys'
+        self.put(root, '.git/HEAD', 'ref: refs/heads/main\n')
+        self.put(root, '.git/config', '[core]\n\tgitProxy = ./a\n\talternateRefsCommand = ./b\n[merge "m"]\n\tdriver = ./c\n'
+                 '[sequence]\n\teditor = ./d\n[interactive]\n\tdiffFilter = ./e\n[mergetool "t"]\n\tcmd = ./f\n'
+                 '[remote "o"]\n\tuploadpack = ./g\n[submodule "s"]\n\tupdate = !./h\n'
+                 '[submodule "plain"]\n\tupdate = rebase\n[merge]\n\tconflictStyle = diff3\n[pull]\n\trebase = true\n')
+        _, result = inspect(root)
+        self.assertEqual([f['where'] for f in result['findings']],
+                         [f'.git/config:{n}' for n in (2, 3, 5, 7, 9, 11, 13, 15)])
+
+    def test_a_payload_decoded_into_a_variable_and_run_later(self):
+        root, decode, run_it = self.base / 'flow', 'base64.b64decode(', 'exec('
+        self.put(root, 'a.py', f'import base64\npayload = {decode}DATA)\nprint(1)\n{run_it}payload)\n')
+        self.put(root, 'b.js', "const code = " + "atob(blob);\n" + "ev" + "al(code)\n")
+        self.put(root, 'c.sh', 'p=$(echo aGk= | base64 -d)\n' + 'ev' + 'al "$p"\n')
+        self.put(root, 'd.py', f'raw = {decode}DATA)\ncode = raw\n{run_it}code)\n')
+        self.put(root, 'two.py', f'safe = "text"; blob = {decode}DATA)\n{run_it}safe)\n')
+        self.put(root, 'e.py', f'cmd = {decode}DATA)\nsubprocess.run(cmd, shell=True)\n')
+        self.put(root, 'f.js', 'const cmd = ' + 'atob(blob);\nchild_process' + '.exec(cmd)\n')
+        self.put(root, 'one.py', f'safe = "text"; blob = {decode}DATA); ' + 'ev' + 'al(safe)\n')
+        # look-alikes: a decoded value that is only passed as data, and a different name that is run
+        self.put(root, 'ok.py', f'data = {decode}DATA)\nsave(data)\nsubprocess.run(["tool", data])\n{run_it}database)\n')
+        self.put(root, 'far.js', "const text = " + "atob(blob);\n" + "show(text)\n" * 60 + "ex" + "ec(text)\n")
+        _, result = inspect(root)
+        self.assertEqual({(f['where'], f['kind']) for f in result['findings']},
+                         {('a.py:4', 'decoded payload'), ('b.js:2', 'decoded payload'), ('c.sh:2', 'decoded payload'),
+                          ('d.py:3', 'decoded payload'), ('e.py:2', 'decoded payload'), ('f.js:2', 'decoded payload')})
+
+    def test_hidden_characters_in_nested_instruction_files(self):
+        root = self.base / 'nested'
+        self.put(root, 'src/api/AGENTS.md', 'Fine.\nHidden\u202e text.\n')
+        self.put(root, 'src/notes.md', 'Hidden\u202e text, but no agent loads it.\n')
+        self.put(root, 'node_modules/dep/AGENTS.md', 'Hidden\u202e text.\n')
+        self.put(root, 'big/AGENTS.md', 'x' * 1_000_001)
+        for n in range(3):
+            self.put(root, f'many/{n}/AGENTS.md', 'y' * 400_000)
+        _, result = inspect(root)
+        self.assertEqual([(f['where'], f['kind']) for f in result['findings']],
+                         [('big/AGENTS.md', 'unreadable'), ('src/api/AGENTS.md:2', 'hidden unicode')])
+        with unittest.mock.patch.object(folder_inspect, 'MAX_INSTRUCTION_BYTES', 900_000):
+            found = folder_inspect.inspect(root)['findings']
+        self.assertIn(('many/2/AGENTS.md', 'unreadable'), {(f['where'], f['kind']) for f in found})
 
     def test_minified_files_are_skipped_and_counted_and_help_works(self):
         root = self.base / 'web'
