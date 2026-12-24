@@ -107,6 +107,172 @@ class AndroidDriverTests(unittest.TestCase):
         self.assertIn('refused type', rest.stdout)
 
 
+FAKE_CUA = r"""#!/usr/bin/env python3
+import json, os, sys
+path = os.environ['FAKE_UI']
+state, tool, ask = json.load(open(path)), sys.argv[2], json.loads(sys.argv[3])
+out = {}
+if tool == 'list_windows':
+    out = {'windows': [{'window_id': w['id'], 'title': w['title'], 'is_on_screen': w.get('on', True)} for w in state['windows']]}
+elif tool == 'get_window_state':
+    state['read'].append(ask['window_id'])
+    win = next((w for w in state['windows'] if w['id'] == ask['window_id']), None)
+    if win:
+        tree = win['tree'].pop(0) if len(win['tree']) > 1 else win['tree'][0]
+        out = {'snapshot_id': str(win['id']), 'tree_markdown': tree, 'truncated': 'PARTIAL TREE' in tree}
+elif tool == 'click':
+    wid, n = ask['element_token'].split(':')
+    win = next(w for w in state['windows'] if w['id'] == int(wid))
+    state['pressed'].append(next(line for line in win['tree'][0].splitlines() if f'[{n}] ' in line).split('(')[1].split(')')[0])
+    if not win.get('stuck'):
+        state['windows'].remove(win)
+        state['windows'] += state['later'].pop(0) if state['later'] else []
+json.dump(state, open(path, 'w'))
+print(json.dumps(out))
+"""
+
+
+def tree(*buttons, text=''):
+    lines = [f'- AXStaticText = "{text}"'] + [f'- [{i}] AXButton ({b}) [actions=[press]]' for i, b in enumerate(buttons)]
+    return '\n'.join(lines + [f'- [{i}] AXMenuBarItem "M{i}" [actions=[press]]' for i in range(20, 26)])
+
+
+TRUST = "Trust all projects in 'code' folder"
+SIGN_IN = tree('Sign in to your Google Account', 'Skip for now', text='Sign in to Android Studio')
+MAIN = {'id': 9, 'title': 'sample – build.gradle.kts', 'tree': [tree('Run')]}
+
+
+class ReadyTests(unittest.TestCase):
+    """`ready` against a fake cua-driver: which buttons it presses, which windows it reads, and when it stops."""
+
+    def ready(self, windows, *more, later=(), pid=None, driver='ready'):
+        with tempfile.TemporaryDirectory() as tmp:
+            state, fake = Path(tmp, 'ui.json'), Path(tmp, 'cua-driver')
+            state.write_text(json.dumps({'windows': windows, 'later': list(later), 'pressed': [], 'read': []}))
+            fake.write_text(FAKE_CUA)
+            fake.chmod(0o755)
+            env = {**os.environ, 'PATH': f'{tmp}:{os.environ["PATH"]}', 'FAKE_UI': str(state), 'TMPDIR': tmp}
+            run = subprocess.run([sys.executable, str(ROOT / 'scripts/local-ui-agent.py'), driver, '--pid',
+                                  str(pid or os.getpid()), '--expect', 'sample – ', '--hold', '0.2', '--patience', '1',
+                                  '--timeout', '40', *more], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.stderr, '')
+            return run.returncode, run.stdout, json.loads(state.read_text())
+
+    def dialog(self, *trees, **more):
+        return {'id': 5, 'title': '', 'tree': list(trees), **more}
+
+    def test_clears_the_dialogs_one_after_another(self):
+        usage = tree('Send usage statistics to Google', 'Don’t send', text='Allow Google to collect usage data for it')
+        code, out, state = self.ready(
+            [{'id': 1, 'title': 'splash', 'tree': [tree()]}, self.dialog(usage)], '--trust-folder', '/x/code/sample',
+            later=[[self.dialog(tree('Trust Project', "Don't Open", text=f"{TRUST} Add IDE and 'sample' folders"))],
+                   [self.dialog(SIGN_IN), MAIN]])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(state['pressed'], ['Don’t send', 'Trust Project', 'Skip for now'])
+        self.assertNotIn(1, state['read'])
+
+    def test_trust_needs_the_named_folder(self):
+        named = f"{TRUST} Add IDE and 'sample' folders"
+        for text, folder in ((named, None), (named, '/x/code/other'), (named, '/x/elsewhere/sample'),
+                             (TRUST, '/x/code/sample')):  # the last: only the parent is named, and the app was not given it
+            with self.subTest(folder=folder, text=text):
+                more = ['--trust-folder', folder] if folder else []
+                code, out, state = self.ready([self.dialog(tree('Trust Project', "Don't Open", text=text))], *more)
+                self.assertEqual((code, state['pressed']), (3, []), out)
+                self.assertIn("Don't Open", out)
+
+    def test_trust_accepts_a_folder_the_app_was_started_with(self):
+        app = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '/x/code/sample'])
+        try:
+            code, out, state = self.ready([self.dialog(tree('Trust Project', text=TRUST))], '--trust-folder',
+                                          '/x/code/sample', later=[[MAIN]], pid=app.pid)
+        finally:
+            app.kill()
+            app.wait()
+        self.assertEqual((code, state['pressed']), (0, ['Trust Project']), out)
+
+    def test_trust_refuses_a_longer_path_that_ends_the_same(self):
+        app = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '/other/x/code/sample'])
+        try:
+            code, out, state = self.ready([self.dialog(tree('Trust Project', text=TRUST))], '--trust-folder',
+                                          '/x/code/sample', pid=app.pid)
+        finally:
+            app.kill()
+            app.wait()
+        self.assertEqual((code, state['pressed']), (3, []), out)
+
+    def test_trust_waits_for_the_whole_dialog(self):
+        partial = tree('Trust Project', text=TRUST) + '\n⚠️ PARTIAL TREE'
+        whole = tree('Trust Project', text=f"{TRUST} Add IDE and 'other' folders")
+        code, out, state = self.ready([self.dialog(partial, whole)], '--trust-folder', '/x/code/sample')
+        self.assertEqual((code, state['pressed']), (3, []), out)
+
+    def test_an_unknown_dialog_is_reported_and_never_pressed(self):
+        # look-alike: the same button label in a dialog that is not on the list
+        code, out, state = self.ready([self.dialog(tree('Accept', 'Skip for now', text='Licence terms'))])
+        self.assertEqual((code, state['pressed']), (3, []), out)
+        self.assertIn('AXButton (Accept), AXButton (Skip for now)', out)
+
+    def test_a_dialog_that_does_not_close_stops_the_run(self):
+        code, out, state = self.ready([self.dialog(SIGN_IN, stuck=True), MAIN])
+        self.assertEqual((code, state['pressed']), (3, ['Skip for now'] * 3), out)
+
+    def test_an_app_that_has_exited(self):
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        code, out, _ = self.ready([MAIN], pid=gone.pid)
+        self.assertEqual(code, 1)
+        self.assertIn('exited', out)
+
+    def test_an_app_that_shows_no_window(self):
+        code, out, state = self.ready([{'id': 2, 'title': '', 'on': False, 'tree': [tree()]}], '--timeout', '1')
+        self.assertEqual((code, state['read']), (1, []))
+        self.assertIn('No window on screen', out)
+
+    def test_hidden_placeholder_windows_are_never_read(self):
+        code, _, state = self.ready([{'id': 2, 'title': '', 'on': False, 'tree': [tree()]}, MAIN])
+        self.assertEqual((code, set(state['read'])), (0, {9}))
+
+
+class MacWindowTests(unittest.TestCase):
+    """Which window the goal loop takes as the main one."""
+
+    def attach(self, frames):
+        drv = MacKeysTests.load(self).Mac.__new__(MacKeysTests.load(self).Mac)
+        drv.pid_arg, drv.window_arg, drv.ocr = 7, None, 'off'
+
+        def call(tool, payload):
+            if tool == 'list_windows':
+                return {'windows': frames.pop(0) if len(frames) > 1 else frames[0]}
+            return {'tree_markdown': next(w['tree'][0] for w in frames[0] if w['window_id'] == payload['window_id'])}
+        drv.call = call
+        drv.open({})
+        return drv
+
+    def window(self, wid, content, on=True):
+        return {'window_id': wid, 'title': '', 'is_on_screen': on, 'tree': [content]}
+
+    def test_a_dialog_already_open_is_read_as_a_popup(self):
+        drv = self.attach([[self.window(5, SIGN_IN), self.window(9, tree('Run'))]])
+        self.assertEqual((drv.window, drv.popups()), (9, [5]))
+
+    def test_other_windows_already_open_are_left_out(self):
+        drv = self.attach([[self.window(9, tree('Run')), self.window(8, tree('Run', text='another project'))]])
+        self.assertEqual((drv.window, drv.popups()), (9, []))
+
+    def test_waits_for_the_first_visible_window(self):
+        hidden = self.window(2, tree(), on=False)
+        drv = self.attach([[], [hidden], [hidden, self.window(9, tree('Run'))]])
+        self.assertEqual(drv.window, 9)
+
+    def test_a_closed_main_window_is_replaced_but_one_on_another_desktop_is_not(self):
+        splash, main = self.window(1, tree()), self.window(9, tree('Run'))
+        drv = self.attach([[splash], [main]])
+        self.assertEqual((drv.popups(), drv.window), ([], 9))
+        drv = self.attach([[main], [self.window(9, tree('Run'), on=False), self.window(4, tree('OK'))]])
+        self.assertEqual((drv.popups(), drv.window), ([4], 9))
+
+
 if __name__ == '__main__':
     unittest.main()
 

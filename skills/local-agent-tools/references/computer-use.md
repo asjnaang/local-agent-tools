@@ -84,7 +84,7 @@ token, card or PIN fields is always refused. A model "done" never passes a run.
 | --- | --- | --- | --- |
 | Android app (device or emulator) | `agentic-ui-agent android --serial S --package P` | `uiautomator dump` | `adb input` tap/text/swipe/back |
 | Native macOS app | `agentic-ui-agent mac --bundle-id B` (or `--pid N --window W` to attach) | Cua AX tree, plus popup windows | Cua background AX press / type |
-| Java/Swing (Android Studio, IntelliJ) | `mac --pid N --window W` | AX tree after a warm-up read | AX press; IDE actions via Search Everywhere |
+| Java/Swing (Android Studio, IntelliJ) | `ready` first (below), then `mac --pid N --window W` | AX tree after a warm-up read | AX press; IDE actions via Search Everywhere |
 | Canvas, games, near-empty AX trees | `mac ... --ocr on` (auto below 6 elements) | window PNG + on-device Vision OCR boxes | Cua pixel click (window must be visible) |
 | Electron (VS Code, Slack) and Chrome | start with `--remote-debugging-port=9333`, then `agentic-web-agent --cdp 9333` | full DOM accessibility snapshot | agent-browser |
 
@@ -92,7 +92,30 @@ Measured 2026-11-23 (Qwen3.6-35B-A3B 4-bit, no-think, :8080): Android Settings 4
 1-3 steps, 14-34 s each; VS Code 4/4 goals in 1-2 steps, 4-8 s each; Calculator 12 x 7 PASS in 5 taps;
 Android Studio "open Search Everywhere" PASS in 1 step; OCR pixel click on Calculator landed.
 
+### First after launching an IDE: `ready`
+
+Startup dialogs (trust project, usage data, sign in) are separate windows of the same process, so an agent that
+watches one window waits behind them. Start the IDE yourself to know its pid, then clear them without a model:
+
+    agentic-ui-agent ready --pid N --expect 'REGEX of the project window title' --trust-folder PROJECT_DIR
+
+- It reads every visible window on each pass and presses only "Trust Project", "Don't send" and "Skip for now",
+  each only in the dialog it knows. Trust also needs `--trust-folder`, and the dialog must name that folder.
+- Exit 0: ready. 1: not ready in time, or the app exited. 3: a person must look; it prints the window title, its
+  buttons and the path of a small screenshot. Never press sign-in, terms, data sharing or install buttons yourself.
+- Match your own process by its project path, never by app name: the user's IDE may be running too.
+- After any refused or ineffective click, list all windows of the pid again before the next action.
+- Dialogs come back: Android Studio asked about trust and sign-in again on the second start of the same profile.
+- "No window on screen" after the timeout: Android Studio can freeze while starting, before any window shows (7 of 9
+  starts on a loaded Mac with nothing reading its windows). Stop that process and start it again, one IDE at a time.
+- VS Code: prevent the dialogs instead. Start your isolated profile with `--skip-welcome --skip-release-notes
+  --disable-workspace-trust` (your own folder only), then use `--cdp`. Without the flags a Welcome dialog covers the page.
+- Not seen by it: macOS permission and keychain prompts (another process), dialogs without accessibility text,
+  other languages, and wording an IDE update changed (reported as unknown).
+
 Traps found while making it work:
+
+- Never read a window that is not on screen: a starting JVM lists hidden placeholders, and one read took up to 17 s.
 
 - `uiautomator dump` fails while the screen animates ("could not get idle state"): the driver retries.
   An empty list makes the model scroll forever, so the step line prints the element count.
