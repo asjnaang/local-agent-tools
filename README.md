@@ -4,6 +4,8 @@
 
 <p align="center"><b>Your coding agent reads everything. Now it doesn't have to.</b></p>
 
+<p align="center">Also called <b>the toolkit</b> or <b>local toolkit</b>.</p>
+
 <p align="center">
 Claude Code, Codex, Grok and other agents send every log line, PDF page and screenshot
 to the cloud, and you pay for each token.<br>
