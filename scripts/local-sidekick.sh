@@ -7,7 +7,10 @@
 #
 # Design (Apple Silicon; see README for RAM tiers):
 #  - Engine: `optiq serve` from mlx-optiq (pinned, own uv tool env), a drop-in for mlx_lm.server with
-#    OpenAI + Anthropic APIs and native MTP (multi-token prediction) on 127.0.0.1:8080; the model stays loaded.
+#    OpenAI + Anthropic APIs and native MTP (multi-token prediction) on 127.0.0.1:8080.
+#  - Memory: bin/llm_on_demand.py holds the port, starts the server with the first request and stops it after
+#    SIDEKICK_IDLE seconds without one (default 900; 0 keeps the model loaded, as before).
+#    SIDEKICK_CACHE_GB (default 4) caps saved prompts.
 #  - Model: mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit (~23 GB): MoE with ~3B active parameters per token and a
 #    bundled MTP head (optiq/mtp.safetensors); its card reports ~1.4x decode with --mtp. ":no-think" disables
 #    reasoning tokens for low-latency summarize/extract/classify.
@@ -26,6 +29,9 @@ case "$MODEL" in *OptiQ*) ;; *) ENGINE="${SIDEKICK_ENGINE:-mlx_lm}" ;; esac   # 
 OPTIQ_VERSION="0.8.4"
 PORT="${SIDEKICK_PORT:-8080}"
 EXTRA="${SIDEKICK_EXTRA:-}"
+IDLE="${SIDEKICK_IDLE:-900}"
+CACHE_BYTES=$(( ${SIDEKICK_CACHE_GB:-4} * 1024 * 1024 * 1024 ))
+FRONT="$HOME/.local/share/agentic-llm/bin/llm_on_demand.py"   # a copy, so moving this checkout breaks nothing
 SERVED="$MODEL"; [ "$ENGINE" = optiq ] && SERVED="$MODEL:no-think"
 BRIDGE_VERSION="0.7.0"
 LABEL="com.local.sidekick"
@@ -47,14 +53,25 @@ PY
 
 write_agent() {
   mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
+  local listen="$PORT"; [ "$IDLE" = 0 ] || listen="{port}"
   # shellcheck disable=SC2086
   if [ "$ENGINE" = optiq ]; then
     OPTIQ="$(command -v optiq)"
     MTP=""; "$OPTIQ" serve --help 2>&1 | grep -q -- '--mtp' && MTP="--mtp"
     [ -n "$MTP" ] || echo "warning: this optiq build has no --mtp; serving without MTP" >&2
-    set -- "$OPTIQ" serve --model "$MODEL" --host 127.0.0.1 --port "$PORT" $MTP $EXTRA
+    set -- "$OPTIQ" serve --model "$MODEL" --host 127.0.0.1 --port "$listen" $MTP \
+      --prompt-cache-bytes "$CACHE_BYTES" $EXTRA
   else
-    set -- "$VENV/bin/python" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" $EXTRA
+    set -- "$VENV/bin/python" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$listen" \
+      --prompt-cache-bytes "$CACHE_BYTES" $EXTRA
+  fi
+  if [ "$IDLE" != 0 ]; then
+    mkdir -p "$(dirname "$FRONT")"; cp "$BIN/llm_on_demand.py" "$FRONT"
+    # The server's own Python: a version manager's python3 shim may not run in a login agent.
+    local py="$VENV/bin/python"
+    [ "$ENGINE" = optiq ] && py="$(sed -n '1s/^#! *//p' "$OPTIQ")"
+    [ -x "$py" ] || py=/usr/bin/python3
+    set -- "$py" "$FRONT" --port "$PORT" --idle "$IDLE" -- "$@"
   fi
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>'
@@ -68,7 +85,15 @@ write_agent() {
   } > "$PLIST"
 }
 
-start() { launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL"; }
+# Unload first: launchd keeps the old command of a loaded agent, so a restart alone would ignore the new plist.
+start() {
+  stop
+  for _ in $(seq 1 40); do   # bootout returns before the old job is gone, and bootstrap fails until then
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null && return 0
+    sleep 0.5
+  done
+  echo "launchd did not accept $PLIST" >&2; return 1
+}
 stop() { launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; }
 
 wait_ready() {
@@ -112,7 +137,7 @@ bridge() {
 case "${1:-}" in
   setup)
     [ "$ENGINE" = optiq ] && uv tool install --force "mlx-optiq==$OPTIQ_VERSION"
-    download "$MODEL"; stop; write_agent; start; bridge; bench ;;
+    download "$MODEL"; write_agent; start; bridge; bench ;;
   start) write_agent; start; wait_ready && echo "up on :$PORT" ;;
   bridge) bridge ;;
   stop) stop; echo stopped ;;
