@@ -1,7 +1,9 @@
 #!/bin/bash
 # Fresh-developer check: install into a throwaway HOME that already has agent rules, verify the
 # tools answer, uninstall, and require every pre-existing file to be byte-identical afterwards.
-#   scripts/check-fresh-install.sh [--keep] [--like-new-mac]
+#   scripts/check-fresh-install.sh [--keep] [--like-new-mac] [--with-websearch]
+# --with-websearch also sets up local web search, runs one live search (needs the internet) and checks the
+# on-demand SearXNG exits when idle and uninstall removes it.
 # Reuses this machine's uv package cache. --like-new-mac also hides every Python except macOS's own
 # /usr/bin/python3 (3.9) and starts uv with no Python of its own, so uv must fetch 3.12 as on a new Mac.
 set -euo pipefail
@@ -23,7 +25,7 @@ if [[ "$NEWMAC" == 1 ]]; then
     echo "like a new Mac: python3 is $(python3 --version 2>&1); uv has no Python yet"
 fi
 export HOME="$T"
-unset AGENTIC_MEDIA_HOME AGENTIC_LLM_HOME AGENTIC_STATE_DIR AGENTIC_USAGE_DIR CODEX_HOME GROK_HOME
+unset AGENTIC_SEARXNG_HOME AGENTIC_SEARXNG_URL AGENTIC_SEARXNG_PORT AGENTIC_MEDIA_HOME AGENTIC_LLM_HOME AGENTIC_STATE_DIR AGENTIC_USAGE_DIR CODEX_HOME GROK_HOME
 mkdir -p "$T/.claude" "$T/.codex" "$T/.gemini"
 printf '# My Claude rules\nKeep this line.\n' > "$T/.claude/CLAUDE.md"
 printf '# Codex rules\r\nWindows line endings.\r\n' > "$T/.codex/AGENTS.md"
@@ -41,6 +43,8 @@ grep -q 'Sample passed' "$T/install.log" || fail "installed sample"
 grep -q 'Commands are not on PATH' "$T/install.log" || fail "missing PATH was not explained"
 grep -q 'Model runtime is disabled' "$T/install.log" || fail "core install did not report optional models"
 [[ ! -e "$T/.local/share/agentic-llm" ]] || fail "plain setup installed the model runtime"
+[[ ! -e "$T/.local/share/agentic-searxng" ]] || fail "plain setup installed web search"
+grep -q 'with-websearch' "$T/install.log" || fail "plain setup did not mention web search"
 grep -q 'local-agent-tools:begin' "$T/.claude/CLAUDE.md" || fail "rules block missing (claude)"
 grep -q 'Keep this line.' "$T/.claude/CLAUDE.md" || fail "user rules lost (claude)"
 grep -q $'\r$' "$T/.codex/AGENTS.md" || fail "CRLF not preserved (codex)"
@@ -54,10 +58,21 @@ grep -q $'\r$' "$T/.codex/AGENTS.md" || fail "CRLF not preserved (codex)"
 [[ -f "$T/.claude/skills/local-agent-tools/SKILL.md" ]] || fail "claude skill mirror missing"
 grep -q /opt/other/tool "$T/Library/LaunchAgents/com.local.agentic-ready.plist" || fail "foreign login agent changed"
 "$ROOT/install.sh" > "$T/install2.log" 2>&1 || fail "repeat install"
+if [[ " $* " == *' --with-websearch '* ]]; then
+    "$ROOT/install.sh" --with-websearch > "$T/install3.log" 2>&1 || { tail -5 "$T/install3.log"; fail "web search install"; }
+    "$T/.local/bin/agentic-ready" 2>&1 | grep -q 'starts it on demand' || fail "agentic-ready does not see web search"
+    export AGENTIC_SEARXNG_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+    AGENTIC_SEARXNG_IDLE=15 "$T/.local/bin/agentic-media" websearch "python release notes" --limit 3 > "$T/websearch.json" \
+        || { cat "$T/websearch.json"; fail "websearch"; }
+    grep -q '"url"' "$T/websearch.json" || { cat "$T/websearch.json"; fail "websearch returned no results"; }
+    sleep 25
+    [[ ! -e "$T/.local/share/agentic-searxng/searxng.pid" ]] || fail "SearXNG still running after its idle time"
+fi
 
 "$ROOT/install.sh" --uninstall > "$T/uninstall.json" || fail "uninstall"
 [[ ! -e "$T/.local/bin/agentic-media" ]] || fail "launcher left behind"
 [[ ! -e "$T/.agents/skills/local-agent-tools" ]] || fail "skill left behind"
+[[ ! -e "$T/.local/share/agentic-searxng" ]] || fail "web search left behind"
 for f in .claude/CLAUDE.md .codex/AGENTS.md .agents/skills/my-own-skill/SKILL.md \
          .agents/skills/changelog/changelog_render.py Library/LaunchAgents/com.local.agentic-ready.plist; do
     after_line="$(cd "$T" && shasum "./$f")"
