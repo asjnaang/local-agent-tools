@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 STAND_IN = r'''
-import http.server, json, os, sys, time
+import http.server, json, os, socketserver, sys, time
 open(sys.argv[2], 'a').write(f'{os.getpid()}\n')
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -30,6 +30,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b'%x\r\n%s\r\n' % (len(w), w)); self.wfile.flush(); time.sleep(0.6)
             self.wfile.write(b'0\r\n\r\n'); return
         time.sleep(body.get('sleep', 0)); self.send(json.dumps({'echo': body, 'auth': self.headers.get('Authorization')}).encode())
+http.server.HTTPServer.server_bind = socketserver.TCPServer.server_bind  # no name lookup: slow on CI runners
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
 '''
 
@@ -131,6 +132,25 @@ class OnDemand(unittest.TestCase):
         self.assertEqual(r.read1(100), b'one')
         self.assertLess(time.time() - began, 0.5)
         self.assertEqual(r.read(), b'two')
+
+    def test_listens_at_once_when_name_lookup_is_slow(self):
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        slow = ("import runpy, socket, sys, time; socket.getfqdn = lambda *a: time.sleep(30); sys.argv = sys.argv[1:]; "
+                "runpy.run_path(sys.argv[0], run_name='__main__')")
+        front = subprocess.Popen([sys.executable, '-c', slow, str(ROOT / 'bin/llm_on_demand.py'), '--port', str(port),
+                                  '--state', str(self.dir / 'other.json'), '--', 'true', '{port}'],
+                                 stderr=subprocess.DEVNULL)
+        self.addCleanup(front.wait)
+        self.addCleanup(front.terminate)
+        end = time.time() + 15
+        while time.time() < end:
+            try:
+                return socket.create_connection(('127.0.0.1', port), 1).close()
+            except OSError:
+                time.sleep(0.1)
+        self.fail('not listening while the name lookup hangs')
 
     def test_a_crash_is_an_error_and_the_next_request_recovers(self):
         self.assertEqual(self.call('POST', '/v1/x', {'die': 1})[0], 502)

@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import signal
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -217,6 +218,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
+
+    def server_bind(self):
+        # HTTPServer looks up its own name between taking the port and listening: with slow DNS the port is dead
+        # that long, and nothing here uses the name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def main(argv=None):
