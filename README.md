@@ -286,7 +286,8 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
 - **Model server for ask-local and the UI agents**: anything OpenAI-compatible on loopback
   works (LM Studio :1234, Ollama :11434, llama.cpp or `mlx_lm.server` :8080).
   `scripts/local-sidekick.sh setup` sets one up with MLX (downloads the model for your RAM
-  and installs a login agent: run it only if you want that). Then
+  and installs a login agent: run it only if you want that). The model loads with the first
+  request and leaves memory after 15 idle minutes (`SIDEKICK_IDLE=0` keeps it loaded). Then
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
 - **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,
   SGLang, Ollama, LM Studio, OptiQ and the rest in the layer where each works, with setups
