@@ -62,6 +62,19 @@ class EyesRoutingTests(unittest.TestCase):
         self.assertEqual(self.route('org/Text-4bit', down=True), (None, 'org/Text-4bit'))
 
 
+class AppNotesTests(unittest.TestCase):
+    """The model gets built-in notes only for an app the page is known to be; --hint is always passed on."""
+    def test_vs_code_notes_only_on_a_vs_code_page(self):
+        mod = load()
+        self.assertEqual(mod.notes({'app': ''}, None), '')
+        self.assertEqual(mod.notes({'status': []}, None), '')  # the page state could not be read
+        self.assertEqual(mod.notes({'app': ''}, 'Tabs are at the bottom.'), '\nApp notes: Tabs are at the bottom.')
+        told = mod.notes({'app': 'vscode'}, 'Tabs are at the bottom.')
+        self.assertIn('This is VS Code.', told)
+        self.assertTrue(told.endswith(' Tabs are at the bottom.'))
+        self.assertIn("'.monaco-workbench'", mod.PAGE)
+
+
 class MenuShieldTests(unittest.TestCase):
     """A VS Code click blocked by the open-menu shield is retried once after Escape; other failures are not."""
     def run_with(self, first_err):
