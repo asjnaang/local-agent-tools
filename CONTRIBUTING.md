@@ -62,8 +62,8 @@ work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3
 4. **Safety**: installers never overwrite user files, never start services, never download
    weights, never change agent permissions by default. Local-model calls stay on loopback.
    Nothing executes model output.
-5. **Docs**: update the README or the skill a user would read, and add a line to
-   `CHANGELOG.md` under Unreleased.
+5. **Docs**: update the README or the skill a user would read, and add your changelog
+   entry as its own file, `changelog.d/<topic>.md` (see `changelog.d/README.md`).
 
 ## Improving the tools from real use
 

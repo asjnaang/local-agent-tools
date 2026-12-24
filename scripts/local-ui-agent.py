@@ -3,6 +3,7 @@
 
     scripts/local-ui-agent.py android --serial emulator-5556 --package com.android.settings \
         --goal "Open About emulated device" --expect 'Android version'
+    scripts/local-ui-agent.py ready --pid 4242 --expect 'sample . build.gradle' --trust-folder ~/code/sample
     scripts/local-ui-agent.py mac --bundle-id com.apple.calculator --goal "Compute 12 x 7" --expect '84'
     scripts/local-ui-agent.py android --serial S --scenarios scenarios.json --json results.json
 
@@ -13,6 +14,9 @@ passes only when --expect (a regex) matches the visible text, checked by this sc
 model's claim. Taps on labels matching --deny are refused; typing into password, token, card or PIN
 fields is always refused. Web pages use scripts/local-web-agent.py (same rules, agent-browser driver);
 Electron apps such as VS Code are web pages too (references/computer-use.md).
+
+`ready` uses no model: it clears the known startup dialogs of an IDE you just launched (STARTUP below) until
+--expect matches a window's title or text. Exit 0 ready, 1 not ready in time, 3 a person must look.
 """
 import argparse
 import json
@@ -28,7 +32,7 @@ import llm_client  # noqa: E402  loopback-only client and robust reply parsing
 
 DENY = (r'\b(delete|remove|erase|reset|uninstall|clear (data|storage|cache)|force stop|format|factory|'
         r'sign ?(in|out|up)|log ?(in|out)|register|buy|pay|checkout|purchase|submit|send|install|update now|'
-        r'allow|grant|turn off|power off|restart|shut ?down)\b')
+        r'allow|grant|trust|turn off|power off|restart|shut ?down)\b')
 SECRET = r'password|passwd|\bpw\b|secret|token|api.?key|card number|cvv|cvc|\botp\b|\bpin\b|AXSecureTextField'
 VISION = os.environ.get('NATIVE_VISION', os.path.join(os.environ.get('AGENTIC_MEDIA_HOME') or os.path.expanduser('~/.local/share/agentic-media'), 'bin/native-vision'))
 SYSTEM = ('You operate an app through a numbered list of its on-screen elements to reach a goal. Reply with '
@@ -49,6 +53,41 @@ def adb_text(value):
 
 def run(argv, timeout=60):
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+
+
+# Startup dialogs `ready` may answer: (name, text that identifies the dialog, the one button it presses). All were read
+# from real windows. Signing in, accepting terms, sending data and installing are never on this list.
+STARTUP = [('trust', r"Trust all projects in '", 'Trust Project'),
+           ('sign-in', r'Sign in to Android Studio', 'Skip for now'),
+           ('usage data', r'Allow Google to collect usage data', "Don't send")]
+
+
+def plain(text):
+    return text.replace('\u2019', "'")
+
+
+def startup_dialog(text):
+    return next((d for d in STARTUP if re.search(d[1], plain(text))), None)
+
+
+def button(items, label):
+    """The button with exactly this label: "Trust Project" is not "Trust Project and Install"."""
+    pattern = rf'AXButton (?:\({re.escape(label)}\)|"{re.escape(label)}")(?: \[|$)'
+    return next((it for it in items if re.match(pattern, plain(it['line']))), None)
+
+
+def trusts_only(text, folder, command):
+    """The dialog shows folder names, not paths. The parent's name must match, and the folder itself must be named by
+    the dialog or be an argument of the running app."""
+    if not folder:
+        return False
+    given = os.path.abspath(os.path.expanduser(folder))
+    path = os.path.realpath(os.path.expanduser(folder))
+    own, parent = os.path.basename(path), os.path.basename(os.path.dirname(path))
+    parents = re.findall(r"Trust all projects in '([^']+)' folder", plain(text))
+    owns = re.findall(r"Add IDE and '([^']+)' folders", plain(text))
+    opened = any(re.search(r'(^|\s)' + re.escape(f) + r'/?(\s|$)', command) for f in (given, path))
+    return bool(parents) and all(p == parent for p in parents) and (all(o == own for o in owns) if owns else opened)
 
 
 class Android:
@@ -148,7 +187,7 @@ class Mac:
 
     def __init__(self, args):
         self.bundle, self.session = args.bundle_id, f'local-ui-{os.getpid()}'
-        self.pid, self.ocr, self.pid_arg, self.window_arg = None, args.ocr, args.pid, args.window
+        self.pid, self.window, self.ocr, self.pid_arg, self.window_arg = None, None, args.ocr, args.pid, args.window
         self.shot = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'local-ui-{os.getpid()}.png')
 
     def call(self, tool, payload):
@@ -161,24 +200,44 @@ class Mac:
             self.pid = self.pid_arg
         else:
             self.pid = self.call('launch_app', {'bundle_id': scenario.get('bundle_id', self.bundle)})['pid']
-        windows = self.call('list_windows', {'pid': self.pid})['windows']
+        windows = self.windows()
+        for _ in range(20):  # an app that is still starting has no window yet
+            if windows or self.window_arg:
+                break
+            time.sleep(0.5)
+            windows = self.windows()
+        if not (windows or self.window_arg):
+            sys.exit(f'process {self.pid} has no window on screen')
+        # A startup dialog that is already open is read as a popup, never taken for the main window.
+        dialogs = [w['window_id'] for w in windows if len(windows) > 1 and w['window_id'] != self.window_arg
+                   and startup_dialog(self.read_tree(w['window_id'])[1])]
+        windows = [w for w in windows if w['window_id'] not in dialogs] or windows
         self.window = self.window_arg or windows[0]['window_id']
         if scenario.get('fresh'):  # clear what the last task left (Calculator keeps its display across launches)
             for _ in range(2):
                 self.call('press_key', {'pid': self.pid, 'window_id': self.window, 'key': 'escape'})
         self.known = {w['window_id'] for w in windows}  # windows opened later (popups, dialogs) are read too
 
-    def popups(self):
-        windows = self.call('list_windows', {'pid': self.pid}).get('windows', [])
-        return [w['window_id'] for w in windows if w['window_id'] not in self.known and w.get('is_on_screen', True)]
+    def windows(self):
+        """Windows on screen. A starting JVM also lists hidden placeholders; reading one takes up to 17 s."""
+        found = self.call('list_windows', {'pid': self.pid}).get('windows', [])
+        self.exist = {w['window_id'] for w in found}  # also those on another desktop
+        return [w for w in found if w.get('is_on_screen', True)]
 
-    def read_tree(self, window):
-        payload = {'pid': self.pid, 'window_id': window, 'include_screenshot': False}
+    def popups(self):
+        listed = [w['window_id'] for w in self.windows()]
+        if self.window not in self.exist and listed and not self.window_arg:  # the main window (a splash) was replaced
+            self.window = next((w for w in listed if w in self.known), listed[0])
+        return [w for w in listed if w not in self.known and w != self.window]
+
+    def read_tree(self, window, **options):
+        payload = {'pid': self.pid, 'window_id': window, 'include_screenshot': False, **options}
         state = self.call('get_window_state', payload)
         if len(re.findall(r'^\s*-?\s*\[\d+\]', state.get('tree_markdown', ''), re.M)) < 6:
             time.sleep(1)  # Java/Swing apps (Android Studio) build their accessibility tree on the first query
             state = self.call('get_window_state', payload)
         tree = state.get('tree_markdown', '')
+        self.partial = bool(state.get('truncated') or not tree or 'PARTIAL TREE' in tree)
         items = [dict(n=int(m.group(1)), win=window, snap=state.get('snapshot_id'), line=m.group(2)[:110],
                       secret='AXSecureTextField' in m.group(2))
                  for m in re.finditer(r'^\s*-?\s*\[(\d+)\]\s*(.*)$', tree, re.M)]
@@ -262,6 +321,81 @@ class Mac:
             self.call('end_session', {})
 
 
+def ready(drv, args):
+    """Answer known startup dialogs until --expect matches and stays for --hold seconds. Returns the exit code."""
+    start, matched, pressed, still = time.time(), None, {}, {}
+    drv.pid, others = args.pid, set()
+    command = run(['ps', '-ww', '-o', 'command=', '-p', str(args.pid)]).stdout
+
+    def say(text):
+        print(f'  {time.time() - start:5.1f} s {text}', flush=True)
+
+    def stop(window, why, items):
+        labels = [it['line'].split(' [')[0] for it in items if it['line'].startswith('AXButton')]
+        shot = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'local-ui-ready-{os.getpid()}.png')
+        drv.call('get_window_state', {'pid': drv.pid, 'window_id': window['window_id'], 'screenshot_out_file': shot})
+        if os.path.exists(shot):
+            os.chmod(shot, 0o600)
+            run(['sips', '-Z', '800', shot])
+        say(f"NEEDS A PERSON: {why}. Window {window.get('title')!r}, buttons: {', '.join(labels[:12]) or 'none'}"
+            + (f'. Screenshot: {shot}' if os.path.exists(shot) else ''))
+        return 3
+
+    while matched or time.time() - start < args.timeout:  # a match near the end still gets its --hold time
+        try:
+            os.kill(drv.pid, 0)
+        except ProcessLookupError:
+            say('the app has exited')
+            return 1
+        hit, blocked = None, False
+        others.clear()
+        for window in drv.windows():
+            wid, title = window['window_id'], window.get('title') or ''
+            if title == 'splash':
+                continue
+            items, text = drv.read_tree(wid, timeout_ms=5000)
+            known = startup_dialog(text)
+            if known:
+                name, _, label = known
+                blocked, target = True, button(items, label)
+                if not target:  # the tree of a Java dialog arrives in parts
+                    if not drv.partial and time.time() - still.setdefault(wid, ('', time.time()))[1] > args.patience:
+                        return stop(window, f'the {name} dialog has no "{label}" button', items)
+                    continue
+                if name == 'trust' and drv.partial:
+                    continue  # judge the folder only on the whole dialog
+                if name == 'trust' and not trusts_only(text, args.trust_folder, command):
+                    return stop(window, 'the trust dialog does not name the folder given with --trust-folder', items)
+                if pressed.get(wid, 0) == 3:
+                    return stop(window, f'the {name} dialog stayed open after 3 presses', items)
+                pressed[wid] = pressed.get(wid, 0) + 1
+                problem = drv.act('tap', target, '')
+                say(f'{name}: pressed "{label}"' + (f' FAILED {problem}' if problem else ''))
+                continue
+            found = re.search(args.expect, f'{title}\n{text}', re.M)
+            if found:
+                hit = found.group(0)[:100]
+            elif not drv.partial and any(it['line'].startswith('AXButton') for it in items):
+                others.add(title or 'untitled')
+                seen = still.get(wid)
+                if not seen or seen[0] != text:
+                    still[wid] = (text, time.time())
+                elif time.time() - seen[1] > args.patience:
+                    return stop(window, f'unknown window, unchanged for {args.patience:g} s', items)
+        if hit and not blocked:
+            matched = matched or time.time()
+            if time.time() - matched >= args.hold:
+                say(f'READY: {hit}' + (f" (also open: {', '.join(sorted(others))})" if others else ''))
+                return 0
+        else:
+            matched = None
+        time.sleep(0.5)
+    seen = ', '.join(w.get('title') or 'untitled' for w in drv.windows())
+    say(f'NOT READY: /{args.expect}/ not found in {args.timeout:g} s. ' + (f'On screen: {seen}' if seen else
+        'No window on screen: the app may have frozen while starting; start it again'))
+    return 1
+
+
 def refusal(result):
     """A cua-driver refusal code, or '' when the action was delivered. The driver reports it in status or in effect."""
     if result.get('status') == 'refused' or result.get('effect') == 'refused':
@@ -334,11 +468,11 @@ def scenario_run(drv, sc, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('driver', choices=['android', 'mac'])
+    ap.add_argument('driver', choices=['android', 'mac', 'ready'])
     ap.add_argument('--serial', help='adb serial (android)')
     ap.add_argument('--package', help='app to launch first (android)')
     ap.add_argument('--bundle-id', help='app to launch (mac)')
-    ap.add_argument('--pid', type=int, help='attach to this running app instead of launching (mac)')
+    ap.add_argument('--pid', type=int, help='attach to this running app instead of launching (mac, ready)')
     ap.add_argument('--window', type=int, help='window id when the app has several (mac)')
     ap.add_argument('--ocr', choices=['auto', 'on', 'off'], default='auto',
                     help='mac: add on-device OCR text boxes when the accessibility tree is near empty (Java/Swing '
@@ -353,7 +487,19 @@ def main():
     ap.add_argument('--max-lines', type=int, default=80, help='elements sent to the model per step')
     ap.add_argument('--settle', type=float, default=1.0)
     ap.add_argument('--json', help='write results here')
+    ap.add_argument('--trust-folder', help='ready: press "Trust Project" only when the dialog names this folder')
+    ap.add_argument('--timeout', type=float, default=90, help='ready: give up after this many seconds')
+    ap.add_argument('--hold', type=float, default=5, help='ready: --expect must stay matched this long (late dialogs)')
+    ap.add_argument('--patience', type=float, default=15, help='ready: report an unknown window unchanged this long')
     args = ap.parse_args()
+    if args.driver == 'ready':
+        if not (args.pid and args.expect):
+            ap.error('ready needs --pid and --expect')
+        drv = Mac(args)
+        try:
+            return ready(drv, args)
+        finally:
+            drv.close()
     if args.scenarios:
         with open(args.scenarios) as fh:
             scenarios = [s for s in json.load(fh) if not args.only or any(o in s.get('name', '') for o in args.only)]

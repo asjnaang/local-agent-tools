@@ -5,6 +5,7 @@ never committed) and fails on any regression against a reference run.
 
 | Suite | What it checks | Needs | Typical run |
 | --- | --- | --- | --- |
+| `checkup.py` | All of the above that needs nothing extra, plus this machine's hardware, models and tools; writes `temp/benchmarks/report.html` with suggestions (`agentic-checkup`) | nothing | ~1 min |
 | `efficiency` | Tokens our tools return on fixtures; every fact kept | nothing | seconds |
 | `savings.py` | Tokens read without the tools against with them, realistic tasks; facts kept | nothing | ~1 s |
 | `cost.py` | The savings tasks in dollars; recorded sessions priced; paired live runs (pass rate, turns, $ per task) | an API key for `live` only | ~1 s (`live`: minutes, spends up to `--budget`) |

@@ -97,6 +97,10 @@ class ContextEstimate(unittest.TestCase):
             ok = run(8192)
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertIn('fits', json.loads(ok.stdout)['summary'])
+            for bad in (0, -1):
+                refused = run(bad)
+                self.assertEqual(refused.returncode, 2)
+                self.assertIn('--context', refused.stderr)
             missing = subprocess.run([sys.executable, str(ROOT / 'bin/llm.py'), 'doctor', '--context', '10',
                                       '--model', 'nobody/missing'], capture_output=True, text=True)
             self.assertIn('not downloaded', json.loads(missing.stdout)['error'])

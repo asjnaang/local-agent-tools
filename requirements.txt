@@ -1,2 +1,2 @@
 pypdfium2>=5.15,<6
-Pillow>=11,<13
+Pillow>=13,<14
