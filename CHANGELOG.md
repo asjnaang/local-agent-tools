@@ -270,6 +270,8 @@
   says what each step is for before asking, shows paths as `~/...`, and lists each agent
   instructions file with what will happen to it. Installer output no longer prints raw JSON
   (`--check` still does); `--plan` and the one-click install use the same summaries.
+- The installer adds the `model-scout` skill. Before, it installed only the `agentic-scout` command, so the link to the skill in `local-agent-tools` led nowhere.
+- `token-retro` reports no longer have a 15-line limit, which was too short for the items they must cover.
 
 ## 0.1.0 - first public release
 
