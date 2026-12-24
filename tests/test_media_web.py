@@ -343,6 +343,24 @@ class WebSearchTest(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(int((home / 'pid').read_text()), 0)
 
+    def test_a_slow_name_lookup_does_not_delay_the_server(self):
+        # HTTPServer, which werkzeug builds on, looks up the name of 127.0.0.1 before it listens: seconds on some networks.
+        home, port, env = self.stand_in((ROOT / 'bin/searxng_serve.py').read_text())
+        fakes = {'searx/webapp.py': 'import socket, time\n'
+                                    'socket.getfqdn = lambda name="": time.sleep(8) or name\n'
+                                    'def app(environ, start_response):\n'
+                                    '    start_response("200 OK", [("Content-Type", "application/json")])\n'
+                                    '    return [open(__file__ + ".json", "rb").read()]\n',
+                 'searx/webapp.py.json': SEARXNG,
+                 'werkzeug/serving.py': 'from wsgiref.simple_server import make_server as make\n'
+                                        'def make_server(host, port, app, threaded): return make(host, port, app)\n'}
+        for name, text in fakes.items():
+            (home / 'searxng' / name).parent.mkdir(parents=True, exist_ok=True)
+            (home / 'searxng' / name).write_text(text)
+        code, out, _ = self.search('deploy', url=f'http://127.0.0.1:{port}',
+                                   extra={**env, 'AGENTIC_SEARXNG_WAIT': '5', 'AGENTIC_SEARXNG_IDLE': '2'})
+        self.assertEqual(code, 0, f'{out}\n{(home / "serve.log").read_text()}')
+
     def test_parallel_first_searches_start_one_server(self):
         from concurrent.futures import ThreadPoolExecutor
         home, port, env = self.stand_in(
