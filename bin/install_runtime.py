@@ -217,6 +217,7 @@ def main():
                                     + repr(str(runtime / 'bin' / module)) + '] + sys.argv[1:])\n').encode()
         context_launchers.append(context_launcher)
     assets[runtime / 'bin/harnesses.py'] = (ROOT / 'bin/harnesses.py').read_bytes()  # agent-setup check
+    assets[runtime / 'bin/folder_inspect.py'] = (ROOT / 'bin/folder_inspect.py').read_bytes()  # agentic-guard inspect
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
     # agent-setup init reads templates relative to its runtime copy (runtime/templates/project).
     for item in sorted((ROOT / 'templates/project').glob('*.md')):

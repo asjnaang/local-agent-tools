@@ -103,6 +103,30 @@
       "source": "https://git-scm.com/docs/githooks"
     },
     {
+      "id": "agentic-guard",
+      "purpose": "Before git or an agent runs in a folder you were sent: list what it would execute with no install step (inspect DIR); also the large-read hook",
+      "profiles": [
+        "core"
+      ],
+      "executables": [
+        "agentic-guard"
+      ],
+      "requires": [
+        "agentic-guard"
+      ],
+      "aliases": [
+        "inspect",
+        "sent repo",
+        "untrusted folder",
+        "git hooks",
+        "mcp server",
+        "take-home",
+        "supply chain"
+      ],
+      "recipe": "code.md",
+      "source": "https://git-scm.com/docs/git-config"
+    },
+    {
       "id": "agentic-run",
       "purpose": "Run tests builds or logs with full output on disk and a bounded summary",
       "profiles": [
@@ -143,7 +167,10 @@
         "usage",
         "retro",
         "token review",
-        "agent-usage"
+        "agent-usage",
+        "secrets",
+        "api key",
+        "rotate keys"
       ],
       "recipe": "benchmark.md",
       "source": "https://docs.python.org/3/library/json.html"
@@ -207,7 +234,15 @@
       ],
       "recipe": "data.md",
       "source": "https://github.com/mikefarah/yq",
-      "identity": {"argv": ["--help"], "contains": ["mikefarah", "--yaml-fix-merge-anchor-to-spec"]},
+      "identity": {
+        "argv": [
+          "--help"
+        ],
+        "contains": [
+          "mikefarah",
+          "--yaml-fix-merge-anchor-to-spec"
+        ]
+      },
       "formula": "yq"
     },
     {
@@ -855,7 +890,10 @@
       "aliases": [
         "mlx",
         "compact",
-        "local llm"
+        "local llm",
+        "context fit",
+        "kv cache",
+        "memory"
       ],
       "recipe": "intelligence.md",
       "source": "https://github.com/ml-explore/mlx-lm"

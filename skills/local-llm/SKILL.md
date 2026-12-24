@@ -24,6 +24,10 @@ The `local-llm` MCP (`iterate`, `chat`) works for any agent: its built-in text s
 "Codex" because the pinned upstream server is written for Codex. Read it as "you".
 
 Run `agentic-llm doctor` and `agentic-llm roster --task TASK` before generation.
+Before a long context, `agentic-llm doctor --context N [--model ID]` says whether N tokens fit Metal's
+working set (weights, KV cache of full-attention layers, one prefill chunk's attention; 16-bit KV unless you pass
+`--kv-bits`); exit 1 means it does not fit, so cut the input or the context first. Other activations (about 1.5 GiB
+on the default model) are not counted: leave that headroom.
 The roster at [llm-roster.json](../local-agent-tools/references/llm-roster.json)
 discloses model IDs and RAM floors. Doctor reports availability, not answer
 quality. Use the task's recommended ID only when its snapshot is present.
@@ -54,7 +58,8 @@ weights.
 
 Memory is shared with emulators and other agents. A resident text model may already answer on
 127.0.0.1:8080 (`local-llm` MCP, `optiq serve`, started by `local-sidekick.sh`): use it for text
-work and never load a second text model. Eyes (~19 GB) and `watch` (~22 GB per clip) load more weights;
+work and never load a second text model. It loads with the first request and is stopped after 15 idle
+minutes, so a first call that waits for the load is not a hang. Eyes (~19 GB) and `watch` (~22 GB per clip) load more weights;
 both refuse when that would push the Mac into swap and say what holds the memory (emulators, the
 resident model). Then batch the visual checks, close idle emulators or ask the user; do not retry in
 a loop. A resident model shown as mostly compressed or swapped answers its first call slowly while it
