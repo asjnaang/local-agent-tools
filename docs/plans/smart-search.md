@@ -182,6 +182,24 @@ None requested (owner, 2026-12-21).
 | Embeddings measured or left with the Mac command | Not measured here (no route to Hugging Face); `embed_eval.py` built and tested against a fake server; exact Mac commands in Left for later | left (item 4) |
 | `agentic-code search` beats the rg route with fewer tokens; name traps first | `record.py search --base origin/ui-suite-on-main`: 40/51 against 1/51, 15,707 against 863,189 tokens; both name traps rank 1; meaning traps 0/3 | done (item 2) |
 
+### Embeddings against keyword search (2026-12-24, 64 GB Mac)
+Four passes (two runs of `--repeat 2`), identical each time, so the spread is 0. Cases found, of 51:
+
+| Route | History (46) | Name (2) | Meaning (3) | All |
+| --- | --- | --- | --- | --- |
+| keyword (shipped) | 38 | 2 | 0 | 40 |
+| vector | 33 | 1 | 2 | 36 |
+| hybrid | 38 | 2 | 2 | 42 |
+
+Hybrid adds `trap meaning sniff` and `trap meaning clip` and loses no case keyword finds: fusion earns a PR. The gain is
+two of three meaning cases, and none of the 46 history cases, so that PR should add meaning cases first and show that the
+gain holds. It must also count the cost: a running embedding server and vectors for every definition.
+
+Setup: Qwen3-Embedding-0.6B as the MLX 8-bit build on `omlx serve` (loopback), because the Q8_0 GGUF named below was not on
+the machine; both are 8-bit builds of the same model. Corpus: `bin/` and `scripts/` at the suite's pinned commit, for both
+the index and the text. `embed_eval.py` on this branch still reads the live tree; the measurement used the version that
+reads the pinned commit (open in pull request 13), and the live tree gave the same scores.
+
 ## Left for later
 - A real SearXNG on this host: no Docker daemon, and installing SearXNG from source was refused by this host's safety
   check; a real web page: this host's network refuses them. Both are in the Mac sanity list.
@@ -191,8 +209,8 @@ None requested (owner, 2026-12-21).
 - A `savings.py` row ("find the code for a described behaviour") and the README headline numbers: regenerate on the
   Mac, where every row runs (this host lacks ast-grep and the browser rows), so the published total stays true.
 - `websearch` in the rules block every agent reads: only after a live SearXNG run on the Mac shows it works.
-- Run the embedding measurement on the Mac, twice, and ship fusion only if `hybrid` beats `keyword` by more than the
-  spread and loses no case:
+- Fusion: measured 2026-12-24 (see Results), it earns its own pull request. The rule was: ship it only if `hybrid` beats
+  `keyword` by more than the spread and loses no case. Command:
   `llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --port 8090` (flags from a Qwen3-Embedding
   discussion on Hugging Face, checked 2026-12-21), then
   `python3 benchmarks/search/embed_eval.py --url http://127.0.0.1:8090/v1 --model qwen3-embedding --repeat 2`.

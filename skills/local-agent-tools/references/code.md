@@ -88,7 +88,7 @@ is not proof of no secrets. No hooks or external uploads are set up by this pack
 
 Keys that already reached a model: `agentic-usage secrets --since YYYY-MM-DD` reads what Claude Code, Codex and Grok
 sessions sent (messages, tool inputs and results; default the last 30 days) and lists session, file, line and rule,
-never the key. Exit 1 means a key went to a cloud model: tell the user which keys to rotate at their provider. It
+never the key. Exit 1 means a key went to a cloud model, or to one it cannot place as local: tell the user which keys to rotate at their provider. It
 uses the same key patterns as `agentic-leaks`; a key split across lines or inside an image is missed.
 
 A folder or repository someone sent you (a zip, a copied checkout, a take-home task): before running git, an agent
