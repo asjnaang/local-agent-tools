@@ -93,6 +93,12 @@ def core_checks():
         add('on-device models', True, 'Runtime installed; check weights and memory when needed.', status='optional')
     else:
         add('on-device models', True, 'Model runtime is disabled; core tools need no weights.', status='optional')
+    searxng = Path(os.environ.get('AGENTIC_SEARXNG_HOME', HOME / '.local/share/agentic-searxng'))
+    if (searxng / '.venv/bin/python').is_file() and (searxng / 'bin/searxng_serve.py').is_file():
+        add('web search', True, 'Local SearXNG installed; agentic-media websearch starts it on demand.', status='optional')
+    else:
+        add('web search', True, 'Not set up (optional): ./install.sh --with-websearch in local-agent-tools.',
+            status='optional')
     return rows
 
 

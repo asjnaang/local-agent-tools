@@ -16,7 +16,8 @@ Web search: `agentic-media websearch "QUERY"` asks a local SearXNG and returns u
 title, URL, a 240-character snippet and the engines that found it; one page under several addresses
 (http/https, www, tracking parameters, a fragment) shows once with `addresses`, and failed engines are
 named in `failed_engines`. On a saved 24-result response it returns 812 tokens against 5,536 for the raw JSON.
-Then `web URL` reads the one page you need. It needs SearXNG running locally with JSON on (`search: formats:
+Then `web URL` reads the one page you need. After `./install.sh --with-websearch` it starts its own SearXNG
+when needed (about 3 s; it stops when idle). Otherwise it needs a SearXNG with JSON on (`search: formats:
 [html, json]` in its settings.yml) at `AGENTIC_SEARXNG_URL` (default `http://127.0.0.1:8888`); a non-local
 instance is refused unless `AGENTIC_SEARXNG_ALLOW_REMOTE=1`. `--time-range day|month|year`, `--language`.
 Quotes: `agentic-media quote-check "QUOTE" URL [URL ...]` says whether a quote is word for word in each page
