@@ -44,7 +44,7 @@ scope, check the other records for the same problem from another harness or repo
    For an item chosen by share (input 2), the real check is the share itself: note the
    before value in the `improvements` row description and recheck it a week later.
 4. Keep: commit with a plain message, append a `keep` row to the `improvements` log, add a
-   `CHANGELOG.md` line under Unreleased, mark the field report `fixed: <commit>`, run
+   `changelog.d/<topic>.md` entry, mark the field report `fixed: <commit>`, run
    `install.sh`.
    Revert: `git restore` the change, append a `discard` row with the reason. Never weaken a
    test or the evaluator to get a keep.

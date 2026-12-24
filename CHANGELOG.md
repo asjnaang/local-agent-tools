@@ -1,5 +1,7 @@
 # Changelog
 
+Entries not yet folded in are in `changelog.d/`.
+
 ## Unreleased
 
 - New `agentic-ui-agent ready --pid N --expect REGEX [--trust-folder DIR]`: clears the startup dialogs of an Android Studio or IntelliJ you just launched (trust project, usage data, sign in) without a model, and says when the IDE is ready. It presses only known buttons in known dialogs, trusts only the folder you name, and stops with the title, buttons and a screenshot when a person must look. `agentic-ui-agent mac` now also sees a dialog that was open before it attached, waits for the first window, never reads hidden windows, moves on when a splash screen closes, and refuses to press a "Trust" button.
