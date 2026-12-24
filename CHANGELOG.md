@@ -272,6 +272,7 @@
   says what each step is for before asking, shows paths as `~/...`, and lists each agent
   instructions file with what will happen to it. Installer output no longer prints raw JSON
   (`--check` still does); `--plan` and the one-click install use the same summaries.
+- Pillow moves to 13.0.0 in the default and office installs, and filelock (4.7.0) and transformers (5.27.1) move up in the optional model install. The old versions had published security advisories: 43 for Pillow 12.3.0, 30 for filelock 4.2.10 and 1 for transformers 5.22.2. One Pillow advisory (CVE-2026-137940) has no fixed release yet. CI now checks every lock against published advisories, on each pull request and weekly.
 - The installer adds the `model-scout` skill. Before, it installed only the `agentic-scout` command, so the link to the skill in `local-agent-tools` led nowhere.
 - `token-retro` reports no longer have a 15-line limit, which was too short for the items they must cover.
 
