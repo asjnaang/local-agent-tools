@@ -88,7 +88,7 @@ start real work.
 agentic-web-sweep URL [--tabs 'nav button'] [--watch '#preview'] \
   [--fake '**/api/list={"items":[]}'] [--block '**/api/start*'] --out sweep.json [--triage]
 agentic-web-agent --url URL --scenarios scenarios.json --json results.json [--hint 'app notes']
-agentic-web-agent --cdp 9333 --scenarios s.json   # attach to Chrome/Electron (VS Code) started with --remote-debugging-port=9333
+agentic-web-agent --cdp 9333 --scenarios s.json   # attach to Chrome/Electron (VS Code) started with --remote-debugging-port=9333; plugin panels included
 scripts/ui-web.sh SESSION open URL | snap [REGEX] | text [CSS] | status | wait REGEX | ask "question" | close
 ```
 

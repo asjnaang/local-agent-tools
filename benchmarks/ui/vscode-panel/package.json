@@ -1,0 +1,11 @@
+{
+  "name": "ui-suite-panel",
+  "publisher": "local-agent-tools",
+  "version": "0.0.1",
+  "engines": {"vscode": "^1.80.0"},
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {"activitybar": [{"id": "uiSuite", "title": "Report Builder", "icon": "icon.svg"}]},
+    "views": {"uiSuite": [{"id": "uiSuite.panel", "name": "Report Builder", "type": "webview"}]}
+  }
+}

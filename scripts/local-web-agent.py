@@ -8,7 +8,8 @@ Each step reads the page's interactive accessibility snapshot with agent-browser
 to the controls, asks the local OpenAI-compatible server (SIDEKICK_PORT, default 8080) for one action as JSON,
 and performs it. The run passes only when --expect (a regex) matches the page's visible text, status messages
 or form values, checked by this script, never by the model's own claim. Buttons whose label matches --deny are
-refused before they are clicked. Closed <details> are opened before each snapshot (LOCAL_WEB_OPEN_DETAILS=0 to
+refused before they are clicked. With --cdp the controls inside plugin panels (VS Code webviews) are
+listed and used too; see bin/panel_client.py. Closed <details> are opened before each snapshot (LOCAL_WEB_OPEN_DETAILS=0 to
 keep them closed), because interactive snapshots do not list <summary> controls. A scenarios file is a JSON list of
 {name, goal, expect?, expect_file?: {path, contains}, expect_js?, expect_cmd?, url?, deny?, steps?}; all given checks
 must hold. expect and expect_file only read. expect_js runs in the page (can change it) and needs --trust-js (with
@@ -33,6 +34,7 @@ from functools import lru_cache
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bin'))
 import llm_client  # noqa: E402  loopback-only client and robust reply parsing
 import eyes_client  # noqa: E402  loopback vision server (agentic-llm eyes start)
+import panel_client  # noqa: E402  plugin panels (webviews) of an app opened with --cdp
 
 AB = os.environ.get('AGENT_BROWSER') or os.path.expanduser(
     '~/.local/share/agentic-tools/browser/node_modules/.bin/agent-browser')
@@ -82,11 +84,48 @@ def ab(session, *args, timeout=60):
     return p.returncode, out.strip(), p.stderr.strip()[-200:]
 
 
+PANELS = {}  # session -> panel_client.Panels, only with --cdp
+
+
+def attach_panels(session, cdp):
+    close_panels(session)
+    try:
+        _, window, _ = ab(session, 'eval', 'performance.timeOrigin')
+        PANELS[session] = panel_client.Panels(cdp, json.loads(window))
+    except (OSError, ValueError, KeyError, panel_client.PanelError) as error:
+        print(f'     plugin panels cannot be read: {error}', flush=True)
+
+
+def close_panels(session):
+    if session in PANELS:
+        PANELS.pop(session).close()
+
+
+def in_panels(session, call, default):
+    """call(panels) when the app has readable panels, else default. A lost connection ends panel reading, loudly."""
+    if session not in PANELS:
+        return default
+    try:
+        return call(PANELS[session])
+    except (OSError, ValueError, KeyError, panel_client.PanelError) as error:
+        print(f'     plugin panels can no longer be read: {error}', flush=True)
+        close_panels(session)
+        return default
+
+
+def tree(session):
+    """Every control: the page's own from agent-browser, then those inside plugin panels, numbered on from there."""
+    _, out, _ = ab(session, 'snapshot', '-i')
+    first = max([int(n) for n in re.findall(r'\bref=e(\d+)\b', out)] or [0]) + 1
+    return out, in_panels(session, lambda p: p.snapshot(first, OPEN_DETAILS), [])
+
+
 def open_page(session, url, cdp=None):
     if cdp:  # attach to a running Chromium/Electron app (VS Code, Chrome) instead of navigating; no reload
         subprocess.run([AB, '--session', session, 'connect', cdp], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=60, check=False)
         time.sleep(1)
+        attach_panels(session, cdp)
         return
     # The first call of a session starts its daemon, which inherits the caller's stdout/stderr; with captured pipes
     # the call never sees EOF. Give that call /dev/null, then talk to the running daemon normally.
@@ -129,6 +168,10 @@ class CheckError(Exception):
 
 def focused(session):
     """Description of the focused element, or None when it cannot be read (then keys are refused)."""
+    had = session in PANELS
+    inside = in_panels(session, lambda p: p.focus(FOCUS), None)
+    if inside or had and session not in PANELS:  # the keyboard is in a panel, or that can no longer be told
+        return inside if inside and 'tag' in inside else None
     code, out, _ = ab(session, 'eval', FOCUS)
     if code:
         return None
@@ -205,8 +248,9 @@ def snapshot(session, limit):
     """Controls only: table cells and long option lists are what overflow a small model's context."""
     if OPEN_DETAILS:  # interactive snapshots omit <summary>, so content inside closed <details> is unreachable
         ab(session, 'eval', "document.querySelectorAll('details:not([open])').forEach(d=>d.open=true)")
-    _, out, _ = ab(session, 'snapshot', '-i')
-    lines, options = [], 0
+    out, panel = tree(session)
+    out = '\n'.join([out, *panel])
+    lines, options, start = [], 0, None
     for line in out.splitlines():
         if re.match(r'\s*- (cell|columnheader|row|rowheader) ', line):
             continue
@@ -217,12 +261,17 @@ def snapshot(session, limit):
         else:
             options = 0
         lines.append(line)
+        if len(panel) and line == panel[0]:
+            start = len(lines) - 1
     refs = {ref: line.strip() for line, ref in re.findall(r'^\s*- (.*\bref=(e\d+)\b.*)$', out, re.M)}
     # Menus, dialogs and popups are appended at the end of the DOM, so a plain cap cuts off exactly what the last
     # action opened. List lines that were not in the previous snapshot first.
     key = lambda line: re.sub(r'\bref=e\d+|\[[^\]]*\]', '', line).strip()
     prev = SEEN.get(session)
     SEEN[session] = {key(line) for line in lines}
+    if start is not None and len(lines) > limit:  # a long window must not push the panel past the cap
+        room = min(len(lines) - start, limit // 2)
+        lines = lines[:min(start, limit - room)] + lines[start:start + room]
     if prev:
         new = [line for line in lines if key(line) not in prev]
         if new:
@@ -252,9 +301,13 @@ def page_state(session):
     _, out, _ = ab(session, 'eval', PAGE)
     try:
         value = json.loads(out)
-        return json.loads(value) if isinstance(value, str) else value
+        value = json.loads(value) if isinstance(value, str) else value
     except ValueError:
-        return {'status': [], 'fields': [], 'text': out}
+        value = {'status': [], 'fields': [], 'text': out}
+    for panel in in_panels(session, lambda p: p.state(PAGE), []):
+        value = dict(value, status=value['status'] + panel['status'], fields=value['fields'] + panel['fields'],
+                     text=value['text'] + '\n' + panel['text'])
+    return value
 
 
 EYES = ('The tester just did this in a web app: {did}. The first screenshot is before, the second after. '
@@ -324,6 +377,21 @@ def eyes_routing(forced):
     return eyes_client.eyes_url(), seen
 
 
+def perform(session, argv):
+    """One click, fill, select or check: inside the plugin panel that owns the ref, else through agent-browser."""
+    kind, ref, *value = argv
+    if session in PANELS and ref.lstrip('@') in PANELS[session].refs:
+        return in_panels(session, lambda p: p.act(kind, ref.lstrip('@'), *value), (1, '', 'the plugin panel is gone'))
+    return ab(session, *argv)
+
+
+def type_keys(session, kind, value, focus):
+    """Press a key or type text where the keyboard is: a plugin panel does not get keys sent to the window."""
+    if focus.get('panel'):
+        return in_panels(session, lambda p: p.keys(kind, value, focus['panel']), (1, '', 'the plugin panel is gone'))
+    return ab(session, *(['press', value] if kind == 'press' else ['keyboard', 'type', value]))
+
+
 def retry_past_menu_shield(session, argv, code, out, err):
     """VS Code covers the window with a transparent `context-view-block` while a menu, dropdown or hover is open;
     every click then fails and a small model keeps retrying it. Close the menu with Escape and retry once.
@@ -332,7 +400,7 @@ def retry_past_menu_shield(session, argv, code, out, err):
         return code, out, err, False
     ab(session, 'press', 'Escape')
     time.sleep(0.3)
-    code, out, err = ab(session, *argv)
+    code, out, err = perform(session, argv)
     return code, out, err, True
 
 
@@ -398,8 +466,8 @@ def _run(scenario, args, observations):
         nonlocal last_toggles
         if last_toggles is None:
             return
-        _, out, _ = ab(session, 'snapshot', '-i')
-        now = toggles({ref: line for line, ref in re.findall(r'^\s*- (.*\bref=(e\d+)\b.*)$', out, re.M)})
+        out, panel = tree(session)
+        now = toggles({ref: line for line, ref in re.findall(r'^\s*- (.*\bref=(e\d+)\b.*)$', '\n'.join([out, *panel]), re.M)})
         for effect in side_effects(last_toggles, now, last_target):
             history.append(f'   side effect of step {step - 1}: {effect}')
             observations.append({'step': step - 1, 'action': last_did, 'issue': effect, 'source': 'accessibility tree'})
@@ -433,13 +501,14 @@ def _run(scenario, args, observations):
             continue
         if kind in ('press', 'keys'):
             value = str(action.get('key' if kind == 'press' else 'text', ''))
-            reason = key_refusal(kind, value, focused(session), deny, args.isolated)
+            focus = focused(session)
+            reason = key_refusal(kind, value, focus, deny, args.isolated)
             if reason:
                 history.append(f'{step}. REFUSED {kind} {value!r}: {reason}')
                 print(f"  {step:2d} refused {kind} {value!r}: {reason}", flush=True)
                 continue
             before = shot(session) if args.eyes else None
-            code, out, err = ab(session, *(['press', value] if kind == 'press' else ['keyboard', 'type', value]))
+            code, out, err = type_keys(session, kind, value, focus)
             time.sleep(args.settle)
             result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
             history.append(f'{step}. {kind} {value!r} -> {result}')
@@ -474,9 +543,10 @@ def _run(scenario, args, observations):
         last_toggles = states
         last_target = (re.search(r'"([^"]+)"', target) or [None, None])[1]
         last_did = f'{kind} {target[:70]}'
-        code, out, err = ab(session, *argv)
+        in_panel = session in PANELS and ref in PANELS[session].refs
+        code, out, err = perform(session, argv)
         code, out, err, unblocked = retry_past_menu_shield(session, argv, code, out, err)
-        if kind == 'select' and code == 0:
+        if kind == 'select' and code == 0 and not in_panel:
             # agent-browser's select fires only `change`; a person's selection fires `input` first (HTML spec), and
             # forms that listen for `input` stay stale without it. Fire it on the select with this accessible name.
             name = (re.search(r'combobox "([^"]*)"', target) or [None, ''])[1]
@@ -558,6 +628,7 @@ def main():
             results.append(r)
             print(f"  => {r['verdict']} in {r['steps']} steps, {r['seconds']} s: {r['evidence']}", flush=True)
     finally:
+        close_panels(a.session)
         if not a.keep_open:
             subprocess.run([AB, '--session', a.session, 'close'], capture_output=True)
     passed = sum(r['verdict'] == 'PASS' for r in results)

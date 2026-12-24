@@ -58,6 +58,7 @@ DENY = r'\b(delete|remove|reset|uninstall|sign ?(in|out|up)|log ?(in|out)|buy|pa
 # VS Code's built-in chat offers "Continue with GitHub" and Copilot setup on a fresh profile; a click there opens
 # the user's own default browser (on GitHub's Copilot page). Test runs refuse those clicks and turn AI features off.
 VSCODE_DENY = DENY[:-3] + r'|copilot|continue with|github|google|apple|ai features|use ai|set ?up|accounts?)\b'
+PANEL_PLUGIN = Path(__file__).resolve().parent / 'vscode-panel'  # the plugin of the task that uses a panel
 VSCODE_SETTINGS = {
     'chat.disableAIFeatures': True,  # hides chat and inline suggestions and disables the Copilot extensions
     'workbench.startupEditor': 'none',
@@ -314,6 +315,7 @@ def vscode_desktop_case(task, work, args):
     port = free_port()
     proc = subprocess.Popen([code_app(VSCODE), '--user-data-dir', str(short), '--extensions-dir',
                              str(root / 'extensions'), '--disable-extensions', '--new-window', '--wait',
+                             *([f'--extensionDevelopmentPath={PANEL_PLUGIN}'] if task.get('desktop') else []),
                              f'--remote-debugging-port={port}', str(root / 'workspace')], env=vscode_env(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
@@ -363,6 +365,8 @@ def main():
     args = ap.parse_args()
     args.max_steps = str(args.max_steps)
     tasks = load(args.only, args.driver or ['web', 'mac'])  # vscode only when asked: it needs a server download
+    if not args.vscode_desktop:  # a plugin panel is reached over the desktop app's debugging port
+        tasks = [t for t in tasks if not t.get('desktop')]
     rows, start = [], time.time()
     with tempfile.TemporaryDirectory(prefix='ui-suite-') as tmp, Stopping(SERVE_WEB):
         work = Path(tmp)

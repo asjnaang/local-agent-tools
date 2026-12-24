@@ -69,7 +69,8 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'ui-eyes': ('benchmarks/ui/run.py', ['--eyes'], 'model'),
     'ui-vscode': ('benchmarks/ui/run.py', ['--driver', 'vscode'], 'model'),
 }
-UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py')
+UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py',
+            'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
 SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
                'search': SEARCH_FILES}  # task data a suite reads besides its script
@@ -237,7 +238,7 @@ def tool_regressions(result, prev, strict):
 
 
 PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
-AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py')
+AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py', 'bin/panel_client.py')
 SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
 
 

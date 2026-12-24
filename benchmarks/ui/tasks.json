@@ -49,5 +49,8 @@
   "file": "workspace/.vscode/settings.json", "contains": "\"editor\\.fontSize\":\\s*15\\b"},
  {"name": "vscode: rename a file", "driver": "vscode", "tier": "hard",
   "goal": "Rename the file draft.txt in the open folder to final.txt.",
-  "file": "workspace/final.txt", "contains": "draft text"}
+  "file": "workspace/final.txt", "contains": "draft text"},
+ {"name": "vscode: use a plugin panel", "driver": "vscode", "tier": "hard", "desktop": true,
+  "goal": "Open the Report Builder view from the activity bar. In its panel enter the title Q3 totals, choose the csv format, tick Include drafts, then press Write report.",
+  "file": "workspace/report.json", "contains": "\\{\"title\":\"Q3 totals\",\"format\":\"csv\",\"drafts\":true\\}"}
 ]
