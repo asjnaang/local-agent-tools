@@ -104,7 +104,7 @@ command names and file basenames reach your context.
      and mark it `accepted`. A win with no instinct yet becomes a candidate.
    Do not edit instructions, skills or configs, or install anything, without approval.
 
-4. **Report in 15 lines or fewer:**
+4. **Report** so the user can scan it, leaving out items with nothing to say:
    - requests, peak context and re-read per request, compared with the previous retro;
    - the top three avoidable costs, each with its fix;
    - what worked well: each win `retro` listed, with the tokens it saved (omit when none);

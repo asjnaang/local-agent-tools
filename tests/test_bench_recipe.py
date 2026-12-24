@@ -95,6 +95,14 @@ class FakeServer(unittest.TestCase):
         self.assertTrue(launch['chat_template'])
         self.assertEqual(recipe.verify(good_recipe(), launch, 'fake/Model-GGUF:Q4', TODAY), [])
 
+    def test_probe_reads_the_server_behind_the_on_demand_front(self):
+        front = ('/env/bin/python /x/llm_on_demand.py --port 8080 --idle 900 -- /no/such/optiq serve --model m '
+                 '--port {port} --mtp')
+        with mock.patch.object(recipe, 'listener', return_value=('1', front)):
+            launch = recipe.probe(self.url)
+        self.assertEqual(launch['engine'], 'optiq')
+        self.assertEqual(launch['cmdline'], '/no/such/optiq serve --model m --port {port} --mtp')
+
     def test_a_request_temperature_replaces_the_servers_so_server_sampling_never_applied(self):
         # The audit's first finding, measured: with no config the tools send their own temperature 0,
         # so a server started with temperature 0.8 (or "qwen sampling t0.7") still ran greedy.

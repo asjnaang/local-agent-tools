@@ -4,10 +4,15 @@
 match cites the page URL and the character offset that `web TARGET --offset N` reads from.
 `websearch QUERY` asks a local SearXNG (JSON format on) and returns a short result list; `web URL` reads one.
 """
+import fcntl
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
+import signal
+import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,8 +27,79 @@ SECTION_CHARS = 3000  # search unit; a match's offset still points into the whol
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 HTML_TYPES = ('text/html', 'application/xhtml+xml')
 SEARXNG_URL = 'http://127.0.0.1:8888'  # SearXNG's own default port; its Docker image publishes 8080
-SEARXNG_SETUP = ('Start a local SearXNG with JSON on (settings.yml: search: formats: [html, json]) and set '
-                 'AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+SEARXNG_SETUP = ('Set it up once with local-agent-tools\' ./install.sh --with-websearch (it then starts on demand), '
+                 'or run your own SearXNG with JSON on and set AGENTIC_SEARXNG_URL if it is not at ' + SEARXNG_URL)
+SEARXNG_WAIT = 45  # seconds for a cold SearXNG to answer (it loads its engines first); AGENTIC_SEARXNG_WAIT changes it
+
+
+def local_searxng_url():
+    """Where the SearXNG set up by --with-websearch listens (AGENTIC_SEARXNG_PORT moves it)."""
+    return 'http://127.0.0.1:' + str(os.environ.get('AGENTIC_SEARXNG_PORT') or 8888)
+
+
+def searxng_home():
+    return Path(os.environ.get('AGENTIC_SEARXNG_HOME') or Path.home() / '.local/share/agentic-searxng').expanduser()
+
+
+def start_local_searxng(base):
+    """Start the SearXNG that ./install.sh --with-websearch set up, if it is the one asked for; True once it answers.
+    It runs detached and exits by itself after its idle time, so nothing stays behind. One start at a time: a search that
+    finds another start under way waits for that one. A set-up server that exits or never answers raises RuntimeError:
+    telling the user to install it again would not help."""
+    home = searxng_home()
+    python, serve = home / '.venv/bin/python', home / 'bin/searxng_serve.py'
+    if base != local_searxng_url() or not (python.is_file() and serve.is_file()):
+        return False
+    wait = float(os.environ.get('AGENTIC_SEARXNG_WAIT') or SEARXNG_WAIT)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + wait
+
+    def answers():
+        try:
+            with opener.open(base + '/healthz', timeout=2):
+                return True
+        except (urllib.error.URLError, OSError):
+            return False
+
+    silent = f'SearXNG started but did not answer at {base} within {wait:g} s; see {home / "serve.log"}'
+    with open(home / 'start.lock', 'w') as lock, open(home / 'serve.log', 'ab') as log:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released when the file closes
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise RuntimeError(silent) from None
+                time.sleep(0.2)
+        if answers():
+            return True
+        deadline = time.monotonic() + wait
+        proc = subprocess.Popen([str(python), str(serve)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                start_new_session=True, env={**os.environ, 'AGENTIC_SEARXNG_HOME': str(home)})
+        while time.monotonic() < deadline:
+            code = proc.poll()
+            if answers():
+                return True
+            if code is not None:
+                raise RuntimeError(f'SearXNG exited with code {code} while starting; see {home / "serve.log"}')
+            time.sleep(0.5)
+        stop_group(proc)
+    raise RuntimeError(silent)
+
+
+def stop_group(proc):
+    """End a process started in its own session, and what it started."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+            proc.wait(timeout=3)
+            return
+        except ProcessLookupError:
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 TRACKING = ('utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref_src')
 INSTALL_HINT = ('Web extraction needs the optional trafilatura package: run '
                 'agentic-tools install --profile web --apply')
@@ -213,7 +289,7 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
     if not query.strip():
         raise ValueError('Empty query')
     from llm_client import is_loopback
-    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or SEARXNG_URL).rstrip('/')
+    base = (url or os.environ.get('AGENTIC_SEARXNG_URL') or local_searxng_url()).rstrip('/')
     parts = urllib.parse.urlsplit(base)
     if parts.scheme not in ('http', 'https') or parts.username or parts.password:
         raise ValueError(f'Unsupported SearXNG URL: {base}')
@@ -231,8 +307,14 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
                                      headers={'User-Agent': 'agentic-media/1 (+local search)',
                                               'Accept': 'application/json'})
     try:
-        with opener.open(request, timeout=60) as response:
-            data = json.load(response)
+        try:
+            with opener.open(request, timeout=60) as response:
+                data = json.load(response)
+        except urllib.error.URLError as error:
+            if isinstance(error, urllib.error.HTTPError) or not start_local_searxng(base):
+                raise
+            with opener.open(request, timeout=60) as response:
+                data = json.load(response)
     except urllib.error.HTTPError as error:
         if error.code == 403:
             raise ValueError(f'SearXNG at {base} refused format=json (HTTP 403): add json to search: formats: '
@@ -282,6 +364,31 @@ FOLD = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'"
                       '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2212': '-',
                       '\u00a0': ' ', '\u2026': '...'})
 COPY_SIMILARITY = 0.6  # share of 5-word shingles two texts have in common to count as copies of one text
+# Codes that are also technical words in addresses (ts, ml, my, be, is, so, io) are left out on purpose.
+LANGUAGES = frozenset('af ar az bg bn bs ca cs cy da de el en eo es et eu fa fi fil fr ga gl gu he hi hr hu hy id it ja ka '
+                      'kk km kn ko lb lo lt lv mk mn mr ms nb ne nl nn no pl pt ro ru sk sl sq sr sv sw ta te th tr uk '
+                      'ur uz vi zh'.split())
+LANGUAGE_PARAMS = ('lang', 'hl', 'locale', 'language')
+
+
+def is_language(part):
+    head, *tail = part.lower().replace('_', '-').split('-')
+    return head in LANGUAGES and len(tail) <= 2 and all(re.fullmatch('[a-z]{2,4}|[0-9]{3}', t) for t in tail)
+
+
+def translation_key(source):
+    """The address of a page with its language taken out (en.site/x, site/zh-cn/x, site/x?lang=ja all give site/x),
+    so translations of one page count as one source; None for a local file. Only a known language code is
+    taken out: /docs/js/ and /docs/py/ stay different pages."""
+    parts = urllib.parse.urlsplit(str(source))
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        return None
+    labels = parts.hostname.lower().removeprefix('www.').split('.')
+    if len(labels) > 2 and is_language(labels[0]):
+        labels = labels[1:]
+    path = tuple(p for p in parts.path.split('/') if p and not is_language(p))
+    query = tuple(sorted((k, v) for k, v in urllib.parse.parse_qsl(parts.query) if k.lower() not in LANGUAGE_PARAMS))
+    return '.'.join(labels), parts.port, path, query
 
 
 def folded(text):
@@ -331,7 +438,7 @@ def closest(quote_words, page_words):
 def quote_check(quote, targets, chars=300):
     """Is QUOTE word for word in each source? Typography, spacing and case are folded; nothing else is. A missing
     quote names the closest passage. Sources whose main texts are mostly the same (copies of one story) are grouped,
-    so `independent_sources` counts texts, not addresses."""
+    as are translations of one page (translation_key); `independent_sources` counts texts, not addresses."""
     bounded(chars, minimum=80, maximum=2000)
     needle, _ = folded(quote)
     if len(needle.split()) < 3:
@@ -375,6 +482,11 @@ def quote_check(quote, targets, chars=300):
             union = len(sets[a] | sets[b]) or 1
             if len(sets[a] & sets[b]) / union >= COPY_SIMILARITY:
                 parent[root(b)] = root(a)
+    translations = {}
+    for t in order:  # one page in several languages: its texts differ, its address does not
+        key = translation_key(t)
+        if key and root(translations.setdefault(key, t)) != root(t):
+            parent[root(t)] = root(translations[key])
     for t in order:
         groups.setdefault(root(t), []).append(t)
     copies = [g for g in groups.values() if len(g) > 1]
@@ -382,5 +494,5 @@ def quote_check(quote, targets, chars=300):
     return {'quote': quote, 'sources': rows, 'found_in': sum(1 for r in rows if r.get('found')),
             'independent_sources': len(holding),
             **({'copies': copies} if copies else {}),
-            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text count '
-                    'once in independent_sources.'}
+            'note': 'Found means word for word with typography, spacing and case folded. Copies of one text, and '
+                    'translations of one page, count once in independent_sources.'}
