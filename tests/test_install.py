@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -42,6 +43,10 @@ class InstallTests(unittest.TestCase):
         # Relative links from the entry skill must resolve inside the mirror too.
         self.assertTrue((mirror / 'local-agent-tools/references/code.md').is_file())
         self.assertTrue((mirror / 'local-compact-test/cases/README.md').is_file())
+        # Every skill another installed skill links to must be installed too.
+        for name in installer.SKILLS:
+            for link in re.findall(r'\]\((\.\./[^)#\s]+)', (mirror / name / 'SKILL.md').read_text()):
+                self.assertTrue((mirror / name / link).exists(), f'{name}: {link}')
         self.assertFalse((self.home / '.grok').exists())  # absent harnesses are not created
 
     def test_harnesses_reading_a_covered_folder_get_no_duplicate_copy(self):

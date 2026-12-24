@@ -3,6 +3,7 @@
 Goal of this repo: make any coding agent do bulky work (PDFs, images, logs, code search,
 summaries) with local tools on the user's Mac, so less goes to the cloud model, without
 losing output quality. Every change should keep or improve that, measurably.
+"The toolkit" and "local toolkit" mean this repo.
 
 ## Using the tools while you work here
 
@@ -20,6 +21,9 @@ Never silently use a remote model, download weights, accept terms or evict model
   "for consistency", "might be useful" and cleanup for its own sake are not reasons. When a change
   shows no gain, do not make it; when existing code no longer earns its place, remove it. Old or
   unmerged work is re-justified against current `main` like new work, never merged in bulk.
+- **Everything here must suit anyone who installs it.** One person's or team's working style, agent
+  rules, project templates and private tools stay in their own repos, however well they work there. If a
+  request would put them here, say so and ask before building it.
 - **No change may make the current tools less efficient or less correct; only improvements land.**
   Every change, major or minor, runs `python3 benchmarks/record.py efficiency --base origin/main`
   and `python3 benchmarks/record.py traps --base origin/main`: the current benchmark runs against

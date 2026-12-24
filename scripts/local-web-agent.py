@@ -52,11 +52,28 @@ SYSTEM = ('You operate a web page through its accessibility snapshot to reach a 
           'Use refs from the CURRENT snapshot only (they change after every action). Tabs and menus are buttons or '
           'links; open one to reveal its controls. Fill text boxes with exactly the value the goal names. Do not repeat an action '
           'the history shows already succeeded. Say done only when the snapshot or status shows the goal is met.')
+# Shown only when the page is VS Code (desktop app or web). Bindings read from VS Code's own source: F2 does not rename on a Mac.
+MAC = sys.platform == 'darwin'
+APP_NOTES = {'vscode': (
+    'This is VS Code. The search box at the top (Go to File) only finds files that exist; it creates nothing. '
+    'New file: click a file in the Explorer tree first, which shows the Explorer\'s own "New File..." button (next to '
+    '"Refresh Explorer"; the one on the Welcome page is another command); click it, type the name with keys, press Enter; '
+    f'the empty file opens, type its text with keys. Save with {"Meta" if MAC else "Control"}+s; there is no save button. '
+    f'Rename: click the file in the Explorer tree, press {"Enter" if MAC else "F2"}, fill the box with the full new name, '
+    'press Enter. Any other command: press F1, type its name after the ">", press Enter.')}
+
+
+def notes(page, hint):
+    """What the model is told about this app: built-in notes for an app we know, then the caller's --hint."""
+    told = [t for t in (APP_NOTES.get(page.get('app')), hint) if t]
+    return '\nApp notes: ' + ' '.join(told) if told else ''
+
+
 PAGE = ("(()=>{const v=e=>e.offsetParent!==null;const t=[...document.querySelectorAll('[role=status],[role=alert],"
         "[aria-live]')].filter(v).map(e=>e.innerText.trim()).filter(Boolean);const f=[...document.querySelectorAll("
         "'input,textarea,select')].filter(v).map(e=>(e.id||e.name)+'='+(e.type==='checkbox'||e.type==='radio'?(e.type==='radio'?(e.checked?e.value:'(unselected '+e.value+')'):e.checked):e.value));"
         "const s=[...document.querySelectorAll('section')].filter(s=>v(s)&&s.querySelector('h1')).map(s=>s.innerText)"
-        ".join('\\n')||(document.querySelector('main')||document.body).innerText;return JSON.stringify({status:t,fields:f,text:s.slice(0,20000)})})()")
+        ".join('\\n')||(document.querySelector('main')||document.body).innerText;return JSON.stringify({app:document.querySelector('.monaco-workbench')?'vscode':'',status:t,fields:f,text:s.slice(0,20000)})})()")
 
 
 def ab(session, *args, timeout=60):
@@ -399,11 +416,12 @@ def _run(scenario, args, observations):
         snap, lines = snapshot(session, args.max_lines)
         states = toggles(lines)
         # Live regions (log panes) can hold megabytes; a few short lines are what the model needs.
-        status = [t[:200] for t in page_state(session)['status'][:4]]
+        page = page_state(session)
+        status = [t[:200] for t in page['status'][:4]]
         user = (f"Goal: {scenario['goal']}\nHistory:\n" + ('\n'.join(history[-8:]) or '(none)') +
                 f"\nStatus messages: {status}\nSnapshot:\n{snap}\nNext action JSON:")
         try:
-            action = ask(args.port, [dict(role='system', content=SYSTEM + (('\nApp notes: ' + args.hint) if args.hint else '')), dict(role='user', content=user)])
+            action = ask(args.port, [dict(role='system', content=SYSTEM + notes(page, args.hint)), dict(role='user', content=user)])
         except (OSError, ValueError) as error:
             return dict(name=scenario['name'], verdict='ERROR', steps=step, seconds=round(time.monotonic() - started, 1),
                         evidence=f'local model: {error}')

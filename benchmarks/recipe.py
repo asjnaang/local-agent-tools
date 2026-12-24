@@ -117,6 +117,8 @@ def probe(url):
     root = f'{parts.scheme}://{parts.netloc}'
     port = parts.port or (443 if parts.scheme == 'https' else 80)
     pid, cmdline = listener(port) if parts.hostname in ('127.0.0.1', 'localhost', '::1') else (None, None)
+    if cmdline and 'llm_on_demand.py' in cmdline:  # the front holds the port; the server's command follows --
+        cmdline = cmdline.partition(' -- ')[2]
     engine = engine_of(cmdline or '')
     props = get_json(root + '/props') or {}
     if props and not engine:
