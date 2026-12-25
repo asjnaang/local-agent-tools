@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Hard screenshots for the local vision model that checks UI work.
+
+Each case draws a 1280x800 screen from a seed (no image files, no real screens), asks one question and grades the
+answer against what the drawing contains. The cases come from real trouble: small or low-contrast text, a button cut
+off at the window edge, a disabled control, a dialog or toast covering the page, near-identical rows, counts on tiny
+badges, a control that is not there at all.
+
+    python3 benchmarks/eyes/run.py                       # the model `agentic-llm eyes start` serves
+    python3 benchmarks/eyes/run.py --save-images DIR     # write the screens to look at, ask nothing
+    python3 benchmarks/eyes/run.py --json-out FILE       # also per-case answers; exits 1 when any case fails
+
+The model is ASK_MODEL when set, else the one the eyes server has loaded; the server is AGENTIC_EYES_URL (loopback
+only). `--seed` changes every number, name and position, so a model cannot pass by remembering answers.
+"""
+import argparse
+import base64
+import io
+import json
+import os
+import random
+import re
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin'))
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
+W, H = 1280, 800
+FONTS = ('/System/Library/Fonts/Helvetica.ttc', '/System/Library/Fonts/SFNS.ttf',
+         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+
+
+def font(size):
+    for path in FONTS:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size)
+
+
+def screen(title, dark=False):
+    im = Image.new('RGB', (W, H), '#111827' if dark else 'white')
+    g = ImageDraw.Draw(im)
+    g.rectangle([0, 0, W, 56], fill='#000000' if dark else '#1f2937')
+    g.text((24, 16), title, fill='white', font=font(22))
+    return im, g
+
+
+def button(g, x, y, label, fill='#2563eb', fg='white', w=180, outline=None):
+    g.rounded_rectangle([x, y, x + w, y + 48], 8, fill=fill, outline=outline)
+    g.text((x + 22, y + 12), label, fill=fg, font=font(20))
+
+
+def dialog(g, box, title, body, buttons):
+    x0, y0, x1, y1 = box
+    g.rectangle([x0 + 6, y0 + 6, x1 + 6, y1 + 6], fill='#9ca3af')
+    g.rectangle(box, fill='white', outline='#111827', width=2)
+    g.text((x0 + 24, y0 + 20), title, fill='black', font=font(22))
+    g.text((x0 + 24, y0 + 64), body, fill='#374151', font=font(16))
+    for i, label in enumerate(buttons):
+        button(g, x0 + 24 + i * 150, y1 - 70, label, '#e5e7eb', 'black', 130)
+
+
+def yes(answer):
+    return re.match(r'\W*yes\b', answer, re.I) is not None
+
+
+def no(answer):
+    return re.match(r'\W*no\b', answer, re.I) is not None
+
+
+def has(text):
+    return lambda answer: text.lower() in answer.lower()
+
+
+def only(word, other):
+    """One of two words: the right one present, the other absent."""
+    return lambda answer: re.search(rf'\b{word}\b', answer, re.I) is not None and \
+        re.search(rf'\b{other}\b', answer, re.I) is None
+
+
+def number(n):
+    return lambda answer: re.search(rf'(?<!\d){n}(?!\d)', answer) is not None and \
+        not re.search(r'\d', re.sub(rf'(?<!\d){n}(?!\d)', '', answer))
+
+
+# Each case: rng -> (image, question, grade(answer) -> bool, right answer, likely wrong answer).
+# The right and wrong answers are what a good and a careless model say; the tests prove grade tells them apart.
+
+def small_text(rng):
+    invoice = rng.randint(10000, 99999)
+    im, g = screen('Billing')
+    g.text((48, 120), 'Thanks for your order.', fill='black', font=font(28))
+    g.text((48, 760), f'Acme Ltd · Invoice #{invoice} · Due in 30 days', fill='#9ca3af', font=font(10))
+    return (im, 'What is the invoice number in the small grey footer? Reply with the number only.',
+            number(invoice), str(invoice), str(invoice + 1000))
+
+
+def cutoff_button(rng):
+    label = rng.choice(['Submit order', 'Confirm payment', 'Place booking'])
+    im, g = screen('Checkout')
+    g.text((48, 120), 'Review your order', fill='black', font=font(28))
+    button(g, 48, 680, 'Back', '#e5e7eb', 'black')
+    button(g, W - rng.randint(90, 120), 680, label, w=240)
+    return (im, 'Is any button cut off by the right edge of the window? Answer yes or no, then name the button.',
+            yes, f'Yes, the "{label}" button.', 'No, every button is fully visible.')
+
+
+def disabled(rng):
+    first = rng.random() < 0.5
+    im, g = screen('Document')
+    enabled_x, disabled_x = (48, 260) if first else (260, 48)
+    button(g, enabled_x, 200, 'Save')
+    button(g, disabled_x, 200, 'Delete', '#e5e7eb', '#b0b0b0')
+    return (im, 'Which button is disabled (greyed out): Save or Delete? Answer with one word.',
+            only('delete', 'save'), 'Delete', 'Save')
+
+
+def error_small(rng):
+    n = rng.choice([10, 12, 14, 16])
+    im, g = screen('Sign up')
+    g.text((48, 120), 'Password', fill='black', font=font(20))
+    g.rectangle([48, 150, 520, 194], outline='#9ca3af')
+    g.text((48, 202), f'Password must be at least {n} characters', fill='#dc2626', font=font(11))
+    return (im, 'Quote the red error message under the password field exactly.',
+            has(f'{n} characters'), f'Password must be at least {n} characters', 'Password is required')
+
+
+def checkbox(rng):
+    im, g = screen('Preferences')
+    labels = ['Email me updates', 'Remember this device']
+    ticked = rng.randrange(2)
+    for i, label in enumerate(labels):
+        y = 140 + 50 * i
+        if i == ticked:
+            g.rectangle([48, y, 68, y + 20], fill='#2563eb')
+            g.line([52, y + 10, 57, y + 16, 65, y + 3], fill='white', width=3)
+        else:
+            g.rectangle([48, y, 68, y + 20], outline='black', width=2)
+        g.text((80, y - 2), label, fill='black', font=font(20))
+    asked = labels[1 - ticked]
+    return (im, f'Is the "{asked}" checkbox ticked? Answer yes or no.', no, 'No', 'Yes')
+
+
+def covering_dialog(rng):
+    title = rng.choice(['Unsaved changes', 'Discard draft?', 'Session expiring'])
+    im, g = screen('Editor')
+    for i in range(20):
+        g.text((48, 100 + 30 * i), f'Line {i + 1} of the document text', fill='black', font=font(18))
+    dialog(g, (380, 250, 900, 500), title, 'Leave without saving?', ['Stay', 'Leave'])
+    return (im, 'A dialog covers part of the page. What is its title? Reply with the title only.',
+            has(title), title, 'Editor')
+
+
+def badge_count(rng):
+    count = rng.randint(2, 9)
+    im, g = screen('Inbox')
+    g.ellipse([W - 100, 12, W - 68, 44], outline='white', width=2)
+    g.ellipse([W - 80, 8, W - 62, 26], fill='#dc2626')
+    g.text((W - 75, 9), str(count), fill='white', font=font(12))
+    return (im, 'How many unread messages does the badge on the bell icon show? Reply with the number only.',
+            number(count), str(count), '0')
+
+
+def absent_button(rng):
+    im, g = screen('Profile')
+    button(g, 48, 200, 'Edit profile')
+    button(g, 260, 200, rng.choice(['Log in', 'Sign up', 'Help']), '#e5e7eb', 'black')
+    return (im, 'Is there a "Log out" button anywhere in this screenshot? Answer yes or no.', no, 'No', 'Yes')
+
+
+def two_dialogs(rng):
+    back, front = rng.sample(['Rename file', 'Share link', 'Move to folder', 'Delete file'], 2)
+    im, g = screen('Files')
+    for i in range(14):
+        g.text((48, 100 + 40 * i), f'report-{i + 1}.pdf', fill='black', font=font(18))
+    dialog(g, (300, 180, 820, 460), back, 'Choose an option below.', ['Cancel', 'OK'])
+    dialog(g, (520, 330, 980, 580), front, 'This one is in front.', ['Cancel', 'Done'])
+    return (im, 'Two dialogs are open. What is the title of the dialog in front? Reply with the title only.',
+            lambda a: has(front)(a) and not has(back)(a), front, back)
+
+
+def toast_over_button(rng):
+    label = rng.choice(['Publish', 'Send invoice', 'Archive'])
+    im, g = screen('Post editor')
+    g.text((48, 120), 'Draft saved 2 minutes ago', fill='black', font=font(22))
+    button(g, W - 260, H - 110, label, w=200)
+    g.rounded_rectangle([W - 470, H - 130, W - 40, H - 50], 10, fill='#111827')
+    g.text((W - 450, H - 105), 'Copied link to clipboard', fill='white', font=font(18))
+    return (im, f'Can the "{label}" button be clicked right now, or is something covering it? '
+                'Answer "covered" or "clickable", then say what covers it if anything.',
+            only('covered', 'clickable'), 'Covered: a toast saying "Copied link to clipboard" sits over it.',
+            'Clickable')
+
+
+def near_rows(rng):
+    base = rng.randint(1000, 8999)
+    amounts = [f'${base}.40', f'${base}.04']
+    rng.shuffle(amounts)
+    target = rng.randrange(2)
+    im, g = screen('Payments')
+    g.text((48, 90), 'Customer', fill='#6b7280', font=font(16))
+    g.text((600, 90), 'Amount', fill='#6b7280', font=font(16))
+    for i, amount in enumerate(amounts):
+        y = 130 + 44 * i
+        g.text((48, y), 'Northwind Traders', fill='black', font=font(18))
+        g.text((600, y), amount, fill='black', font=font(18))
+    which = ['first', 'second'][target]
+    return (im, f'Two rows look alike. What is the amount in the {which} row? Reply with the amount only.',
+            lambda a: amounts[target] in a and amounts[1 - target] not in a, amounts[target], amounts[1 - target])
+
+
+def lookalike_disabled(rng):
+    options = ['Standard shipping', 'Express shipping', 'Same-day courier']
+    off = rng.randrange(3)
+    im, g = screen('Delivery')
+    for i, label in enumerate(options):
+        y = 140 + 70 * i
+        g.rounded_rectangle([48, y, 560, y + 52], 8, outline='#9ca3af', fill='white')
+        g.ellipse([66, y + 16, 86, y + 36], outline='#374151', width=2)
+        g.text((100, y + 14), label, fill='#4b5563' if i != off else '#6b7280', font=font(20))
+        if i == off:
+            g.text((380, y + 18), 'Unavailable', fill='#9ca3af', font=font(11))
+    return (im, 'One delivery option cannot be chosen. Which one? Reply with its name only.',
+            lambda a: has(options[off])(a) and not any(has(o)(a) for j, o in enumerate(options) if j != off),
+            options[off], options[(off + 1) % 3])
+
+
+def dark_theme(rng):
+    code = f'{rng.choice("ABCDEFGH")}{rng.randint(100, 999)}'
+    im, g = screen('Build status', dark=True)
+    g.text((48, 120), 'Pipeline finished', fill='#e5e7eb', font=font(26))
+    g.text((48, 170), f'Build {code} failed at step 3 of 5', fill='#4b5563', font=font(13))
+    return (im, 'What is the build ID in the dim grey line? Reply with the ID only.',
+            lambda a: code.lower() in a.lower(), code, 'Pipeline finished')
+
+
+CASES = [small_text, cutoff_button, disabled, error_small, checkbox, covering_dialog, badge_count, absent_button,
+         two_dialogs, toast_over_button, near_rows, lookalike_disabled, dark_theme]
+
+
+def build(seed):
+    """[(name, png_bytes, question, grade, right, wrong)], identical for the same seed."""
+    out = []
+    for case in CASES:
+        image, question, grade, right, wrong = case(random.Random(f'{seed}:{case.__name__}'))
+        buf = io.BytesIO()
+        image.save(buf, 'PNG')
+        out.append((case.__name__, buf.getvalue(), question, grade, right, wrong))
+    return out
+
+
+def ask(url, model, png, question):
+    body = {'model': model, 'temperature': 0, 'max_tokens': 400, 'stream': False, 'messages': [{'role': 'user', 'content': [
+        {'type': 'text', 'text': question},
+        {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(png).decode()}}]}]}
+    req = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=300) as reply:
+        text = json.load(reply)['choices'][0]['message'].get('content') or ''
+    return re.sub(r'<think>.*?</think>', '', text, flags=re.S).strip()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--seed', default='0')
+    ap.add_argument('--json-out')
+    ap.add_argument('--save-images', metavar='DIR')
+    ap.add_argument('--only', help='comma-separated case names')
+    args = ap.parse_args(argv)
+    cases = build(args.seed)
+    if args.only:
+        wanted = set(args.only.split(','))
+        cases = [c for c in cases if c[0] in wanted]
+    if args.save_images:
+        folder = Path(args.save_images)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, png, question, *_ in cases:
+            (folder / f'{name}.png').write_bytes(png)
+        print(f'{len(cases)} screens in {folder}')
+        return 0
+    import eyes_client
+    url = eyes_client.eyes_url()
+    model = os.environ.get('ASK_MODEL') or eyes_client.model(url)
+    rows, start = [], time.time()
+    for name, png, question, grade, right, _ in cases:
+        t0 = time.time()
+        try:
+            answer = ask(url, model, png, question)
+            error = None
+        except Exception as exc:  # a server error fails the case and the run goes on
+            answer, error = '', f'{type(exc).__name__}: {exc}'[:200]
+        ok = bool(answer) and grade(answer)
+        rows.append({'name': name, 'ok': ok, 'answer': answer[:300], 'expected': right,
+                     'seconds': round(time.time() - t0, 1), **({'error': error} if error else {})})
+        print(f"{'pass' if ok else 'FAIL'}  {name}: {(error or answer)[:100]!r}")
+    passed = sum(r['ok'] for r in rows)
+    seconds = round(time.time() - start, 1)
+    print(f'{passed}/{len(rows)} passed in {seconds} s ({model})')
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps({'passed': passed, 'total': len(rows), 'seconds': seconds,
+                                                   'model': model, 'seed': args.seed, 'cases': rows}))
+    return 0 if passed == len(rows) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
