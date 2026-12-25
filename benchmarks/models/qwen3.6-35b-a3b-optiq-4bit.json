@@ -7,7 +7,7 @@
  "role": "current default (agent): recorded as it runs today, not as the card recommends",
  "engine": "optiq",
  "engine_min": "0.8.4",
- "checked": "2026-12-18",
+ "checked": "2026-12-25",
  "sources": [
   "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
   "https://huggingface.co/mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit"
@@ -48,13 +48,18 @@
   "greedy or 0.2 instead of the card's 0.7/0.8/20 with presence 1.5",
   "context left at the engine default"
  ],
- "unverified_until_the_mac_reports": [
-  "installed mlx-optiq version (0.8.12 was on PyPI on Dec 17)",
-  "mlx and mlx-lm versions inside the optiq tool env",
-  "Python version of that env",
-  "MTP depth optiq uses by default",
-  "context size optiq uses by default",
-  "chat template optiq applies"
- ],
- "notes": "Promotion rule: a change to this setup (sampling, version, flags) is a candidate and must win on the benchmarks first; this file records what runs today."
+ "notes": "Promotion rule: a change to this setup (sampling, version, flags) is a candidate and must win on the benchmarks first; this file records what runs today.",
+ "environment": {
+  "record": "docs/setups/qwen3.6-optiq-4bit.md",
+  "revision": "e8afb2489d50f5453bb327e8a6b44d5ab767d51a",
+  "python": "3.14.0",
+  "mlx-optiq": "0.8.4",
+  "mlx-lm": "0.32.2",
+  "mlx": "0.32.4",
+  "transformers": "5.12.1",
+  "mtp_depth": 2,
+  "kv_cache": "fp16, kv_config.json not used",
+  "context": "capped by free memory; 178176 and 260096 seen",
+  "chat_template": "the one in the weights folder"
+ }
 }
