@@ -226,16 +226,20 @@ class Mac:
         if not (windows or self.window_arg):
             sys.exit(f'process {self.pid} has no window on screen')
         # A startup dialog that is already open is read as a popup, never taken for the main window.
-        dialogs = [w['window_id'] for w in windows if len(windows) > 1 and w['window_id'] != self.window_arg
-                   and startup_dialog(self.read_tree(w['window_id'])[1])]
+        read = {w['window_id']: self.read_tree(w['window_id']) for w in windows if len(windows) > 1 and w['window_id'] != self.window_arg}
+        dialogs = [wid for wid, (_, text) in read.items() if startup_dialog(text)]
         windows = [w for w in windows if w['window_id'] not in dialogs] or windows
         # The order says nothing: Android Studio can list a small untitled window before the project's.
         area = lambda w: w.get('bounds', {}).get('width', 0) * w.get('bounds', {}).get('height', 0)  # noqa: E731
-        self.window = self.window_arg or max(windows, key=area)['window_id']
+        main = max(windows, key=area)
+        self.window = self.window_arg or main['window_id']
+        # So is any other small window with a button: an announcement or question that no list of dialogs knows.
+        asks = [w['window_id'] for w in windows if w['window_id'] != self.window and area(w) < area(main) / 2
+                and any('AXButton' in it['line'] for it in read.get(w['window_id'], ([], ''))[0])]
         if scenario.get('fresh'):  # clear what the last task left (Calculator keeps its display across launches)
             for _ in range(2):
                 self.call('press_key', {'pid': self.pid, 'window_id': self.window, 'key': 'escape'})
-        self.known = {w['window_id'] for w in windows}  # windows opened later (popups, dialogs) are read too
+        self.known = {w['window_id'] for w in windows} - set(asks)  # windows opened later (popups, dialogs) are read too
 
     def windows(self):
         """Windows on screen. A starting JVM also lists hidden placeholders; reading one takes up to 17 s."""
