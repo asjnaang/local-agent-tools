@@ -380,6 +380,7 @@ class MediaCLI(unittest.TestCase):
         result = self.cli('vision', p, 'What is shown?', '--backend', 'apple',
                           env={'PATH': f"{fake}{os.pathsep}{os.environ['PATH']}"})
         self.assertEqual((result['backend'], result['answer']), ('apple', 'A red square.'))
+        self.assertIn('can steer this answer', result['warning'])
 
     def test_local_backend_rejects_remote_and_handles_unavailable(self):
         p = self.folder / 'x.png'; Image.new('RGB', (20, 20)).save(p)
