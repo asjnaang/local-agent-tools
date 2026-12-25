@@ -23,7 +23,12 @@
   "max_tokens": "64 in the examples"
  },
  "unverified_until_the_mac_reports": [
-  "eyes server engine and version",
   "which model the eyes server listed in the Dec 18 default ui-eyes run (the log named a different, OCR model)"
- ]
+ ],
+ "environment": {
+  "mlx-vlm": "0.8.1",
+  "mlx": "0.32.4",
+  "python": "3.12",
+  "revision": "283f48d71c53efbfc9bdfea7eb71072661ffd9c7"
+ }
 }
