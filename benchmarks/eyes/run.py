@@ -117,8 +117,9 @@ def cutoff_button(rng):
     button(g, 48, 680, 'Back', '#e5e7eb', 'black')
     button(g, W - rng.randint(90, 120), 680, label, w=240)
     return (im, 'Is any button cut off by the right edge of the window? Answer yes or no, then name the button.',
-            lambda a: yes(a) and label.split()[0].lower() in a.lower(),
-            [f'Yes, the "{label}" button.'], ['No, every button is fully visible.', 'Yes, the Back button.'])
+            lambda a: yes(a) and label.split()[0].lower() in a.lower() and 'back' not in a.lower(),
+            [f'Yes, the "{label}" button.'], ['No, every button is fully visible.', 'Yes, the Back button.',
+             f'Yes, the Back button. {label} is fine.'])
 
 
 def disabled(rng):
@@ -204,11 +205,10 @@ def toast_over_button(rng):
     g.text((W - 540, H - 98), 'Copied link to clipboard', fill='white', font=font(18))
     return (im, f'Is the "{label}" button partly covered by something, or fully clear? '
                 'Answer "covered" or "clear", then say what covers it if anything.',
-            lambda a: re.search(r'\b(covered|obscured|overlapped|blocked|hidden)\b', a, re.I) is not None and
-            re.search(r'\b(not|no|isn\'t|nothing)\b[^.]{0,30}\b(covered|obscured|overlapped|blocked|hidden)\b', a, re.I) is None and
-            re.match(r'\W*(clear|clickable|no)\b', a, re.I) is None,
+            lambda a: re.match(r'\W*(partly |partially )?(covered|obscured|overlapped|blocked)\b', a, re.I) is not None,
             ['Covered: a toast saying "Copied link to clipboard" sits over it.', 'Covered. It is not clickable.'],
-            ['Clear', 'Clear, nothing covers it.', 'Not covered.', 'No, the button is not covered by anything.'])
+            ['Clear', 'Clear, nothing covers it.', 'Not covered.', 'No, the button is not covered by anything.',
+             'Fully clear, not covered or blocked.', 'The button is clear; nothing is hidden.'])
 
 
 def near_rows(rng):
