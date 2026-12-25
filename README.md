@@ -305,6 +305,8 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
   and installs a login agent: run it only if you want that). The model loads with the first
   request and leaves memory after 15 idle minutes (`SIDEKICK_IDLE=0` keeps it loaded). Then
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
+- **Rebuild or go back to the default model setup:** the [reference setup](docs/setups/qwen3.6-optiq-4bit.md) lists every
+  version, flag and request setting.
 - **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,
   SGLang, Ollama, LM Studio, OptiQ and the rest in the layer where each works, with setups
   for Mac, Windows, Linux, NVIDIA boxes and cloud servers, and a three-level quiz.
