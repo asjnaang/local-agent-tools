@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import plistlib
 from pathlib import Path
 import socket
 import subprocess
@@ -185,6 +186,60 @@ class Start(unittest.TestCase):
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual((Path(tmp) / 'calls').read_text().split(), ['bootout', 'bootstrap'])
+
+
+class SplashEngine(unittest.TestCase):
+    """SIDEKICK_ENGINE=splash scripts/local-sidekick.sh start, with stand-ins for launchctl, curl and splash."""
+    def start(self, tools=('splash',), downloaded=True, settings='', **env):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import llm_roster
+        entry = llm_roster.splash_entry()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home, fake = Path(tmp.name) / 'home', Path(tmp.name) / 'bin'
+        home.mkdir()
+        fake.mkdir()
+        (home / 'env').write_text(settings)
+        for repo, names in ((entry, entry['files']), (entry['draft'], ['model.safetensors'])) if downloaded else ():
+            snap = home / 'hub' / ('models--' + repo['hf_id'].replace('/', '--')) / 'snapshots' / repo['revision']
+            for name in names:
+                (snap / name).parent.mkdir(parents=True, exist_ok=True)
+                (snap / name).write_text('')
+        for tool in ('curl', 'launchctl', *tools):
+            (fake / tool).write_text('#!/bin/sh\nexit 0\n')
+            (fake / tool).chmod(0o755)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('SIDEKICK_')}
+        run = subprocess.run(['bash', str(ROOT / 'scripts/local-sidekick.sh'), 'start'], capture_output=True, text=True,
+                             timeout=30, env={**clean, 'HOME': str(home), 'PATH': f'{fake}:/usr/bin:/bin',
+                                              'HF_HUB_CACHE': str(home / 'hub'), 'SIDEKICK_VENV': str(home / 'venv'),
+                                              'LOCAL_AGENT_TOOLS_ENV': str(home / 'env'), **env})
+        plist = home / 'Library/LaunchAgents/com.local.sidekick.plist'
+        return run, plistlib.loads(plist.read_bytes())['ProgramArguments'] if plist.exists() else None, entry
+
+    def test_the_model_is_served_as_tested_behind_the_on_demand_front(self):
+        run, args, entry = self.start(SIDEKICK_ENGINE='splash')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(args[args.index('--port') + 1], '8080')
+        server = args[args.index('--') + 1:]
+        self.assertTrue(server[0].endswith('/splash'))
+        self.assertEqual(server[server.index('--model') + 1], entry['served_id'])
+        self.assertTrue(server[server.index('--model-dir') + 1].endswith(entry['files'][0]))
+        self.assertEqual(server[server.index('--port') + 1], '{port}')
+        self.assertEqual(server[server.index('--host') + 1], '127.0.0.1')
+        self.assertEqual(server[server.index('--default-reasoning-effort') + 1], 'none')
+
+    def test_the_settings_file_can_choose_it_and_the_command_line_wins(self):
+        _, args, _ = self.start(settings='SIDEKICK_ENGINE=splash\n')
+        self.assertIn('--draft-model', args)
+        _, args, _ = self.start(settings='SIDEKICK_ENGINE=splash\n', SIDEKICK_ENGINE='mlx_lm', SIDEKICK_MODEL='org/m')
+        self.assertIn('mlx_lm.server', args)
+
+    def test_it_says_what_is_missing_and_changes_nothing(self):
+        for case, needle in (({'tools': ()}, 'Splash is not installed'), ({'downloaded': False}, 'not downloaded')):
+            run, args, _ = self.start(SIDEKICK_ENGINE='splash', **case)
+            self.assertNotEqual(run.returncode, 0, case)
+            self.assertIn(needle, run.stderr, case)
+            self.assertIsNone(args, case)
 
 
 if __name__ == '__main__':

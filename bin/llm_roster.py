@@ -57,6 +57,25 @@ def recommended_set(ram_gb: int, roster: dict | None = None) -> list:
     return [m for i, m in enumerate(picks) if m and m not in picks[:i]]
 
 
+def splash_entry(roster: dict | None = None) -> dict:
+    """The model served by the Splash engine, with its settings per job."""
+    return next(m for m in (roster or load_roster())["models"] if m.get("engine") == "splash")
+
+
+def splash_command(entry: dict, cache: Path, splash: str, port: str) -> list:
+    """The command that serves ENTRY as it was tested. Raises when a file is not downloaded."""
+    def snapshot(repo):
+        return Path(cache) / f"models--{repo['hf_id'].replace('/', '--')}" / "snapshots" / repo["revision"]
+    files, draft = [snapshot(entry) / name for name in entry["files"]], snapshot(entry["draft"])
+    missing = [str(p.name) for p in [*files, draft / "model.safetensors"] if not p.is_file()]
+    if missing:
+        raise FileNotFoundError(f"not downloaded: {', '.join(missing)}; run scripts/local-sidekick.sh setup")
+    # A client that names no thinking setting (the MCP bridge) gets none: this model's own default thinks at length.
+    return [splash, "serve", "--model", entry["served_id"], "--model-dir", str(files[0]), "--draft-model", str(draft),
+            "--offline", "--language-only", "--no-webui", "--max-context", "64K",
+            "--default-reasoning-effort", "none", "--host", "127.0.0.1", "--port", port]
+
+
 def model_present(hf_id: str, hub_cache: Path) -> bool:
     return local_snapshot(hf_id, hub_cache) is not None
 

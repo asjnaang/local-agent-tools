@@ -305,6 +305,12 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
   and installs a login agent: run it only if you want that). The model loads with the first
   request and leaves memory after 15 idle minutes (`SIDEKICK_IDLE=0` keeps it loaded). Then
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
+- **One faster model for everything (optional, 64 GB):** `SIDEKICK_ENGINE=splash scripts/local-sidekick.sh setup` serves
+  Qwen4-35B 4-bit on the [Splash](https://github.com/incoai/splash) engine with separate, tested settings for `ask-local`,
+  the UI agents and long tasks ([setup and results](docs/setups/qwen4-splash.md)). You install Splash yourself; the
+  model is a 37 GB download. `scripts/local-sidekick.sh start` goes back to the default.
+- **Which model suits the UI agents on your Mac?** `python3 benchmarks/ui/compare.py` runs the same UI tasks through each
+  local model server that answers and shows passes, time and the lowest free memory.
 - **Rebuild or go back to the default model setup:** the [reference setup](docs/setups/qwen3.6-optiq-4bit.md) lists every
   version, flag and request setting.
 - **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,

@@ -447,7 +447,7 @@ def ask(port, messages):
     url = os.environ.get('LOCAL_LLM_URL') or f'http://127.0.0.1:{port}/v1'
     t0 = time.monotonic()
     try:
-        text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180)['text']
+        text = llm_client.chat(messages, model_for(url), url=url, max_tokens=200, timeout=180, job='ui')['text']
     finally:
         MODEL_TIME['seconds'] += time.monotonic() - t0
         MODEL_TIME['calls'] += 1

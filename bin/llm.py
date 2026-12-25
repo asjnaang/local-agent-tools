@@ -168,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
             model_id = args.id or recommend(detect_ram_gb(), "compact", roster)["recommended"]
             if model_id not in {m["hf_id"] for m in roster["models"]}:
                 raise ValueError(f"model is not in the roster: {model_id}")
+            if any(m["hf_id"] == model_id and m.get("files") for m in roster["models"]):
+                raise ValueError(f"{model_id} holds many builds; SIDEKICK_ENGINE=splash scripts/local-sidekick.sh setup "
+                                 "gets the one needed")
             cache = hub_cache()
             preview = [sys.executable, "-c", "import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id=sys.argv[1], cache_dir=sys.argv[2])",
                        model_id, str(cache)]

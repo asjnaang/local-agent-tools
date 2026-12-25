@@ -421,7 +421,7 @@ def ask(messages):
     url = llm_client.base_url()
     if not hasattr(ask, 'model'):
         ask.model = llm_client.pick_model('agent', url=url)
-    reply = llm_client.chat(messages, ask.model, url=url, max_tokens=120, timeout=300)['text']
+    reply = llm_client.chat(messages, ask.model, url=url, max_tokens=120, timeout=300, job='ui')['text']
     try:
         return llm_client.parse_json_reply(reply)
     except ValueError:

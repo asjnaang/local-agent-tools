@@ -75,7 +75,7 @@ messages = [
 try:
     model = llm_client.pick_model('agent', think=args.think)
     reply = llm_client.chat(messages, model, max_tokens=max_tokens, temperature=0.2,
-                            think=args.think, timeout=900)
+                            think=args.think, timeout=900, job='think' if args.think else 'ask')
 except ValueError as error:
     sys.exit(f'ask-local: {error}')
 except OSError as error:

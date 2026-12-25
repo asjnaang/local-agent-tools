@@ -47,6 +47,24 @@ pipeline does not enable MTP. Qwen roster weights use Apache-2.0; mlx-lm
 uses MIT. Gemma 3 has separate terms; Gemma 4 base models use Apache-2.0.
 Check a third-party fork's own license metadata before selecting it.
 
+## Which model for which job
+
+Accuracy first; speed decides only between setups that are equally right. Use the resident server for all of these: the
+tools send each job's own tested settings, so never pass sampling or thinking by hand.
+
+| Job | Command | Who decides it is right |
+| --- | --- | --- |
+| Quick question over files or logs | `agentic-ask "question" FILE` (`--think` when facts must be combined) | the cited lines |
+| Test or drive an app as a user would | `agentic-web-agent`, `agentic-ui-agent mac\|android` | the script's check, never the model |
+| See pixels: layout, icons, screenshots, video | OCR first, then `agentic-media look` or `watch`, `agentic-web-agent --eyes` | the text and state beside the picture |
+| Long job, tens of minutes or more | `agentic-long --dir PROJECT --goal-file task.md --check "TEST COMMAND"` | the check command |
+
+`agentic-long` works on a copy, without network, and ends only when the check passes or its time is up; review the copy,
+then take the changes over. Give it a written goal and a check that covers the goal: a weak check passes weak work.
+On 64 GB, `SIDEKICK_ENGINE=splash scripts/local-sidekick.sh setup` serves one faster model for every row but pixels
+(results and limits: `docs/setups/qwen4-splash.md` in the repo); below that keep the roster's pick.
+Before calling a model too slow, check each engine for this exact chip, unofficial builds included.
+
 `agentic-llm models --id ID` previews a missing download; `--apply` downloads
 only when the user authorized weights. `models --recommended [--apply]` covers every
 model this Mac's RAM suits (text, agent, vision, video). `agentic-llm eyes start|status|stop`
