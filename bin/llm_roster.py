@@ -24,7 +24,8 @@ def load_roster(path: Path | None = None) -> dict:
 
 def recommend(ram_gb: int, task: str, roster: dict | None = None) -> dict:
     """RAM band -> model. Text tasks: 4B <24 GB, 8B <48 GB, else 14B. The "agent" task (UI agents,
-    ask-local) uses the roster's agent model when RAM allows, otherwise the text pick."""
+    ask-local) uses the roster's agent model when RAM allows (36 GB: 26 and 24 of 30 hard questions against
+    15 for the 8B), otherwise the text pick."""
     if task not in {"compact", "extract", "classify", "rewrite", "agent", "vision", "video"}:
         raise ValueError(f"unsupported task: {task}")
     models = (roster or load_roster())["models"]
@@ -57,9 +58,14 @@ def recommended_set(ram_gb: int, roster: dict | None = None) -> list:
     return [m for i, m in enumerate(picks) if m and m not in picks[:i]]
 
 
-def splash_entry(roster: dict | None = None) -> dict:
-    """The model served by the Splash engine, with its settings per job."""
-    return next(m for m in (roster or load_roster())["models"] if m.get("engine") == "splash")
+def splash_entry(roster: dict | None = None, ram_gb: int | None = None) -> dict:
+    """The Splash build for this Mac's memory, with its settings per job: the largest one whose min_ram_gb
+    fits, else the smallest one (its download warns that it was tested on more memory)."""
+    builds = sorted((m for m in (roster or load_roster())["models"] if m.get("engine") == "splash"),
+                    key=lambda m: m["min_ram_gb"])
+    ram = detect_ram_gb() if ram_gb is None else ram_gb
+    fitting = [m for m in builds if ram >= m["min_ram_gb"]]
+    return fitting[-1] if fitting else builds[0]
 
 
 def splash_command(entry: dict, cache: Path, splash: str, port: str) -> list:
@@ -72,7 +78,8 @@ def splash_command(entry: dict, cache: Path, splash: str, port: str) -> list:
         raise FileNotFoundError(f"not downloaded: {', '.join(missing)}; run scripts/local-sidekick.sh setup")
     # A client that names no thinking setting (the MCP bridge) gets none: this model's own default thinks at length.
     return [splash, "serve", "--model", entry["served_id"], "--model-dir", str(files[0]), "--draft-model", str(draft),
-            "--offline", "--language-only", "--no-webui", "--max-context", "64K",
+            "--offline", "--language-only", "--no-webui", "--max-context", entry.get("max_context", "64K"),
+            *(["--max-memory", entry["max_memory"]] if entry.get("max_memory") else []),
             "--default-reasoning-effort", "none", "--host", "127.0.0.1", "--port", port]
 
 

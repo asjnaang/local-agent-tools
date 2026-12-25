@@ -1,6 +1,6 @@
 # One model for every job: Qwen4-35B 4-bit on Splash
 
-An option for a 64 GB Mac, checked on 2026-12-25. One server answers `ask-local`, drives the UI agents and does long jobs,
+An option for a 64 GB Mac, checked on 2026-12-25, with a [smaller build for 36 GB](#the-36-gb-build). One server answers `ask-local`, drives the UI agents and does long jobs,
 each with its own settings. The default for a new install stays the [reference setup](qwen3.6-optiq-4bit.md).
 
 ## The stack
@@ -76,9 +76,37 @@ answer was read before it was counted.
 Decoding ran at 88-98 tokens a second with low thinking. The same weights on llama.cpp gave the same scores and took about
 1.8 times as long. One Qwen3.6 answer in `hard` is counted as right that a too strict check had refused.
 
+## The 36 GB build
+
+From 36 GB up to 63 GB, `scripts/local-sidekick.sh` serves a smaller build (`bin/llm_roster.py` picks it by memory):
+
+| | 64 GB build | 36 GB build |
+| --- | --- | --- |
+| Weights | `UD-Q4_K_XL`, 36.2 GB | `UD-IQ4_XS`, 32.0 GB, same revision |
+| Context | 64K | 32K |
+| Memory cap | none | `--max-memory 24G` |
+| Jobs | ask, think, UI, long | ask, think, UI; `agentic-long` refuses with the reason |
+
+```text
+9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832  Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
+```
+
+Results on one 36 GB Mac (M4 Max), 2026-12-26, thinking low, the other model apps closed:
+
+| Test | Qwen4 36 GB build on Splash | Qwen3.6 on OptiQ | Qwen3-8B |
+| --- | --- | --- | --- |
+| `hard`, 30 questions, seed 1 / seed 2 | 29 / 30, about 85 s | 26 / 24, about 14 min | 15 (seed 1) |
+| `ui --hard`, 19 web tasks, seed 1 / 2 / with the usual apps open | 18 / 19 / 19 | 8 / 8 | 2 (seed 1) |
+| `ui`, 13 tasks with Calculator, two runs | 13 of 13 | 13 of 13 | |
+| `ask` without thinking, two runs | 7 of 8 (one input larger than 32K) | 8 of 8 | |
+
+Memory: about 33 GB in use at the peak with Splash loaded, which leaves about 3 GB. Swap stayed at 2.1 GB through a long
+`ask` and a UI run with the usual apps open; with other model apps (LM Studio, oMLX) open it does not fit.
+
 ## Limits
 
-- Tested on one 64 GB Mac. Smaller Macs need a smaller build of the weights and less context, which is not set up here.
+- The full build is tested on one 64 GB Mac, the [36 GB build](#the-36-gb-build) on one 36 GB Mac. Below 36 GB nothing is set up.
 - The model reads text only here. Screenshots and video stay with the [models beside it](qwen3.6-optiq-4bit.md#models-beside-it).
 - The lead in UI tasks rests on a few long tasks, and the agents were improved on some of the same tasks.
 - Without thinking the model fails a three-step wizard; high effort is slow in UI work. For long jobs, low effort was two to three

@@ -236,7 +236,8 @@ class Verify(unittest.TestCase):
             self.assertEqual(recipe.splash_version(f'{command} serve --model x'), '1.9.1-m1.1')
 
     def test_splash_configs_send_what_the_tools_send(self):
-        jobs = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models'][-1]['jobs']
+        models = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models']
+        jobs = next(m for m in models if m.get('served_id') == 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL')['jobs']
         for job in ('ask', 'ui', 'long'):
             self.assertEqual(recipe.load(ROOT / f'benchmarks/models/qwen4-35b-a3b-splash-{job}.json')['request'], jobs[job])
 

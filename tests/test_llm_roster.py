@@ -118,3 +118,41 @@ class SystemPythonTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-400:])
         if sys.platform == "darwin":
             self.assertGreater(float(done.stdout.strip()), 0)
+
+
+class SplashBuildTests(unittest.TestCase):
+    CACHE = Path('/cache')
+
+    def command(self, ram):
+        from unittest.mock import patch
+        entry = llm_roster.splash_entry(ram_gb=ram)
+        with patch.object(Path, 'is_file', return_value=True):
+            return entry, llm_roster.splash_command(entry, self.CACHE, 'splash', '9000')
+
+    def test_64_gb_gets_exactly_the_command_it_was_tested_with(self):
+        entry, cmd = self.command(64)
+        snap = self.CACHE / 'models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/3260a77d6f04ad2a5b227b1915b6a1d148140fad'
+        draft = self.CACHE / 'models--incoai--Qwen4-35B-A3B-DFlash2/snapshots/c5a9152602aa9af9165e518f1df3aa09688217fe'
+        self.assertEqual(cmd, ['splash', 'serve', '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL',
+                               '--model-dir', str(snap / 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf'),
+                               '--draft-model', str(draft), '--offline', '--language-only', '--no-webui',
+                               '--max-context', '64K', '--default-reasoning-effort', 'none',
+                               '--host', '127.0.0.1', '--port', '9000'])
+        self.assertIn('long', entry['jobs'])
+
+    def test_36_to_63_gb_get_the_smaller_build_with_its_context_and_memory_cap(self):
+        for ram in (36, 48):
+            entry, cmd = self.command(ram)
+            self.assertEqual(entry['served_id'], 'unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS', ram)
+            self.assertEqual(cmd[cmd.index('--max-context') + 1], '32K')
+            self.assertEqual(cmd[cmd.index('--max-memory') + 1], '24G')
+            self.assertTrue(cmd[cmd.index('--model-dir') + 1].endswith('UD-IQ4_XS-00001-of-00002.gguf'))
+            self.assertNotIn('long', entry['jobs'])
+
+    def test_below_every_build_the_smallest_is_offered(self):
+        self.assertEqual(llm_roster.splash_entry(ram_gb=24)['served_id'], 'unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS')
+
+    def test_36_gb_runs_the_agent_model_and_32_gb_the_text_model(self):
+        self.assertEqual(llm_roster.recommend(36, 'agent')['recommended'], 'mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit')
+        self.assertEqual(llm_roster.recommend(32, 'agent')['recommended'], 'mlx-community/Qwen3-8B-4bit')
+

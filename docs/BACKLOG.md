@@ -192,5 +192,5 @@ update the "last checked" date, and move an item to its section above once it ca
 - Spatial reading order for PDFs: PDFium returns drawing order. Add an optional
   position-sorted mode for pages drawn out of order, and fixtures with columns, tables and
   late-drawn headers.
-- UI agents below 48 GB: measure steps-to-goal on the smaller text models and document a floor.
+- UI agents below 36 GB: measure steps-to-goal on the smaller text models and document a floor.
 - Pin GitHub Actions to commit SHAs instead of tags.

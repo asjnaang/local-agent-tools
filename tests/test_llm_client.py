@@ -219,13 +219,15 @@ class TransportTests(unittest.TestCase):
 
     def test_every_job_a_tool_names_has_settings(self):
         import llm_roster
-        jobs = llm_roster.splash_entry()['jobs']
+        jobs = llm_roster.splash_entry(ram_gb=64)['jobs']
         used = set()
         for path in (ROOT / 'scripts').glob('*.py'):
             for found in re.findall(r"job=('\w+'(?: if [\w.]+ else '\w+')?)", path.read_text()):
                 used |= set(re.findall(r"'(\w+)'", found))
         self.assertEqual(used, {'ask', 'think', 'ui', 'long'})
         self.assertLessEqual(used, set(jobs))
+        # the 36 GB build lacks only long jobs, which local-long-agent refuses on it
+        self.assertEqual(used - set(llm_roster.splash_entry(ram_gb=36)['jobs']), {'long'})
 
     def test_discovery_probes_never_carry_the_key(self):
         with patch.dict(os.environ, {'LOCAL_LLM_KEY': 'k'}):
