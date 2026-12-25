@@ -43,7 +43,7 @@ class ParseTests(unittest.TestCase):
 
 
 class Server(http.server.BaseHTTPRequestHandler):
-    models, seen = ['m-small', 'm-large:no-think'], []
+    models, seen, context = ['m-small', 'm-large:no-think'], [], None
 
     def log_message(self, *args):
         pass
@@ -60,7 +60,8 @@ class Server(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         Server.seen.append({'path': self.path, 'auth': self.headers.get('Authorization')})
-        self.reply(200, {'data': [{'id': m} for m in self.models]})
+        extra = {'context_length': self.context} if self.context else {}
+        self.reply(200, {'data': [{'id': m, **extra} for m in self.models]})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -100,6 +101,20 @@ class TransportTests(unittest.TestCase):
         self.assertIn('1| ééé', prompt)
         self.assertNotIn('hidden', prompt)
         self.assertIn('truncated', result.stderr)
+
+    def test_ask_refuses_input_larger_than_the_server_context_and_sends_nothing(self):
+        ask = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
+        Server.context = 2000
+        self.addCleanup(setattr, Server, 'context', None)
+        env = {**os.environ, 'LOCAL_LLM_URL': self.url, 'ASK_MODEL': 'm-small'}
+        result = subprocess.run([str(ask), 'Which marker?', '-'], input='marker line\n' * 600,
+                                text=True, capture_output=True, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('context', result.stderr)
+        self.assertFalse([s for s in Server.seen if 'body' in s], 'nothing may be sent to the model')
+        result = subprocess.run([str(ask), 'Which marker?', '-'], input='marker line\n', text=True,
+                                capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_ask_accepts_flag_questions(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
