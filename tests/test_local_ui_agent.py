@@ -408,6 +408,18 @@ class MacFailureTests(unittest.TestCase):
         self.assertIn('already run twice', asked[6])
         self.assertEqual(result['verdict'], 'FAIL')
 
+    def test_repeated_done_claims_end_the_run(self):
+        mod = self.load()
+        asked = []
+
+        class Driver:
+            def open(self, scenario): pass
+            def observe(self): return [{'line': 'AXButton "Go"', 'n': 1}], 'nothing yet', ''
+        mod.ask = lambda messages: asked.append(1) or {'action': 'done'}
+        args = types.SimpleNamespace(deny='$^', hint=None, max_steps=8, max_lines=80, settle=0)
+        result = mod.scenario_run(Driver(), {'goal': 'go', 'expect': 'done$'}, args)
+        self.assertEqual((result['verdict'], len(asked)), ('FAIL', 3))
+
 
 if __name__ == '__main__':
     unittest.main()

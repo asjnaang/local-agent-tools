@@ -1,0 +1,4 @@
+- `agentic-web-agent` waits only as long as the page needs: after an action it goes on once the page has changed and is still, instead of always waiting 0.8 s. It also waits up to 3 s for a slow result after the model says it is done, and stops when the model repeats "done" three times without the check passing.
+- `agentic-web-agent` tells the model whether a box it clicked takes typed text or is a list, and the options of the list. The accessibility tree shows both alike and hides the options, so the model kept clicking until its steps ran out.
+- `benchmarks/ui/run.py --quick` runs only the tasks on which models have differed, for a first look at a model or agent change.
+- `agentic-web-agent` shows the model the words of an open dialog, such as a folder's path or a summary to confirm. It listed only the dialog's controls before.

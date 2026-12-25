@@ -2,7 +2,8 @@
 """UI-agent suite: real UI tasks for the local agents, scored on saved app state, never on a model's claim.
 
     python3 benchmarks/ui/run.py [--driver web|mac|vscode] [--only TEXT] [--eyes] [--json-out FILE]
-    python3 benchmarks/ui/run.py --driver web          # quick pass: the 8 web tasks, nothing on screen
+    python3 benchmarks/ui/run.py --driver web          # the 8 web tasks, nothing on screen
+    python3 benchmarks/ui/run.py --quick               # about 2 minutes: only the tasks that told models apart
     python3 benchmarks/record.py ui --model ID --runtime "ENGINE FLAGS" --repeat 2   # history and comparisons
 
 Three groups, each run through the repo's own agents (scripts/local-web-agent.py, scripts/local-ui-agent.py):
@@ -357,6 +358,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--driver', action='append', default=[], choices=sorted(RUNNERS))
     ap.add_argument('--only', action='append', default=[])
+    ap.add_argument('--quick', action='store_true', help='first look at a model or agent change: the tasks marked quick in '
+                    'tasks.json, the only ones on which models have differed; the full suite still decides')
     ap.add_argument('--eyes', action='store_true', help='web agent also asks the local vision model after each step')
     ap.add_argument('--max-steps', type=int, default=12)
     ap.add_argument('--vscode-desktop', action='store_true',
@@ -364,7 +367,10 @@ def main():
     ap.add_argument('--json-out')
     args = ap.parse_args()
     args.max_steps = str(args.max_steps)
-    tasks = load(args.only, args.driver or ['web', 'mac'])  # vscode only when asked: it needs a server download
+    # vscode only when asked: it needs a server download
+    tasks = load(args.only, args.driver or (sorted(RUNNERS) if args.quick else ['web', 'mac']))
+    if args.quick:
+        tasks = [t for t in tasks if t.get('quick')]
     if not args.vscode_desktop:  # a plugin panel is reached over the desktop app's debugging port
         tasks = [t for t in tasks if not t.get('desktop')]
     rows, start = [], time.time()
