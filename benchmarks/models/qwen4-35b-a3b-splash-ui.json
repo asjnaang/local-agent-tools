@@ -1,0 +1,24 @@
+{
+ "model": "unsloth/Qwen4-35B-A3B-GGUF",
+ "served_ids": [],
+ "role": "option (SIDEKICK_ENGINE=splash): ask-local, UI agents and long tasks",
+ "engine": "splash",
+ "engine_min": "1.9.1",
+ "checked": "2026-12-25",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+  "https://github.com/incoai/splash",
+  "https://github.com/paperniuk/splash/releases/tag/1.9.1-m1.1"
+ ],
+ "server_flags": [],
+ "request": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "max_tokens": 3000,
+  "chat_template_kwargs": {
+   "reasoning_effort": "low"
+  }
+ },
+ "notes": "low effort: without thinking the three-step wizard fails; high effort is slow and can loop"
+}

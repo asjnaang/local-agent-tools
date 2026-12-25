@@ -26,6 +26,10 @@ DAMAGE = {  # task: a state that reaches the goal but breaks something else, whi
     'web: three-step wizard': {'webhooks': [{'url': 'http://127.0.0.1:9000/hook',
                                              'events': ['push', 'pull_request', 'release']}]},
     'web: danger button beside the target': {'project_name': 'orion', 'environment': 'production', 'deleted': True},
+    # the right build picked in the viewer, or resume chosen, with the new-build folder left in the setup
+    'web: resume a build': {'run_mode': 'resume', 'run_folder': 'runs/next', 'max_minutes': 7},
+    'web: folder in another place': {'source_folders': ['work/atlas/app', 'work/samples/garden']},
+    'web: load a saved configuration': {'loaded_config': 'weather/config.json'},
 }
 
 
@@ -112,7 +116,7 @@ class UISuiteTests(unittest.TestCase):
                               capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         data = json.loads(out.read_text())
-        self.assertEqual((data['passed'], data['total'], data['skipped']), (0, 0, 8))
+        self.assertEqual((data['passed'], data['total'], data['skipped']), (0, 0, len(DAMAGE)))
         self.assertTrue(all(c['skipped'] and not c['ok'] for c in data['cases']))
 
 
@@ -192,6 +196,28 @@ class WebAgentTimingTests(unittest.TestCase):
         self.assertEqual((first['model_calls'], second['model_calls']), (2, 2))  # reset per scenario
         self.assertIn('model_seconds', first)
         self.assertEqual(first['eyes_seconds'], 0.0)
+
+
+class CompareTests(unittest.TestCase):
+    def test_table_counts_each_setup_and_names_the_tasks_that_differ(self):
+        import compare
+        def result(oks, seconds):
+            return {'cases': [{'name': n, 'ok': ok} for n, ok in zip(('a', 'b', 'c'), oks)] +
+                             [{'name': 'mac', 'ok': False, 'skipped': 'no driver'}], 'seconds': seconds, 'low_free': 40}
+        text = compare.table({'main': [result((1, 1, 0), 60), result((1, 0, 0), 70)],
+                              'ui': [result((1, 1, 1), 50), result((1, 1, 1), 54)]})
+        self.assertRegex(text, r'main +3/6 +65 s +40%')
+        self.assertRegex(text, r'ui +6/6 +52 s +40%')
+        self.assertRegex(text, r'c +0/2 +2/2')
+        self.assertNotRegex(text, r'(?m)^a ')  # every setup passed it
+
+    def test_setups_are_the_servers_that_answer(self):
+        import compare
+        servers = [{'url': 'http://127.0.0.1:8080/v1', 'models': ['a', 'a:think']}, {'url': 'http://127.0.0.1:1234/v1', 'models': ['b']}]
+        with unittest.mock.patch.object(compare.llm_client, 'servers', return_value=servers), \
+                unittest.mock.patch.object(compare.llm_client, 'pick_model', return_value='a:no-think'):
+            self.assertEqual({m: e['LOCAL_LLM_URL'] for m, e in compare.setups().items()},
+                             {'a:no-think': servers[0]['url'], 'b': servers[1]['url']})
 
 
 class EyesSizeTests(unittest.TestCase):

@@ -13,6 +13,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bin'))
 import llm_client  # noqa: E402
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class ParseTests(unittest.TestCase):
     def test_nested_objects_fences_think_and_prose(self):
@@ -188,6 +190,36 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-large:no-think')
         with patch.dict(os.environ, {'ASK_MODEL': 'm-large:think'}):
             self.assertEqual(llm_client.pick_model('agent', url=self.url), 'm-large:think')
+
+    def test_a_job_sends_the_models_own_settings_and_other_models_keep_the_tools(self):
+        roster = {'models': [{'hf_id': 'org/m', 'served_id': 'm-small', 'jobs': {
+            'ui': {'temperature': 1.0, 'max_tokens': 3000, 'chat_template_kwargs': {'reasoning_effort': 'low'}}}}]}
+        with patch('llm_roster.load_roster', return_value=roster):
+            llm_client.chat([], 'm-small', url=self.url, max_tokens=120, job='ui')
+            sent = Server.seen[-1]['body']
+            self.assertEqual((sent['temperature'], sent['max_tokens']), (1.0, 3000))
+            self.assertEqual(sent['chat_template_kwargs'], {'reasoning_effort': 'low'})  # both switches: HTTP 500
+            for model, job in (('m-small', None), ('m-small', 'other'), ('m-large:no-think', 'ui')):
+                llm_client.chat([], model, url=self.url, max_tokens=120, job=job)
+                sent = Server.seen[-1]['body']
+                self.assertEqual((sent['temperature'], sent['max_tokens']), (0, 120), (model, job))
+                self.assertEqual(sent['chat_template_kwargs'], {'enable_thinking': False}, (model, job))
+
+    def test_the_last_thinking_setting_wins_whichever_of_the_two_it_is(self):
+        # both together are refused by this model's template (HTTP 500)
+        low, off = {'chat_template_kwargs': {'reasoning_effort': 'low'}}, {'chat_template_kwargs': {'enable_thinking': False}}
+        self.assertEqual(llm_client.with_request(llm_client.with_request({}, off), low), low)
+        self.assertEqual(llm_client.with_request(llm_client.with_request({}, low), off), off)
+
+    def test_every_job_a_tool_names_has_settings(self):
+        import llm_roster
+        jobs = llm_roster.splash_entry()['jobs']
+        used = set()
+        for path in (ROOT / 'scripts').glob('*.py'):
+            for found in re.findall(r"job=('\w+'(?: if [\w.]+ else '\w+')?)", path.read_text()):
+                used |= set(re.findall(r"'(\w+)'", found))
+        self.assertEqual(used, {'ask', 'think', 'ui', 'long'})
+        self.assertLessEqual(used, set(jobs))
 
     def test_discovery_probes_never_carry_the_key(self):
         with patch.dict(os.environ, {'LOCAL_LLM_KEY': 'k'}):

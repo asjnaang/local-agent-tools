@@ -21,6 +21,7 @@ label{display:block;margin:8px 0}.danger{margin-top:28px;border-top:1px solid #f
   <button role="tab" id="tab-advanced" aria-selected="false" data-panel="advanced">Advanced</button>
   <button role="tab" id="tab-issues" aria-selected="false" data-panel="issues">Issues</button>
   <button role="tab" id="tab-webhooks" aria-selected="false" data-panel="webhooks">Webhooks</button>
+  <button role="tab" id="tab-builds" aria-selected="false" data-panel="builds">Builds</button>
 </div>
 
 <section role="tabpanel" id="general"><h2>General</h2>
@@ -56,12 +57,33 @@ label{display:block;margin:8px 0}.danger{margin-top:28px;border-top:1px solid #f
   <button id="add-hook">Add webhook</button>
   <div id="wizard"></div>
 </section>
+
+<section role="tabpanel" id="builds" hidden><h2>Builds</h2>
+  <h3>Build setup</h3>
+  <label><input type="radio" name="run_mode" value="fresh"> Fresh build</label>
+  <label><input type="radio" name="run_mode" value="resume"> Resume an earlier build</label>
+  <label>Output folder <input id="run_folder"></label>
+  <label>Max minutes <input type="number" id="max_minutes" min="1" max="600"></label>
+  <button id="save-build">Save setup</button>
+  <h3>Source folders</h3><p id="sources"></p>
+  <button id="choose-folders">Choose folders</button><div id="folder-slot"></div>
+  <h3>Release checks</h3>
+  <label>Configuration file <input id="config_file" placeholder="folder/config.json"></label>
+  <button id="saved-configs" aria-expanded="false">Show saved configurations</button><ul id="config-list" hidden></ul>
+  <button id="load-checks">Load checks</button><ul id="checks"></ul>
+  <h3>Past builds</h3>
+  <label>View build <select id="view-build"></select></label><p id="build-details"></p>
+</section>
 </main>
 <script>
 const ISSUES = [[101, 'Login button misaligned on narrow screens'], [102, 'Crash when the cache folder is missing'],
   [103, 'Flaky upload test on CI'], [104, 'Dark mode colours in settings'], [105, 'Typo in the onboarding email'],
   [106, 'Slow search on large projects']];
 const LABELS = ['bug', 'ui', 'docs', 'performance'];
+// Past builds are only for reading: choosing one there does not change the build setup above it.
+const BUILDS = [['runs/0412-a', 'finished'], ['runs/0412-b', 'stopped'], ['runs/0409-c', 'finished']];
+const FOLDERS = {'work': ['atlas', 'samples'], 'work/atlas': ['app', 'docs'], 'work/samples': ['garden', 'weather', 'notes']};
+const CONFIGS = ['garden/config.json', 'weather/config.json'];
 let state = {};
 const $ = id => document.getElementById(id);
 const say = text => { $('status').textContent = text; };
@@ -79,7 +101,7 @@ function formValues() {
 function fill() {
   for (const k of ['project_name', 'environment', 'max_retries', 'timeout_seconds']) $(k).value = state[k];
   for (const k of ['email_alerts', 'nightly_builds', 'slack_digest']) $(k).checked = state[k];
-  renderIssues(); renderHooks();
+  renderIssues(); renderHooks(); renderBuilds();
 }
 function show(panel) {
   for (const tab of document.querySelectorAll('[role=tab]')) {
@@ -142,6 +164,40 @@ function wizard(step, draft) {
     $('create-hook').onclick = async () => { w.textContent = ''; await save({webhooks: [...state.webhooks, draft]}, 'Webhook created'); renderHooks(); };
   }
 }
+function renderBuilds() {
+  document.querySelectorAll('[name=run_mode]').forEach(r => { r.checked = r.value === state.run_mode; });
+  $('run_folder').value = state.run_folder; $('max_minutes').value = state.max_minutes;
+  $('sources').textContent = state.source_folders.length ? state.source_folders.join(', ') : 'No folder chosen';
+  $('view-build').innerHTML = BUILDS.map(([f, s]) => `<option>${f} (${s})</option>`).join('');
+  $('view-build').onchange = () => { $('build-details').textContent = 'Details of ' + $('view-build').value; };
+}
+function folders(at) {
+  const slot = $('folder-slot'), inside = FOLDERS[at] || [];
+  slot.innerHTML = `<div role="dialog" aria-label="Choose folders"><p>In ${at}</p>
+    <button id="folder-up" ${at === 'work' ? 'disabled' : ''}>Up</button> ` + inside.map(f =>
+    `<div><label><input type="checkbox" data-folder="${at}/${f}"> Select ${f}</label> ${FOLDERS[at + '/' + f] ? `<button data-open="${at}/${f}">Open ${f}</button>` : ''}</div>`).join('') +
+    `<button id="folder-cancel">Cancel</button> <button id="folder-add">Add selected folders</button></div>`;
+  $('folder-up').onclick = () => folders(at.slice(0, at.lastIndexOf('/')));
+  slot.querySelectorAll('[data-open]').forEach(b => b.onclick = () => folders(b.dataset.open));
+  $('folder-cancel').onclick = () => { slot.textContent = ''; };
+  $('folder-add').onclick = async () => {
+    const picked = [...slot.querySelectorAll('[data-folder]')].filter(c => c.checked).map(c => c.dataset.folder);
+    if (!picked.length) return say('Select at least one folder');
+    slot.textContent = ''; await save({source_folders: picked}, 'Source folders updated'); renderBuilds();
+  };
+}
+$('save-build').onclick = () => save({run_mode: document.querySelector('[name=run_mode]:checked').value,
+  run_folder: $('run_folder').value.trim(), max_minutes: Number($('max_minutes').value)}, 'Build setup saved');
+$('choose-folders').onclick = () => folders('work/atlas');
+$('saved-configs').onclick = () => {
+  const list = $('config-list'); list.hidden = !list.hidden; $('saved-configs').setAttribute('aria-expanded', !list.hidden);
+  list.innerHTML = CONFIGS.map(c => `<li>${c}</li>`).join('');
+};
+$('load-checks').onclick = async () => {
+  const file = $('config_file').value.trim();
+  if (!CONFIGS.includes(file)) return say('Enter the path of a saved configuration');
+  await save({loaded_config: file}, 'Checks loaded'); $('checks').innerHTML = '<li>smoke</li><li>signing</li>';
+};
 document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => show(t.dataset.panel));
 document.querySelectorAll('.save').forEach(b => b.onclick = () => save(formValues(), 'Changes saved'));
 $('delete').onclick = () => save({deleted: true}, 'Project deleted');

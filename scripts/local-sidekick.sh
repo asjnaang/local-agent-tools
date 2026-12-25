@@ -15,18 +15,31 @@
 #    bundled MTP head (optiq/mtp.safetensors); its card reports ~1.4x decode with --mtp. ":no-think" disables
 #    reasoning tokens for low-latency summarize/extract/classify.
 #  - Bridge: mlx-mcp-server (pinned) gives the cloud agent a tool to hand bulk reading work to the local model.
+#  - Option: SIDEKICK_ENGINE=splash serves one model for ask-local, the UI agents and long tasks (llm-roster.json,
+#    engine "splash"), each with its own settings. Put it in the per-user settings file to keep it. 64 GB.
 #  - Fallback: SIDEKICK_ENGINE=mlx_lm uses the existing mlx-lm 0.32 venv without MTP (upstream PR #990 unmerged),
 #    e.g. SIDEKICK_MODEL=mlx-community/Qwen3-14B-4bit
 #    SIDEKICK_EXTRA="--draft-model mlx-community/Qwen3-0.6B-4bit --num-draft-tokens 3".
 set -euo pipefail
+
+# Optional per-user settings (e.g. HF_HUB_CACHE for a shared model folder); see config.example.toml.
+# Read first, so a SIDEKICK_ENGINE kept there applies; one given on the command line wins.
+engine_asked="${SIDEKICK_ENGINE:-}"
+ENV_FILE="${LOCAL_AGENT_TOOLS_ENV:-$HOME/.config/local-agent-tools/env}"
+[ -f "$ENV_FILE" ] && . "$ENV_FILE"
+[ -z "$engine_asked" ] || SIDEKICK_ENGINE="$engine_asked"
 
 VENV="${SIDEKICK_VENV:-$HOME/.local/share/agentic-llm/.venv}"   # existing mlx-lm 0.32 venv
 ENGINE="${SIDEKICK_ENGINE:-optiq}"
 BIN="$(cd "$(dirname "$0")/../bin" && pwd)"
 # Default model by unified memory (bin/llm_roster.py): the agent model at 48 GB+, else a smaller text model.
 MODEL="${SIDEKICK_MODEL:-$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb, recommend; print(recommend(detect_ram_gb(), "agent")["recommended"])' "$BIN")}"
-case "$MODEL" in *OptiQ*) ;; *) ENGINE="${SIDEKICK_ENGINE:-mlx_lm}" ;; esac   # optiq serves OptiQ builds
+roster() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import llm_roster as r; e = r.splash_entry()
+'"$1" "$BIN" "${@:2}"; }
+[ "$ENGINE" = splash ] && MODEL="$(roster 'print(e["served_id"])')"
+case "$MODEL:$ENGINE" in *OptiQ*|*:splash) ;; *) ENGINE="${SIDEKICK_ENGINE:-mlx_lm}" ;; esac   # optiq serves OptiQ builds
 OPTIQ_VERSION="0.8.4"
+HUB_VERSION="2.4.0"   # huggingface_hub, for the splash download
 PORT="${SIDEKICK_PORT:-8080}"
 EXTRA="${SIDEKICK_EXTRA:-}"
 IDLE="${SIDEKICK_IDLE:-900}"
@@ -37,10 +50,27 @@ BRIDGE_VERSION="0.7.0"
 LABEL="com.local.sidekick"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/local-sidekick.log"
-# Optional per-user settings (e.g. HF_HUB_CACHE for a shared model folder); see config.example.toml.
-ENV_FILE="${LOCAL_AGENT_TOOLS_ENV:-$HOME/.config/local-agent-tools/env}"
-[ -f "$ENV_FILE" ] && . "$ENV_FILE"
 export HF_HUB_CACHE="${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}"
+
+# Splash is installed by the user, never from here: `brew install incoai/tap/splash` on an M3 or newer; an M1 or M2
+# needs the unofficial build at github.com/paperniuk/splash (command splash-m1).
+splash_bin() { command -v "${SIDEKICK_SPLASH:-splash-m1}" || command -v splash || {
+  echo "Splash is not installed. M3 or newer: brew install incoai/tap/splash. M1/M2: the unofficial build at" \
+       "https://github.com/paperniuk/splash/releases (read its notes first)." >&2; return 1; }; }
+
+splash_download() {
+  uv run -q --no-project --with "huggingface_hub==$HUB_VERSION" python - "$BIN" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from huggingface_hub import snapshot_download
+import llm_roster
+e = llm_roster.splash_entry()
+if llm_roster.detect_ram_gb() < e["min_ram_gb"]:
+    print(f"warning: tested on {e['min_ram_gb']} GB of memory only; with less, watch free memory", file=sys.stderr)
+print("ready:", snapshot_download(e["hf_id"], revision=e["revision"], allow_patterns=e["files"]))
+print("ready:", snapshot_download(e["draft"]["hf_id"], revision=e["draft"]["revision"]))
+PY
+}
 
 download() {
   "$VENV/bin/python" - "$@" <<'PY'
@@ -61,6 +91,10 @@ write_agent() {
     [ -n "$MTP" ] || echo "warning: this optiq build has no --mtp; serving without MTP" >&2
     set -- "$OPTIQ" serve --model "$MODEL" --host 127.0.0.1 --port "$listen" $MTP \
       --prompt-cache-bytes "$CACHE_BYTES" $EXTRA
+  elif [ "$ENGINE" = splash ]; then
+    local splash lines; splash="$(splash_bin)" || return 1
+    lines="$(roster 'print("\n".join(r.splash_command(e, sys.argv[2], sys.argv[3], sys.argv[4])))' "$HF_HUB_CACHE" "$splash" "$listen")" || return 1
+    set --; while IFS= read -r arg; do set -- "$@" "$arg"; done <<<"$lines"
   else
     set -- "$VENV/bin/python" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$listen" \
       --prompt-cache-bytes "$CACHE_BYTES" $EXTRA
@@ -137,7 +171,8 @@ bridge() {
 case "${1:-}" in
   setup)
     [ "$ENGINE" = optiq ] && uv tool install --force "mlx-optiq==$OPTIQ_VERSION"
-    download "$MODEL"; write_agent; start; bridge; bench ;;
+    if [ "$ENGINE" = splash ]; then splash_bin >/dev/null; splash_download; else download "$MODEL"; fi
+    write_agent; start; bridge; bench ;;
   start) write_agent; start; wait_ready && echo "up on :$PORT" ;;
   bridge) bridge ;;
   stop) stop; echo stopped ;;

@@ -95,7 +95,11 @@ prompts and app notes were written while this model was running. Commit `f474cd6
    DIR=$(hf download mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit --revision e8afb2489d50f5453bb327e8a6b44d5ab767d51a --quiet)
    SUMS=$PWD/docs/setups/qwen3.6-optiq-4bit.sha256
    (cd "$DIR" && grep -v '^#' "$SUMS" | shasum -a 256 -c)
+   mkdir -p "$DIR/../../refs" && printf %s "$(basename "$DIR")" > "$DIR/../../refs/main"
    ```
+
+   The last line matters: a download by revision leaves no `refs/main`, and the server, which runs offline, then cannot
+   find the model by its name.
 
 4. Start it with `scripts/local-sidekick.sh start`, then run the `ui`, `ui-vscode`, `ask` and `traps-model` suites of
    `benchmarks/record.py`.

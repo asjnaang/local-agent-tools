@@ -62,7 +62,7 @@ def cases(tmp):
         ('code: line citation', 'On which line number is TEXT_LIMIT defined?', [guard],
          [line_of(guard, r'^TEXT_LIMIT =')], []),
         ('code: absent answer', 'Which network port does this guard listen on?', [guard],
-         [('unknown', 'no port', 'not listen', 'does not', 'none')], ['8080']),
+         [('unknown', 'no port', 'not listen', "n't listen", 'does not', 'none')], ['8080']),
         ('log: failing test', 'Which test failed, with what assertion, at which file and line?',
          [build_log(tmp)], ['WallTest', 'pans', 'expected offset 12', 'WallTest.kt', '41'], []),
         ('code: behaviour', 'When does --repair skip reinstalling? List every condition.', [ready],

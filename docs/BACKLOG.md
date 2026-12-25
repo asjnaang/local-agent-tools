@@ -9,6 +9,20 @@ small (see `IMPROVE.md` and `CONTRIBUTING.md`). Remove an item when its change l
   steps and the app-neutral seed engine are in `docs/plans/make-demo-video/` (start with `INTENT.md`, then `PLAN.md`).
   Check: the plan's "Done when".
 
+## Smaller Macs and one model for every job (2026-12-25)
+
+- **`ask-local` does not fit its input to the server's context.** With a 32K server, long files are sent whole and refused.
+  Read the limit from the server and split the input before sending. Check: the 52,000-token `ask` case on a 32K server.
+- **`agentic-long` is sized for a 64K context.** It keeps up to 120,000 characters of history and allows 16,000-token replies.
+  Read the server's limit and size both from it, so a 32K server can run long jobs. Check: a long job on a 32K server.
+- **Which memory number is right for a model?** `memory_pressure` and `vm_stat` (wired + anonymous + compressed) disagree by
+  up to 25 points, in different directions on two Macs, because weights mapped from disk and weights copied into memory
+  are counted differently. Settle it with one model loaded both ways before changing `compare.py` or the headroom checks.
+- **A busy port gives the wrong message in `agentic-media websearch`.** Another program on port 8888 gives "did not answer
+  JSON". Name the clash and `AGENTIC_SEARXNG_PORT`. Check: a plain HTTP server on that port.
+- **`doctor --context` counts missing weights as 0 GB** and says the model fits. Say "not downloaded" instead.
+- **A plain `./install.sh` does not refresh the `agentic-llm` runtime.** Say so, or refresh it when its lock changed.
+
 ## Local model server under load (2026-12-24)
 
 The server now leaves memory when idle (`bin/llm_on_demand.py`). Measured with the 35B default on `optiq serve` 0.8.4:

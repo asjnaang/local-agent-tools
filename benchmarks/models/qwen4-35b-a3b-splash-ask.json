@@ -1,0 +1,25 @@
+{
+ "model": "unsloth/Qwen4-35B-A3B-GGUF",
+ "served_ids": [],
+ "role": "option (SIDEKICK_ENGINE=splash): ask-local, UI agents and long tasks",
+ "engine": "splash",
+ "engine_min": "1.9.1",
+ "checked": "2026-12-25",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+  "https://github.com/incoai/splash",
+  "https://github.com/paperniuk/splash/releases/tag/1.9.1-m1.1"
+ ],
+ "server_flags": [],
+ "request": {
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 1.5,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "notes": "no thinking: fastest with every document, code and trap question right"
+}

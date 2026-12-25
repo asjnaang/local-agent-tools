@@ -5,7 +5,7 @@ speculative decoding, and an engine build new enough to carry the fixes for it. 
 default config tests the config, not the model. So a model benchmark takes a recipe:
 
     {"model": "org/name or the served id",
-     "engine": "llama.cpp | mlx-lm | mlx-vlm | optiq | omlx | ollama | lmstudio",
+     "engine": "llama.cpp | mlx-lm | mlx-vlm | optiq | omlx | splash | ollama | lmstudio",
      "checked": "YYYY-MM-DD",                  # when the sources below were read
      "sources": ["https://... model card", "https://... engine release or PR"],
      "engine_min": "b8123 or 0.33.0",          # oldest build with the fixes this model needs ("" if none)
@@ -31,7 +31,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 
-ENGINES = ('llama.cpp', 'mlx-lm', 'mlx-vlm', 'optiq', 'omlx', 'ollama', 'lmstudio')
+ENGINES = ('llama.cpp', 'mlx-lm', 'mlx-vlm', 'optiq', 'omlx', 'splash', 'ollama', 'lmstudio')
 PACKAGES = {'mlx-lm': 'mlx-lm', 'mlx-vlm': 'mlx-vlm', 'optiq': 'mlx-optiq', 'omlx': 'omlx'}
 STALE_DAYS = 30  # engines ship fixes for new models weekly; an older check must be redone
 SAMPLING = ('temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repeat_penalty', 'n_ctx',
@@ -43,7 +43,7 @@ def engine_of(cmdline):
     c = cmdline.lower()
     for engine, pat in (('optiq', r'\boptiq\b'), ('omlx', r'\bomlx\b'), ('mlx-vlm', r'mlx[_-]vlm'),
                         ('mlx-lm', r'mlx[_-]lm'), ('llama.cpp', r'llama-server|llama\.cpp|llama_cpp'),
-                        ('ollama', r'\bollama\b'), ('lmstudio', r'lm ?studio|\blms\b')):
+                        ('ollama', r'\bollama\b'), ('splash', r'\bsplash\b'), ('lmstudio', r'lm ?studio|\blms\b')):
         if re.search(pat, c):
             return engine
     return None
@@ -87,6 +87,22 @@ def package_version(python, package):
     return out or None
 
 
+def splash_version(cmdline):
+    """The version in the release.json of the Splash folder whose own Python or engine runs the server, else what the
+    command that started it answers to --version."""
+    for word in re.findall(r'(/.*?/)(?:python/bin/python|engine/splash)', cmdline or ''):
+        try:
+            return json.loads((Path(word) / 'release.json').read_text()).get('version')
+        except (OSError, ValueError):
+            continue
+    command = re.match(r'(/\S*/splash[\w-]*) serve\b', cmdline or '')
+    try:
+        out = subprocess.run([command[1], '--version'], capture_output=True, text=True, timeout=10).stdout if command else ''
+    except (OSError, subprocess.SubprocessError):
+        out = ''
+    return (re.search(r'\d+\.\d+[\w.-]*', out) or [None])[0]
+
+
 def get_json(url, timeout=3):
     try:
         with urllib.request.urlopen(url, timeout=timeout) as r:
@@ -126,6 +142,8 @@ def probe(url):
     version = props.get('build_info') if engine == 'llama.cpp' else None
     if not version and engine in PACKAGES:
         version = package_version(python_of(cmdline), PACKAGES[engine])
+    if engine == 'splash':
+        version = splash_version(cmdline)
     settings = _flat(props.get('default_generation_settings') or {})
     server = {k: settings.get(k, settings.get('params.' + k)) for k in SAMPLING}
     template = props.get('chat_template')

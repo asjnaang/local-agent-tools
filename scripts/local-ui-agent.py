@@ -229,7 +229,9 @@ class Mac:
         dialogs = [w['window_id'] for w in windows if len(windows) > 1 and w['window_id'] != self.window_arg
                    and startup_dialog(self.read_tree(w['window_id'])[1])]
         windows = [w for w in windows if w['window_id'] not in dialogs] or windows
-        self.window = self.window_arg or windows[0]['window_id']
+        # The order says nothing: Android Studio can list a small untitled window before the project's.
+        area = lambda w: w.get('bounds', {}).get('width', 0) * w.get('bounds', {}).get('height', 0)  # noqa: E731
+        self.window = self.window_arg or max(windows, key=area)['window_id']
         if scenario.get('fresh'):  # clear what the last task left (Calculator keeps its display across launches)
             for _ in range(2):
                 self.call('press_key', {'pid': self.pid, 'window_id': self.window, 'key': 'escape'})
@@ -419,7 +421,7 @@ def ask(messages):
     url = llm_client.base_url()
     if not hasattr(ask, 'model'):
         ask.model = llm_client.pick_model('agent', url=url)
-    reply = llm_client.chat(messages, ask.model, url=url, max_tokens=120, timeout=300)['text']
+    reply = llm_client.chat(messages, ask.model, url=url, max_tokens=120, timeout=300, job='ui')['text']
     try:
         return llm_client.parse_json_reply(reply)
     except ValueError:
@@ -431,12 +433,20 @@ def scenario_run(drv, sc, args):
     print(f"- goal: {sc['goal']}", flush=True)
     drv.open(sc)
     history, commands, claims, start = [], [], 0, time.time()
+    scrolled, stuck = None, None  # the last scroll and what it started from; the direction with nothing more to show
     for step in range(1, sc.get('steps', args.max_steps) + 1):
         items, blob, err = drv.observe()
         if re.search(sc['expect'], blob, re.M):
             break
+        lines = [it['line'] for it in items]
+        if scrolled and scrolled[1] == lines:
+            stuck = scrolled[0]
+            history[-1] += ': nothing moved, there is no more in that direction'
+        scrolled = None
         shown = items[:args.max_lines]
         listing = '\n'.join(f'[{i}] {it["line"]}' for i, it in enumerate(shown)) or f'(nothing listed: {err})'
+        if len(items) > len(shown):
+            listing += f'\n({len(items) - len(shown)} more elements are not listed)'
         action = ask([dict(role='system', content=SYSTEM + (f'\nApp notes: {hint}' if hint else '')),
                       dict(role='user', content=f"Goal: {sc['goal']}\nHistory: {'; '.join(history[-8:]) or 'none'}\n"
                                                 f"Elements:\n{listing}")])
@@ -468,6 +478,10 @@ def scenario_run(drv, sc, args):
             history.append(f'{step}. REFUSED keys while a credential field is on screen (never allowed)')
             print(f'  {step:2d} refused keys (credential field on screen)', flush=True)
             continue
+        if kind == 'scroll' and action.get('dir', 'down') == stuck:
+            history.append(f'{step}. REFUSED scroll {stuck}: nothing more there. Use a listed element, or go back.')
+            print(f'  {step:2d} refused scroll {stuck} (nothing moved)', flush=True)
+            continue
         command = re.sub(r'\s*\[.*', '', target) if kind == 'tap' and 'AXMenuItem' in target else None
         if command and commands.count(command) == 2:  # opening its menu in between hides the loop from the history
             history.append(f'{step}. REFUSED {command[:60]}: already run twice without reaching the goal. '
@@ -477,6 +491,8 @@ def scenario_run(drv, sc, args):
         commands.append(command)
         value = str(action.get('text', '')) if kind in ('type', 'keys') else str(action.get('dir', 'down'))
         problem = drv.act(kind, item, value)
+        stuck = None
+        scrolled = (value, lines) if kind == 'scroll' and not problem else None
         note = f'{kind} {target[:70]}' + (f' = {value!r}' if kind in ('type', 'keys') else '') + (f' FAILED {problem}' if problem else '')
         history.append(f'{step}. {note}')
         print(f'  {step:2d} {note}  [{len(shown)} elements]', flush=True)
@@ -508,7 +524,7 @@ def main():
     ap.add_argument('--deny', default=DENY)
     ap.add_argument('--hint', help='one line of app-specific guidance for the model')
     ap.add_argument('--max-steps', type=int, default=10)
-    ap.add_argument('--max-lines', type=int, default=80, help='elements sent to the model per step')
+    ap.add_argument('--max-lines', type=int, default=120, help='elements sent to the model per step')
     ap.add_argument('--settle', type=float, default=1.0)
     ap.add_argument('--json', help='write results here')
     ap.add_argument('--trust-folder', help='ready: press "Trust Project" only when the dialog names this folder')

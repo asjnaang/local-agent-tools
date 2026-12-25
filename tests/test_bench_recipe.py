@@ -221,6 +221,25 @@ class Verify(unittest.TestCase):
                             ('omlx serve m', 'omlx'), ('llama-server -m m.gguf', 'llama.cpp'), ('nginx', None)):
             self.assertEqual(recipe.engine_of(cmd), engine, cmd)
 
+    def test_splash_is_named_with_its_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'splash-1.9.1'
+            root.mkdir()
+            (root / 'release.json').write_text('{"version": "1.9.1-m1.1"}')
+            cmd = f'{root}/python/bin/python3 -u -P -m server.server /x/Application Support/Splash/models/m'
+            self.assertEqual(recipe.engine_of(cmd), 'splash')
+            self.assertEqual(recipe.splash_version(cmd), '1.9.1-m1.1')
+            self.assertIsNone(recipe.splash_version('/opt/homebrew/bin/splash-not-there serve'))
+            command = Path(tmp) / 'splash-m1'  # started through a command: ask the command itself
+            command.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "Splash 1.9.1-m1.1"\n')
+            command.chmod(0o755)
+            self.assertEqual(recipe.splash_version(f'{command} serve --model x'), '1.9.1-m1.1')
+
+    def test_splash_configs_send_what_the_tools_send(self):
+        jobs = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models'][-1]['jobs']
+        for job in ('ask', 'ui', 'long'):
+            self.assertEqual(recipe.load(ROOT / f'benchmarks/models/qwen4-35b-a3b-splash-{job}.json')['request'], jobs[job])
+
 
 class ModelConfigs(unittest.TestCase):
     def test_every_model_has_its_own_complete_config(self):

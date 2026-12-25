@@ -134,17 +134,30 @@ def _request(url, body=None, timeout=300, key=None):
         return json.load(response)
 
 
+def with_request(body, extra):
+    """BODY with a model's own request settings (sampling, thinking, token budget) in place of the tool's."""
+    asked = extra.get('chat_template_kwargs', {})
+    kwargs = {**body.get('chat_template_kwargs', {}), **asked}
+    for ours, other in (('enable_thinking', 'reasoning_effort'), ('reasoning_effort', 'enable_thinking')):
+        if ours in asked and other not in asked:  # one thinking setting, the last one: templates reject both
+            kwargs.pop(other, None)
+    return {**body, **extra, 'chat_template_kwargs': kwargs}
+
+
+def job_request(model, job):
+    """The settings MODEL was tested with for JOB ("ask", "ui", "long"), from the roster; {} when it has none."""
+    from llm_roster import load_roster
+    entry = next((m for m in load_roster()['models'] if model and m.get('served_id') == model), {})
+    return entry.get('jobs', {}).get(job, {})
+
+
 def with_recipe(body):
     """Benchmarks only: a model's own request settings (LOCAL_LLM_REQUEST, set by benchmarks/record.py from
     the model's config file) replace the tool's, so each model runs as its card says. Unset, nothing changes.
     LOCAL_LLM_REQUEST_LOG names a file that gets one line per request with what was sent (not the prompt)."""
     extra = os.environ.get('LOCAL_LLM_REQUEST')
     if extra:
-        extra = json.loads(extra)
-        kwargs = {**body.get('chat_template_kwargs', {}), **extra.get('chat_template_kwargs', {})}
-        if 'reasoning_effort' in extra.get('chat_template_kwargs', {}):  # one thinking setting: templates reject both
-            kwargs.pop('enable_thinking', None)
-        body = {**body, **extra, 'chat_template_kwargs': kwargs}
+        body = with_request(body, json.loads(extra))
     log = os.environ.get('LOCAL_LLM_REQUEST_LOG')
     if log:
         sent = {k: v for k, v in body.items() if k != 'messages'}
@@ -155,13 +168,17 @@ def with_recipe(body):
 
 
 def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, timeout=300,
-         allow_remote=None):
-    """One chat completion. Returns {'text', 'finish_reason', 'usage', 'url', 'model'}."""
+         allow_remote=None, job=None):
+    """One chat completion. JOB applies the model's own tested settings for that kind of work (job_request),
+    which replace max_tokens, temperature and think. Returns {'text', 'finish_reason', 'usage', 'url', 'model'}."""
     url = base_url(url)
     check_endpoint(url, allow_remote)
     # stream=False explicitly: some servers (Apple's `fm serve`) stream when it is omitted.
     body = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature, stream=False,
                 chat_template_kwargs={'enable_thinking': bool(think)})
+    own = job_request(model, job)
+    if own:
+        body = with_request(body, own)
     body = with_recipe(body)
     try:
         reply = _request(url + '/chat/completions', body, timeout)
