@@ -70,8 +70,11 @@ answer was read before it was counted.
 | 20 UI tasks in web pages, VS Code, Android Studio, Android and a test tool | 20 in 386 s (one run) | 17 to 18 in 504-540 s |
 | 24 more UI tasks | 24 in 215 s (one run) | 24 |
 | `hard`: 30 seeded questions with thinking, seed 1 | 29 in 179 s | 24 in 1404 s |
-| `long`: 21 planted bugs, by hidden tests | 21 in 873 s | not comparable: its run used an older runner |
-| `long`: a program from a specification, 23 hidden tests | 23 in 1443 s | not run |
+| `long`: 21 planted bugs, by hidden tests | 21 in 683 s | 7 when its 25 minutes were up |
+| `long`: a program from a specification, 23 hidden tests | 23 in 25 minutes | 0 when its 25 minutes were up |
+
+`hard` and `long` come with a later change to the benchmarks. For long jobs there is no tested second model; the same model
+with low effort is the fallback.
 
 Decoding ran at 88-98 tokens a second with low thinking. The same weights on llama.cpp gave the same scores and took about
 1.8 times as long. One Qwen3.6 answer in `hard` is counted as right that a too strict check had refused.
