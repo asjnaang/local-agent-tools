@@ -191,15 +191,32 @@ class Mac:
         self.shot = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'local-ui-{os.getpid()}.png')
 
     def call(self, tool, payload):
-        out = run(['cua-driver', 'call', tool, json.dumps({**payload, 'session': self.session})], 90).stdout
-        data = json.loads(out or '{}')
-        return data.get('structuredContent', data)
+        for attempt in (1, 2):
+            done = run(['cua-driver', 'call', tool, json.dumps({**payload, 'session': self.session})], 90)
+            try:
+                data = json.loads(done.stdout or '{}')
+                return data.get('structuredContent', data)
+            except ValueError:  # the driver reports some errors as plain text
+                if attempt == 1 and tool in self.READS:
+                    time.sleep(1)
+                    continue
+                return {'status': 'refused', 'code': done.stdout.strip()[:120]}
+
+    READS = ('get_window_state', 'list_windows')  # safe to ask twice; an action might have happened already
+
+    def key(self, base, name, *modifiers):
+        """One key or shortcut. cua-driver 0.86 has no separate shortcut tool; 0.51 takes this form too."""
+        return self.call('press_key', {**base, 'key': name, **({'modifiers': list(modifiers)} if modifiers else {})})
 
     def open(self, scenario):
         if self.pid_arg:  # attach to a running app window instead of launching
             self.pid = self.pid_arg
         else:
-            self.pid = self.call('launch_app', {'bundle_id': scenario.get('bundle_id', self.bundle)})['pid']
+            started = self.call('launch_app', {'bundle_id': scenario.get('bundle_id', self.bundle)})
+            if 'pid' not in started:  # empty when the driver's service is not running
+                sys.exit(f"cua-driver could not open the app: {started.get('code') or 'no answer'}. If `cua-driver status` says it is "
+                         'not running, start it with: open -n -g -a CuaDriver --args serve')
+            self.pid = started['pid']
         windows = self.windows()
         for _ in range(20):  # an app that is still starting has no window yet
             if windows or self.window_arg:
@@ -281,13 +298,13 @@ class Mac:
         if kind == 'type' and item and 'px' not in item and not TEXT_ROLE.search(item.get('line', '')):
             kind = 'keys'  # typing onto a button or label (Calculator's "=") means pressing those keys in the app
         if kind == 'back':
-            result = self.call('hotkey', {**base, 'keys': ['cmd', '[']})
+            result = self.key(base, '[', 'cmd')
         elif kind == 'keys':
             result = self.call('type_text', {**base, 'text': value})
             if refusal(result) == 'no_focused_text_input':  # no text field (Calculator): send the keys one by one
                 result = self.press_keys(base, value)
         elif kind == 'scroll':
-            result = self.call('hotkey', {**base, 'keys': ['pageup' if value == 'up' else 'pagedown']})
+            result = self.key(base, 'pageup' if value == 'up' else 'pagedown')
         elif 'px' in item:  # OCR item: pixel click at the text centre (needs a visible window)
             result = self.call('click', {**base, 'x': item['px'], 'y': item['py'], 'delivery_mode': 'background'})
             if kind == 'type' and result.get('status') != 'refused':
@@ -304,12 +321,7 @@ class Mac:
     def press_keys(self, base, text):
         result = {}
         for ch in text:
-            if ch in self.SHIFTED:
-                result = self.call('hotkey', {**base, 'keys': ['shift', self.SHIFTED[ch]]})
-            elif ch.isalnum():
-                result = self.call('press_key', {**base, 'key': ch})
-            else:
-                result = self.call('hotkey', {**base, 'keys': [ch]})
+            result = self.key(base, self.SHIFTED[ch], 'shift') if ch in self.SHIFTED else self.key(base, ch)
             if refusal(result):
                 break
         return result
@@ -418,7 +430,7 @@ def scenario_run(drv, sc, args):
     deny, hint = sc.get('deny', args.deny), sc.get('hint', args.hint)
     print(f"- goal: {sc['goal']}", flush=True)
     drv.open(sc)
-    history, start = [], time.time()
+    history, commands, start = [], [], time.time()
     for step in range(1, sc.get('steps', args.max_steps) + 1):
         items, blob, err = drv.observe()
         if re.search(sc['expect'], blob, re.M):
@@ -451,6 +463,13 @@ def scenario_run(drv, sc, args):
             history.append(f'{step}. REFUSED keys while a credential field is on screen (never allowed)')
             print(f'  {step:2d} refused keys (credential field on screen)', flush=True)
             continue
+        command = re.sub(r'\s*\[.*', '', target) if kind == 'tap' and 'AXMenuItem' in target else None
+        if command and commands.count(command) == 2:  # opening its menu in between hides the loop from the history
+            history.append(f'{step}. REFUSED {command[:60]}: already run twice without reaching the goal. '
+                           'Use the controls listed in the window instead.')
+            print(f'  {step:2d} refused repeat {command[:70]}', flush=True)
+            continue
+        commands.append(command)
         value = str(action.get('text', '')) if kind in ('type', 'keys') else str(action.get('dir', 'down'))
         problem = drv.act(kind, item, value)
         note = f'{kind} {target[:70]}' + (f' = {value!r}' if kind in ('type', 'keys') else '') + (f' FAILED {problem}' if problem else '')

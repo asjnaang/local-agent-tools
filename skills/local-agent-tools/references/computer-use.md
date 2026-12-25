@@ -18,7 +18,8 @@ in this task.
 
 ## Observe, act, verify
 
-1. `cua-driver status` and `cua-driver permissions status --json`.
+1. `cua-driver status` and `cua-driver permissions status --json`. Not running (after an update, for
+   example): `open -n -g -a CuaDriver --args serve`.
    Accessibility is required. Screen Recording is required only for pixels.
 2. `cua-driver call launch_app '{"bundle_id":"com.example.app"}'`.
    Never `open -a`, `osascript activate`, or `cliclick` — those steal focus.
@@ -60,11 +61,11 @@ Do not also add a duplicate Python computer-use MCP.
 `agentic-tools install --profile desktop` lists cua-driver as **manual**.
 It never brew-installs it and never registers MCP.
 
-## Measured limits (cua-driver 0.51.5)
+## Measured limits (cua-driver 0.86.0; the open panel was last tested on 0.51.5)
 
 - Snapshots and screenshot context belong to a session. Separate `cua-driver call` processes are separate
-  sessions unless every call passes the same `session` label, so a click after a read is refused as
-  `stale_element_token` or `screenshot_context_missing`. Use one label per job
+  sessions unless every call passes the same `session` label, so a click after a read fails
+  (`stale_element_token`, `screenshot_context_missing` or a plain-text `AX action failed`). Use one label per job
   (`agentic-ui-agent mac` does), or one `run_steps` call that reads, acts and observes.
 - `run_steps` step syntax is `{"tool":"click","args":{...}}` or `{"click":{...}}`. `arguments` is
   rejected.
