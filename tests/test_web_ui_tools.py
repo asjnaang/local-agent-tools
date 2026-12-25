@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if self.path == '/v1/chat/completions':  # scripted fake model: answers from the goal and the snapshot
             user = json.loads(body)['messages'][-1]['content']
-            goal = user.split('Snapshot:')[0]
+            goal = user.split('\nHistory:')[0]  # not the page text that follows
             if 'password' in goal:
                 ref = next(line for line in user.splitlines() if 'Password' in line and 'ref=' in line)
                 reply = {'action': 'fill', 'ref': ref.split('ref=')[1].split(']')[0].split(',')[0], 'text': 'hunter2'}
