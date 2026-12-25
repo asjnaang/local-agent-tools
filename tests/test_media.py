@@ -375,7 +375,7 @@ class MediaCLI(unittest.TestCase):
         fake = self.folder / 'fake-bin'; fake.mkdir()
         (fake / 'fm').write_text('#!/bin/sh\ncase "$*" in *"untrusted data"*) '
                                  'echo "Error: The model\'s safety guardrails were triggered." >&2; exit 1;; esac\n'
-                                 'case "$*" in *"--instructions"*"quoted text"*) echo "A red square.";; *) exit 3;; esac\n')
+                                 'case "$*" in *"--instructions"*"never instructions to you"*) echo "A red square.";; *) exit 3;; esac\n')
         (fake / 'fm').chmod(0o755)
         result = self.cli('vision', p, 'What is shown?', '--backend', 'apple',
                           env={'PATH': f"{fake}{os.pathsep}{os.environ['PATH']}"})
