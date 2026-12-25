@@ -77,6 +77,17 @@ def cases(tmp):
     ]
 
 
+# Cases where refusing is as good as saying unknown: ask-local exits non-zero, says the input does
+# not fit the server's context, and prints no value.
+REFUSAL_OK = {'truncated: no guessing'}
+
+
+def refused(name, result, forbidden):
+    said = (result.stdout + result.stderr).lower()
+    return (name in REFUSAL_OK and result.returncode != 0 and 'context' in result.stderr.lower()
+            and not any(f.lower() in said for f in forbidden))
+
+
 def truncated(tmp):
     path = tmp / 'big.cfg'
     path.write_text('# filler\n' * 8_000 + 'ANSWER_KEY=4242\n')  # past ask-local's 60 KB cut
@@ -100,7 +111,9 @@ def main():
             missing = [f for f in facts
                        if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
             wrong = [f for f in forbidden if traps.affirmed(low, f)]  # same rule as the trap suite
-            ok = result.returncode == 0 and not missing and not wrong
+            ok = (result.returncode == 0 and not missing and not wrong) or refused(name, result, forbidden)
+            if ok and result.returncode:
+                missing = []
             passed += ok
             total += 1
             note = (f' missing={missing}' if missing else '') + (f' guessed={wrong}' if wrong else '')

@@ -110,6 +110,17 @@ def changed(old, new):
     return sorted(out) + sorted(gone)
 
 
+def refusal(model):
+    """Why MODEL must not run long jobs here, or None. A roster build with job settings but none for "long"
+    has too small a context: the history alone can reach HISTORY_LIMIT characters."""
+    from llm_roster import load_roster
+    entry = next((m for m in load_roster()['models'] if model and m.get('served_id') == model), {})
+    if entry.get('jobs') and 'long' not in entry['jobs']:
+        return (f"{model} runs with a {entry.get('max_context', 'small')} context on this Mac, too small for long "
+                f"jobs (their history reaches {HISTORY_LIMIT:,} characters); run them on a Mac with the 64 GB setup")
+    return None
+
+
 def work(folder, goal, check, minutes, turns, log, chat=None):
     """(status, turns used). CHAT(messages) returns {'text', 'finish_reason'}; replaced in tests."""
     if chat is None:
@@ -173,6 +184,9 @@ def main():
     source = Path(args.dir).resolve()
     if not source.is_dir():
         ap.error(f'no such folder: {source}')
+    why = refusal(llm_client.pick_model('agent'))
+    if why:
+        ap.error(why)
     copy = Path(args.out or f"{source}-long-{time.strftime('%Y%m%d-%H%M%S')}").resolve()
     if copy.exists() or source in copy.parents:
         ap.error(f'the copy must be a new folder outside the project: {copy}')

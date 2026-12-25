@@ -32,7 +32,7 @@ ENV_FILE="${LOCAL_AGENT_TOOLS_ENV:-$HOME/.config/local-agent-tools/env}"
 VENV="${SIDEKICK_VENV:-$HOME/.local/share/agentic-llm/.venv}"   # existing mlx-lm 0.32 venv
 ENGINE="${SIDEKICK_ENGINE:-optiq}"
 BIN="$(cd "$(dirname "$0")/../bin" && pwd)"
-# Default model by unified memory (bin/llm_roster.py): the agent model at 48 GB+, else a smaller text model.
+# Default model by unified memory (bin/llm_roster.py): the agent model at 36 GB+, else a smaller text model.
 MODEL="${SIDEKICK_MODEL:-$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb, recommend; print(recommend(detect_ram_gb(), "agent")["recommended"])' "$BIN")}"
 roster() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import llm_roster as r; e = r.splash_entry()
 '"$1" "$BIN" "${@:2}"; }

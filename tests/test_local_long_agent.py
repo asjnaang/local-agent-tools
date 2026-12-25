@@ -102,3 +102,14 @@ class LongAgentTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LongJobRefusalTests(unittest.TestCase):
+    def test_a_build_without_long_settings_is_refused_with_a_reason(self):
+        why = agent.refusal('unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS')
+        self.assertIn('32K', why)
+        self.assertIn('too small for long jobs', why)
+
+    def test_builds_with_long_settings_and_unknown_models_may_run(self):
+        self.assertIsNone(agent.refusal('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL'))
+        self.assertIsNone(agent.refusal('some/other-model'))

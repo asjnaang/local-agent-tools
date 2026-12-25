@@ -206,6 +206,22 @@ def served_models(url, timeout=1.5, key=''):
         return None
 
 
+def context_limit(model, url=None, timeout=1.5):
+    """The context, in tokens, the server says MODEL has (Splash and llama.cpp list `context_length`);
+    None when it does not say."""
+    try:
+        url = base_url(url)
+        check_endpoint(url, allow_remote=False)
+        data = _request(url.rstrip('/') + '/models', timeout=timeout, key=None)
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    for m in data.get('data', []):
+        if m.get('id') == model or (model or '').startswith(f"{m.get('id')}:"):
+            value = m.get('context_length') or (m.get('meta') or {}).get('n_ctx')
+            return int(value) if isinstance(value, (int, float)) and value > 0 else None
+    return None
+
+
 def servers():
     found = []
     for port, label in KNOWN_PORTS.items():
