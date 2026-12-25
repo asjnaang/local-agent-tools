@@ -205,9 +205,10 @@ def toast_over_button(rng):
     return (im, f'Is the "{label}" button partly covered by something, or fully clear? '
                 'Answer "covered" or "clear", then say what covers it if anything.',
             lambda a: re.search(r'\b(covered|obscured|overlapped|blocked|hidden)\b', a, re.I) is not None and
-            re.match(r'\W*(clear|clickable)\b', a, re.I) is None,
+            re.search(r'\b(not|no|isn\'t|nothing)\b[^.]{0,30}\b(covered|obscured|overlapped|blocked|hidden)\b', a, re.I) is None and
+            re.match(r'\W*(clear|clickable|no)\b', a, re.I) is None,
             ['Covered: a toast saying "Copied link to clipboard" sits over it.', 'Covered. It is not clickable.'],
-            ['Clear', 'Clear, nothing covers it.'])
+            ['Clear', 'Clear, nothing covers it.', 'Not covered.', 'No, the button is not covered by anything.'])
 
 
 def near_rows(rng):
