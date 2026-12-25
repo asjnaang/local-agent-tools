@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 STAND_IN = r'''
-import http.server, json, os, socketserver, sys, time
+import http.server, json, os, signal, socketserver, sys, threading, time
 open(sys.argv[2], 'a').write(f'{os.getpid()}\n')
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -31,7 +31,12 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b'0\r\n\r\n'); return
         time.sleep(body.get('sleep', 0)); self.send(json.dumps({'echo': body, 'auth': self.headers.get('Authorization')}).encode())
 http.server.HTTPServer.server_bind = socketserver.TCPServer.server_bind  # no name lookup: slow on CI runners
-http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+server = http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H)
+def leave(*_):  # a big model: the port closes first, the process ends later
+    server.socket.close(); threading.Thread(target=lambda: (time.sleep(1.5), os._exit(0))).start()
+if 'slow-exit' in sys.argv: signal.signal(signal.SIGTERM, leave)
+try: server.serve_forever()
+except (OSError, ValueError): time.sleep(9)
 '''
 
 
@@ -110,6 +115,19 @@ class OnDemand(unittest.TestCase):
         self.assertFalse(alive(pid), 'polling /v1/models kept the model loaded')
         self.assertEqual(json.loads(self.call('GET', '/v1/models')[1])['data'][0]['id'], 'm:no-think')
         self.assertEqual(len(self.pids()), 1)
+
+    def test_the_model_list_is_answered_while_the_server_is_stopping(self):
+        self.front.terminate()
+        self.front.wait()
+        self.launch('slow-exit')
+        self.call('POST', '/v1/chat/completions', {})
+        pid, answers = self.pids()[-1], []
+        end = time.time() + 8
+        while alive(pid) and time.time() < end:
+            answers.append(self.call('GET', '/v1/models')[0])
+            time.sleep(0.1)
+        self.assertFalse(alive(pid))
+        self.assertEqual(set(answers), {200})
 
     def test_a_request_longer_than_the_idle_time_finishes(self):
         self.assertEqual(self.call('POST', '/v1/x', {'sleep': 2.5})[0], 200)
