@@ -196,6 +196,11 @@ class WebUiToolTests(unittest.TestCase):
             _, asked = self.drive(page % state, lambda m, n: {'action': 'done'}, expect='NEVER', steps=1)
             self.assertEqual('Folder: /samples/app' in asked[0], told, state)
 
+    def test_selecting_in_a_text_box_with_suggestions_types_the_value(self):
+        box = '<main><input id="app" aria-label="App" list="l"><datalist id="l"><option>one</option></datalist></main>'
+        result, asked = self.drive(box, lambda m, n: {'action': 'select', 'ref': self.ref(m, 'App'), 'option': 'two'}, expect='^app=two$', steps=2)
+        self.assertEqual((result['verdict'], len(asked)), ('PASS', 1))
+
     def test_a_clicked_box_says_whether_to_type_or_which_options_to_select(self):
         box = '<main><input aria-label="App" list="l"><datalist id="l"><option>one</option></datalist></main>'
         pick = '<main><select aria-label="App"><option>one</option><option>two</option></select></main>'

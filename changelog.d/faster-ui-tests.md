@@ -2,3 +2,4 @@
 - `agentic-web-agent` tells the model whether a box it clicked takes typed text or is a list, and the options of the list. The accessibility tree shows both alike and hides the options, so the model kept clicking until its steps ran out.
 - `benchmarks/ui/run.py --quick` runs only the tasks on which models have differed, for a first look at a model or agent change.
 - `agentic-web-agent` shows the model the words of an open dialog, such as a folder's path or a summary to confirm. It listed only the dialog's controls before.
+- `agentic-web-agent` types the value when the model "selects" in a text box with suggestions. The browser tool reported success there but entered nothing. Password and payment fields are refused for select as they are for typing.

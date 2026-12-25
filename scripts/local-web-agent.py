@@ -571,7 +571,7 @@ def _run(scenario, args, observations):
             history.append(f'{step}. REFUSED click on {target[:60]} (not allowed in this test)')
             print(f"  {step:2d} refused {target[:70]}", flush=True)
             continue
-        if kind == 'fill' and re.search(SECRET, target, re.I):
+        if kind in ('fill', 'select') and re.search(SECRET, target, re.I):
             history.append(f'{step}. REFUSED typing into a credential/payment field (never allowed)')
             print(f"  {step:2d} refused fill {target[:70]}", flush=True)
             continue
@@ -582,6 +582,9 @@ def _run(scenario, args, observations):
             print(f"  {step:2d} refused repeat {target[:60]}", flush=True)
             continue
         done_actions.append(same)
+        if kind == 'select' and not (session in PANELS and ref in PANELS[session].refs) and ab(session, 'focus', '@' + ref)[0] == 0 and \
+                ab(session, 'eval', "document.activeElement instanceof HTMLInputElement")[1].strip() == 'true':
+            kind, action = 'fill', dict(action, text=action.get('option', ''))  # select on a text box says ok and enters nothing
         argv = {'click': ['click', '@' + ref], 'check': ['check', '@' + ref], 'uncheck': ['uncheck', '@' + ref],
                 'fill': ['fill', '@' + ref, str(action.get('text', ''))],
                 'select': ['select', '@' + ref, str(action.get('option', ''))]}[kind]
