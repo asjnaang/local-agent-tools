@@ -195,6 +195,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 upstream.request(self.command, self.path, body=data or None, headers=headers)
                 answer = upstream.getresponse()
             except (OSError, http.client.HTTPException) as error:
+                known = self.backend.models() if self.command == 'GET' and self.path.split('?')[0].rstrip('/') == '/v1/models' else None
+                if known:  # it was just stopping after its idle time: the list is the same as a moment later
+                    return self.reply(200, known)
                 return self.fail(502, f'the model server dropped the request ({type(error).__name__})')
             self.send_response(answer.status)
             for k, v in answer.getheaders():
