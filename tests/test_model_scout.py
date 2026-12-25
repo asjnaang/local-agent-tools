@@ -146,8 +146,9 @@ class ScoutTests(unittest.TestCase):
         with patch.object(ms.urllib.request, 'urlopen', side_effect=fake):
             with self.assertRaises(SystemExit):
                 ms.fetch(library='mlx')
-        self.assertIn('library=mlx', seen['url'])
-        self.assertIn('usedStorage', seen['url'])
+        self.assertIn('filter=mlx', seen['url'])  # library=mlx is ignored by the hub since December 2026
+        self.assertNotIn('library=mlx', seen['url'])
+        self.assertNotIn('usedStorage', seen['url'])  # refused by the hub: HTTP 400 for the whole list
 
     def test_a_mac_tries_the_mlx_build_of_a_model_first(self):
         family = [
@@ -164,8 +165,8 @@ class ScoutTests(unittest.TestCase):
     def test_size_comes_from_the_download_when_the_name_undercounts(self):
         # a 35B name whose repo also carries a vision tower and a lookup table: 35 GB to load, not 21
         big = {'id': 'mlx-org/New-35B-A3B-4bit', 'pipeline_tag': 'image-text-to-text', 'tags': ['mlx'],
-               'usedStorage': 35_200_000_000, 'lastModified': 'x',
-               'safetensors': {'total': 56_000_000_000}, 'config': {'model_type': 'new_moe'}}
+               'lastModified': 'x',
+               'safetensors': {'total': 56_000_000_000, 'totalFileSize': 35_200_000_000}, 'config': {'model_type': 'new_moe'}}
         rows, _ = self.run_scan([big])
         self.assertEqual(rows[big['id']]['disk_gb'], 35.2)
         self.assertEqual(rows[big['id']]['need_gb'], 42.2)
@@ -174,6 +175,7 @@ class ScoutTests(unittest.TestCase):
         gguf = {'id': 'q/New-35B-A3B-GGUF', 'pipeline_tag': 'text-generation', 'tags': ['gguf'],
                 'usedStorage': 400_000_000_000, 'lastModified': 'x'}
         self.assertIsNone(ms.stored_gb(gguf))  # many quants in one repo
+        self.assertEqual(ms.stored_gb({'tags': ['mlx'], 'usedStorage': 35_200_000_000}), 35.2)  # a list saved earlier
 
     def test_an_mlx_build_the_installed_runtime_cannot_load_waits(self):
         root = Path(self.tmp.name) / 'site'

@@ -67,6 +67,10 @@ class Server(http.server.BaseHTTPRequestHandler):
         Server.seen.append({'path': self.path, 'body': body, 'auth': self.headers.get('Authorization')})
         if self.path.startswith('/redirect'):
             return self.reply(302, {}, [('Location', 'http://example.com/v1/chat/completions')])
+        if body.get('stream', True) is not False:  # like Apple's `fm serve`: streams unless told not to
+            data = b'data: {"choices": [{"delta": {"content": "x"}}]}\n\n'
+            self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers()
+            return self.wfile.write(data)
         self.reply(200, {'choices': [{'message': {'content': '{"ok": 1}'}, 'finish_reason': 'stop'}],
                          'usage': {'completion_tokens': 3}})
 
@@ -156,6 +160,11 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(out['text'], '{"ok": 1}')
         self.assertEqual(Server.seen[0]['auth'], 'Bearer k')
         self.assertFalse(Server.seen[0]['body']['chat_template_kwargs']['enable_thinking'])
+
+    def test_chat_asks_for_one_json_reply_from_servers_that_stream_by_default(self):
+        out = llm_client.chat([{'role': 'user', 'content': 'hi'}], 'm-small', url=self.url)
+        self.assertEqual(out['text'], '{"ok": 1}')
+        self.assertIs(Server.seen[0]['body']['stream'], False)
 
     def test_remote_url_refused_unless_explicitly_allowed(self):
         with self.assertRaisesRegex(ValueError, 'non-local'):
