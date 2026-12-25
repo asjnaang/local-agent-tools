@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -293,7 +294,7 @@ class MacKeysTests(unittest.TestCase):
         drv.pid, drv.window, calls = 7, 9, []
 
         def call(tool, payload):
-            calls.append((tool, payload.get('key') or payload.get('keys') or payload.get('text')))
+            calls.append((tool, payload.get('key') or payload.get('text'), *([payload['modifiers']] if 'modifiers' in payload else [])))
             if tool == 'type_text' and refuse_type:
                 return {'status': 'refused', 'effect': 'refused', 'code': 'no_focused_text_input'}
             return {}
@@ -304,10 +305,10 @@ class MacKeysTests(unittest.TestCase):
         problem, calls = self.drive(refuse_type=True)
         self.assertEqual(problem, '')
         self.assertEqual(calls[1:], [
-            ('hotkey', ['shift', '9']), ('press_key', '4'), ('hotkey', ['shift', '=']), ('press_key', '5'),
-            ('hotkey', ['shift', '0']), ('hotkey', ['/']), ('press_key', '3'), ('hotkey', ['=']),
-            ('hotkey', ['-']), ('press_key', '2'), ('hotkey', ['shift', '8']), ('press_key', '1'),
-            ('hotkey', ['shift', '5'])])
+            ('press_key', '9', ['shift']), ('press_key', '4'), ('press_key', '=', ['shift']), ('press_key', '5'),
+            ('press_key', '0', ['shift']), ('press_key', '/'), ('press_key', '3'), ('press_key', '='),
+            ('press_key', '-'), ('press_key', '2'), ('press_key', '8', ['shift']), ('press_key', '1'),
+            ('press_key', '5', ['shift'])])
 
     def test_a_text_field_still_gets_one_type_call(self):
         problem, calls = self.drive(refuse_type=False)
@@ -320,15 +321,15 @@ class MacKeysTests(unittest.TestCase):
         drv.pid, drv.window, calls = 7, 9, []
 
         def call(tool, payload):
-            calls.append((tool, payload.get('element_token'), payload.get('key') or payload.get('keys') or payload.get('text')))
+            calls.append((tool, payload.get('element_token'), '+'.join([*payload.get('modifiers', []), payload.get('key') or payload.get('text')])))
             if tool == 'type_text' and not payload.get('element_token'):
                 return {'status': 'refused', 'effect': 'refused', 'code': 'no_focused_text_input'}
             return {}
         drv.call = call
         button = {'snap': 's1', 'n': 4, 'line': 'AXButton (Equals) [id=Equals actions=[press]]'}
         self.assertEqual(drv.act('type', button, '(1)='), '')
-        self.assertEqual(calls, [('type_text', None, '(1)='), ('hotkey', None, ['shift', '9']), ('press_key', None, '1'),
-                                 ('hotkey', None, ['shift', '0']), ('hotkey', None, ['='])])
+        self.assertEqual(calls, [('type_text', None, '(1)='), ('press_key', None, 'shift+9'), ('press_key', None, '1'),
+                                 ('press_key', None, 'shift+0'), ('press_key', None, '=')])
         # look-alike: a text field keeps its element-targeted type call
         calls.clear()
         field = {'snap': 's1', 'n': 2, 'line': 'AXTextField (Search) [id=search actions=[confirm]]'}
@@ -349,3 +350,64 @@ class MacKeysTests(unittest.TestCase):
         calls.clear()
         drv.open({'bundle_id': 'com.apple.calculator'})
         self.assertNotIn(('press_key', 'escape'), calls)
+
+
+class MacFailureTests(unittest.TestCase):
+    """Both were seen while testing a plugin in Android Studio."""
+
+    load = MacKeysTests.load
+
+    def driver(self, *replies):
+        mod = self.load()
+        mod.time.sleep = lambda seconds: None
+        drv = mod.Mac.__new__(mod.Mac)
+        drv.session, sent, left = 's', [], list(replies)
+
+        def run(argv, timeout=60):
+            sent.append(argv[2])
+            return mod.subprocess.CompletedProcess(argv, 1, left.pop(0), '')
+        mod.run = run
+        return drv, sent
+
+    def test_a_plain_text_error_is_a_refusal_not_a_crash(self):
+        drv, sent = self.driver('tool failed: window is gone')
+        self.assertEqual(drv.call('click', {}), {'status': 'refused', 'code': 'tool failed: window is gone'})
+        self.assertEqual(sent, ['click'])  # an action is never sent twice: it may have happened
+
+    def test_a_read_is_asked_again_once(self):
+        drv, sent = self.driver('busy', '{"structuredContent": {"windows": [1]}}')
+        self.assertEqual(drv.call('list_windows', {}), {'windows': [1]})
+        drv, _ = self.driver('busy', 'busy')
+        self.assertEqual(drv.call('list_windows', {})['code'], 'busy')
+
+    def test_a_stopped_driver_service_is_named(self):
+        drv, _ = self.driver('')
+        drv.pid_arg, drv.bundle = None, 'com.example.app'
+        with self.assertRaises(SystemExit) as stop:
+            drv.open({})
+        self.assertIn('--args serve', str(stop.exception))
+
+    def test_a_menu_command_that_leads_nowhere_is_stopped(self):
+        mod = self.load()
+        taps, asked = [], []
+        bar = {'line': 'AXMenuBarItem "Tools" [actions=[press]]', 'n': 1}
+        export = {'line': 'AXMenuItem "Export" [actions=[press]]', 'n': 2}
+
+        class Driver:
+            def open(self, scenario): pass
+            def observe(self): return [bar, export], 'nothing yet', ''
+            def act(self, kind, item, value): taps.append(item['line'].split('"')[1]); return ''
+
+        def ask(messages):
+            asked.append(messages[1]['content'])
+            return {'action': 'tap', 'n': (len(asked) - 1) % 2}
+        mod.ask = ask
+        args = types.SimpleNamespace(deny='$^', hint=None, max_steps=8, max_lines=80, settle=0)
+        result = mod.scenario_run(Driver(), {'goal': 'export', 'expect': 'done$'}, args)
+        self.assertEqual(taps.count('Export'), 2)
+        self.assertIn('already run twice', asked[6])
+        self.assertEqual(result['verdict'], 'FAIL')
+
+
+if __name__ == '__main__':
+    unittest.main()
