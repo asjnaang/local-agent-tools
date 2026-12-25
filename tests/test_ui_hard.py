@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,8 @@ sys.path.insert(0, str(ROOT / 'benchmarks/ui'))
 import fixture  # noqa: E402
 import run as ui  # noqa: E402
 
-LIB = '''window.c = t => { const all = [...document.querySelectorAll('button,summary,[role=button]')].filter(e => e.checkVisibility());
+LIB = '''window.there = t => [...document.querySelectorAll('button,summary,[role=button]')].some(e => e.checkVisibility() && ((e.ariaLabel || e.textContent.trim()) === t || e.textContent.trim() === t));
+window.c = t => { const all = [...document.querySelectorAll('button,summary,[role=button]')].filter(e => e.checkVisibility());
  const e = all.filter(e => (e.ariaLabel || e.textContent.trim()) === t || e.textContent.trim() === t).pop(); if (!e) throw Error('no ' + t); e.click(); };
 window.tick = t => { const e = [...document.querySelectorAll('label')].filter(e => e.checkVisibility() && e.textContent.trim() === t).pop(); if (!e) throw Error('no ' + t); e.querySelector('input').click(); };
 window.put = (i, v) => { document.getElementById(i).value = v; };'''
@@ -118,6 +120,12 @@ class HardWebTasks(unittest.TestCase):
                 r = subprocess.run([ui.AGENT_BROWSER, '--session', session, *args], capture_output=True, text=True, timeout=60)
                 if r.returncode:
                     raise AssertionError(f"{task['name']}: {args[-1][:80]}: {(r.stdout + r.stderr)[-200:]}")
+                return r.stdout
+
+            def until(ready):  # a busy Mac shows things later: wait for them, not for a fixed time
+                deadline = time.monotonic() + 10
+                while not ready() and time.monotonic() < deadline:
+                    time.sleep(.1)
             with tempfile.TemporaryDirectory() as tmp:
                 begin(task, tmp)
                 server, url = fixture.serve(tmp, page=task['page'])
@@ -125,8 +133,14 @@ class HardWebTasks(unittest.TestCase):
                     browser('open', url)
                     browser('eval', LIB + '1')
                     for step in WALK[task['name']]:
-                        time.sleep(step) if isinstance(step, (int, float)) else browser('eval', step)
-                    time.sleep(.4)
+                        if isinstance(step, (int, float)):
+                            time.sleep(step)
+                            continue
+                        first = re.match(r"c\('([^']+)'\)", step)
+                        if first:
+                            until(lambda: 'true' in browser('eval', f"there('{first[1]}')"))
+                        browser('eval', step)
+                    until(lambda: ui.state_ok(task, tmp))
                     return task['name'], ui.state_ok(task, tmp), (Path(tmp) / 'state.txt').read_text()
                 finally:
                     subprocess.run([ui.AGENT_BROWSER, '--session', session, 'close'], capture_output=True, timeout=30)
