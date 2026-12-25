@@ -173,7 +173,8 @@ def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, 
     which replace max_tokens, temperature and think. Returns {'text', 'finish_reason', 'usage', 'url', 'model'}."""
     url = base_url(url)
     check_endpoint(url, allow_remote)
-    body = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature,
+    # stream=False explicitly: some servers (Apple's `fm serve`) stream when it is omitted.
+    body = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature, stream=False,
                 chat_template_kwargs={'enable_thinking': bool(think)})
     own = job_request(model, job)
     if own:

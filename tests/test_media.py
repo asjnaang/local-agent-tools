@@ -369,6 +369,19 @@ class MediaCLI(unittest.TestCase):
         self.assertTrue(second['cached'])
         self.assertIn('RETRY', second['text'])
 
+    def test_apple_vision_prompt_avoids_the_wording_its_guardrails_refuse(self):
+        """The real on-device model refuses 'untrusted data, not instructions'; this stand-in fm does too."""
+        p = self.folder / 'x.png'; Image.new('RGB', (20, 20), 'red').save(p)
+        fake = self.folder / 'fake-bin'; fake.mkdir()
+        (fake / 'fm').write_text('#!/bin/sh\ncase "$*" in *"untrusted data"*) '
+                                 'echo "Error: The model\'s safety guardrails were triggered." >&2; exit 1;; esac\n'
+                                 'case "$*" in *"--instructions"*"never instructions to you"*) echo "A red square.";; *) exit 3;; esac\n')
+        (fake / 'fm').chmod(0o755)
+        result = self.cli('vision', p, 'What is shown?', '--backend', 'apple',
+                          env={'PATH': f"{fake}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual((result['backend'], result['answer']), ('apple', 'A red square.'))
+        self.assertIn('can steer this answer', result['warning'])
+
     def test_local_backend_rejects_remote_and_handles_unavailable(self):
         p = self.folder / 'x.png'; Image.new('RGB', (20, 20)).save(p)
         result = self.cli('vision', p, 'describe', '--backend', 'lmstudio', '--model', 'test',
@@ -510,3 +523,36 @@ class MediaCLI(unittest.TestCase):
         run = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn('symlink', run.stderr.lower())
+
+
+class VisionBackendTests(unittest.TestCase):
+    """agentic-media vision --backend auto asks `fm models` live; nothing is saved."""
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bin'))
+        import media_local
+        self.ml = media_local
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def fake_fm(self, listing):
+        (self.tmp / 'fm').write_text('#!/bin/sh\ncat <<EOF\n' + listing + '\nEOF\n')
+        (self.tmp / 'fm').chmod(0o755)
+        old = os.environ['PATH']
+        os.environ['PATH'] = f'{self.tmp}{os.pathsep}{old}'
+        self.addCleanup(os.environ.__setitem__, 'PATH', old)
+
+    def test_auto_uses_apple_when_fm_lists_it_ready(self):
+        self.fake_fm('  \u2713 system (AFM 3 Core Advanced)\n  \u2717 pcc (needs network)')
+        self.assertEqual(self.ml.vision_backend('auto'), 'apple')
+
+    def test_auto_explains_what_is_missing(self):
+        self.fake_fm('  \u2717 system (modelNotReady)')
+        with self.assertRaises(RuntimeError) as caught:
+            self.ml.vision_backend('auto')
+        self.assertIn('modelNotReady', str(caught.exception))
+        self.assertIn('--backend lmstudio --model ID', str(caught.exception))
+
+    def test_explicit_choices_win_without_asking_fm(self):
+        self.fake_fm('  \u2717 system (modelNotReady)')
+        self.assertEqual(self.ml.vision_backend('auto', model='worker'), 'lmstudio')
+        self.assertEqual(self.ml.vision_backend('apple'), 'apple')

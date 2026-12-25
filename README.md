@@ -316,8 +316,8 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
 - **New to local LLMs?** The [learn guide](docs/learn/README.md) places llama.cpp, MLX, vLLM,
   SGLang, Ollama, LM Studio, OptiQ and the rest in the layer where each works, with setups
   for Mac, Windows, Linux, NVIDIA boxes and cloud servers, and a three-level quiz.
-- **Vision**: `agentic-media vision crop.png 'question' --backend apple` (on-device system
-  model) or `--backend lmstudio` (a vision model you have loaded in LM Studio).
+- **Vision**: `agentic-media vision crop.png 'question'` uses the Apple on-device model when this
+  machine has it ready; `--backend lmstudio --model ID` uses a vision model you have loaded in LM Studio.
 - **UI agents**: `agentic-web-agent` drives a web page or Electron app;
   `agentic-ui-agent android|mac` drives Android or macOS apps. The script, not the
   model, decides pass or fail. Key presses obey the same deny and credential rules as clicks.

@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 API = 'https://huggingface.co/api/models'
 SORTS = {'trending': 'trendingScore', 'downloads': 'downloads', 'likes': 'likes'}
 EXPAND = ('pipeline_tag', 'tags', 'lastModified', 'createdAt', 'safetensors', 'gguf', 'downloads', 'likes',
-          'library_name', 'config', 'usedStorage')
+          'library_name', 'config')
 # The Hugging Face library filter that matches what this machine runs best: on a Mac the MLX list,
 # on a CPU-only box the GGUF list; a box with its own GPU card runs both and safetensors, so no filter.
 LIBRARIES = ('auto', 'any', 'mlx', 'gguf')
@@ -193,7 +193,7 @@ def library_for(hw, choice='auto'):
 def fetch(sort='trending', limit=50, timeout=30, library=None):
     query = [('sort', SORTS[sort]), ('direction', '-1'), ('limit', str(limit))] + [('expand[]', e) for e in EXPAND]
     if library:
-        query.append(('library', library))
+        query.append(('filter', library))  # the hub ignores library=
     url = API + '?' + urllib.parse.urlencode(query)
     req = urllib.request.Request(url, headers={'User-Agent': 'model-scout'})
     try:
@@ -287,7 +287,7 @@ def stored_gb(model):
     """Download size of a one-build repo (MLX or safetensors), which is what loads into memory: it counts the
     vision tower, MTP head and lookup tables that a parameter count in the name leaves out. GGUF repos hold
     many quants in one repo, so their total says nothing about one build."""
-    size = model.get('usedStorage')
+    size = (model.get('safetensors') or {}).get('totalFileSize') or model.get('usedStorage')  # older saved lists
     if not isinstance(size, (int, float)) or size <= 0 or 'gguf' in formats(model):
         return None
     return round(size / 1e9, 1)
