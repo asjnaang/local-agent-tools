@@ -141,6 +141,74 @@ class WebUiToolTests(unittest.TestCase):
                 self.assertEqual(Handler.posts, ['/checked'])
                 self.assertFalse(any(r.get('skipped') == 'gone' for r in json.loads(out.read_text())['records']))
 
+    def agent_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('web_agent_loop', ROOT / 'scripts/local-web-agent.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def drive(self, body, replies, **scenario):
+        """The real loop and browser on a page; `replies` maps the user message to the model's next action."""
+        mod, asked = self.agent_module(), []
+        mod.DONE_WAIT = scenario.pop('done_wait', 0)
+
+        def ask(port, messages):
+            asked.append(messages[-1]['content'])
+            return replies(asked[-1], len(asked))
+        mod.ask = ask
+        session = f'web-loop-{os.getpid()}'
+        args = type('Args', (), dict(session=session, url=self.url, cdp=None, deny='$^', max_steps=8, max_lines=80, hint=None, port='0',
+                                     settle=scenario.pop('settle', 0.3), eyes=False, isolated=False, trust_cmd=False, cmd_cwd=None, trust_js=False))
+        try:
+            with patch.dict(globals(), PAGE=body.encode()):
+                return mod.run({'name': 'x', 'goal': 'g', **scenario}, args), asked
+        finally:
+            subprocess.run([str(AB), '--session', session, 'close'], capture_output=True, timeout=30)
+
+    @staticmethod
+    def ref(message, label):
+        line = next(x for x in message.split('Snapshot:')[1].splitlines() if label in x and 'ref=' in x)
+        return line.split('ref=')[1].split(']')[0].split(',')[0]
+
+    def test_a_slow_answer_after_done_is_waited_for(self):
+        body = ('<main><button onclick="setTimeout(()=>{out.textContent=\'READY NOW\'},1500)">Go</button><p id=out></p></main>')
+        result, asked = self.drive(body, lambda m, n: {'action': 'click', 'ref': self.ref(m, 'Go')} if n == 1 else {'action': 'done'},
+                                   expect='READY NOW', done_wait=3)
+        self.assertEqual((result['verdict'], len(asked)), ('PASS', 2))
+
+    def test_repeated_done_claims_end_the_run(self):
+        result, asked = self.drive('<main><button>Go</button></main>', lambda m, n: {'action': 'done'}, expect='NEVER')
+        self.assertEqual((result['verdict'], len(asked)), ('FAIL', 3))
+
+    def test_the_wait_ends_when_the_page_is_still_but_not_before_a_late_change(self):
+        def click(m, n):
+            return {'action': 'click', 'ref': self.ref(m, 'Go')}
+        fast = '<main><button onclick="out.textContent=\'SHOWN\'">Go</button><p id=out></p></main>'
+        self.assertLess(self.drive(fast, click, expect='SHOWN', settle=5)[0]['seconds'], 3)
+        late = '<main><button onclick="setTimeout(()=>{out.textContent=\'SHOWN\'},900)">Go</button><p id=out></p></main>'
+        result, asked = self.drive(late, click, expect='SHOWN', settle=5)
+        self.assertEqual((result['verdict'], len(asked)), ('PASS', 1))  # it did not look again before the page reacted
+
+    def test_the_words_of_an_open_dialog_reach_the_model(self):
+        page = '<main><button>Go</button><dialog %s><p>Folder: /samples/app</p><button>Up</button></dialog></main>'
+        for state, told in (('open', True), ('', False)):
+            _, asked = self.drive(page % state, lambda m, n: {'action': 'done'}, expect='NEVER', steps=1)
+            self.assertEqual('Folder: /samples/app' in asked[0], told, state)
+
+    def test_selecting_in_a_text_box_with_suggestions_types_the_value(self):
+        box = '<main><input id="app" aria-label="App" list="l"><datalist id="l"><option>one</option></datalist></main>'
+        result, asked = self.drive(box, lambda m, n: {'action': 'select', 'ref': self.ref(m, 'App'), 'option': 'two'}, expect='^app=two$', steps=2)
+        self.assertEqual((result['verdict'], len(asked)), ('PASS', 1))
+
+    def test_a_clicked_box_says_whether_to_type_or_which_options_to_select(self):
+        box = '<main><input aria-label="App" list="l"><datalist id="l"><option>one</option></datalist></main>'
+        pick = '<main><select aria-label="App"><option>one</option><option>two</option></select></main>'
+        for body, told in ((box, 'fill it with the value'), (pick, 'one of: one | two')):
+            _, asked = self.drive(body, lambda m, n: {'action': 'click', 'ref': self.ref(m, 'App')} if n == 1 else {'action': 'done'},
+                                  expect='NEVER', steps=2)
+            self.assertIn(told, asked[1])
+
     def test_agent_passes_only_on_script_check_and_refuses_denied_click(self):
         Handler.posts.clear()
         with tempfile.TemporaryDirectory() as tmp:

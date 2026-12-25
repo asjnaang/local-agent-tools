@@ -430,7 +430,7 @@ def scenario_run(drv, sc, args):
     deny, hint = sc.get('deny', args.deny), sc.get('hint', args.hint)
     print(f"- goal: {sc['goal']}", flush=True)
     drv.open(sc)
-    history, commands, start = [], [], time.time()
+    history, commands, claims, start = [], [], 0, time.time()
     for step in range(1, sc.get('steps', args.max_steps) + 1):
         items, blob, err = drv.observe()
         if re.search(sc['expect'], blob, re.M):
@@ -445,7 +445,12 @@ def scenario_run(drv, sc, args):
         if kind == 'done':
             history.append(f'{step}. done claimed but the goal check did not match')
             print(f'  {step:2d} done claimed; script check not met', flush=True)
+            claims += 1
+            if claims == 3:  # asking again gives the same answer and only costs time
+                break
+            time.sleep(args.settle)  # the app may still be working on it
             continue
+        claims = 0
         if kind not in ('tap', 'type', 'keys', 'scroll', 'back') or (kind in ('tap', 'type') and not item):
             history.append(f'{step}. invalid reply {json.dumps(action)[:80]}')
             print(f'  {step:2d} invalid {json.dumps(action)[:90]}', flush=True)

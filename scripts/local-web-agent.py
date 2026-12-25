@@ -78,6 +78,24 @@ PAGE = ("(()=>{const v=e=>e.offsetParent!==null;const t=[...document.querySelect
         ".join('\\n')||(document.querySelector('main')||document.body).innerText;return JSON.stringify({app:document.querySelector('.monaco-workbench')?'vscode':'',status:t,fields:f,text:s.slice(0,20000)})})()")
 
 
+# Counts page changes from before an action, so the wait after it can end once the page has reacted and gone quiet.
+WATCH = ("(()=>{const w=window;if(!w.__lat){w.__lat={n:0,t:0};new MutationObserver(()=>{w.__lat.n++;w.__lat.t=performance.now()})"
+         ".observe(document,{subtree:true,childList:true,attributes:true,characterData:true})}w.__lat.n=0;return 1})()")
+QUIET = ("new Promise(r=>{const end=performance.now()+%d;const f=()=>{const w=window.__lat,now=performance.now();"
+         "if(now>=end||(w&&w.n&&now-w.t>=%d&&document.readyState==='complete'&&!document.querySelector('[aria-busy=true]')))r(1);"
+         "else setTimeout(f,40)};f()})")
+QUIET_MS = 250
+
+
+def settle(session, seconds):
+    """Wait until the page has changed and then stayed still for a moment, at most `seconds`. An action that changes
+    nothing visible, a page that never stops changing and a new page all get the full wait, as before."""
+    started = time.monotonic()
+    code, _, _ = ab(session, 'eval', QUIET % (seconds * 1000, QUIET_MS))
+    if code:  # the page was replaced meanwhile
+        time.sleep(max(0, seconds - (time.monotonic() - started)))
+
+
 def ab(session, *args, timeout=60):
     p = subprocess.run([AB, '--session', session, *args], capture_output=True, text=True, timeout=timeout)
     out = '\n'.join(line for line in p.stdout.splitlines() if 'CVE-' not in line and 'agent-browser install' not in line)
@@ -181,6 +199,13 @@ def focused(session):
         return value if isinstance(value, dict) else None
     except ValueError:
         return None
+
+
+# A combobox is a text box with suggestions or a list to pick from. The snapshot shows both alike and hides a closed list's options.
+COMBOBOX = ("(()=>{const e=document.activeElement;if(e instanceof HTMLInputElement&&e.type!=='checkbox')"
+            "return 'it is a text box with suggestions: fill it with the value';"
+            "if(e instanceof HTMLSelectElement)return 'it is a list: use the select action with one of: '+"
+            "[...e.options].slice(0,15).map(o=>o.text.trim().slice(0,90)).join(' | ');return ''})()")
 
 
 def key_refusal(kind, value, focus, deny, isolated):
@@ -295,6 +320,17 @@ def side_effects(before, after, acted_on):
     """Collapsible controls that changed state although the action targeted another one (exact, from the tree)."""
     return [f'"{name}" {"opened" if after[name] else "closed"} by itself' for name in after
             if name in before and before[name] != after[name] and name != acted_on]
+
+
+DIALOG = ("(()=>{const d=[...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog]')].filter(e=>e.offsetParent!==null||"
+          "e.getClientRects().length).pop();return d?d.innerText.replace(/\\s+/g,' ').trim().slice(0,400):''})()")
+
+
+def dialog_text(session):
+    """The words of the open dialog. The snapshot lists controls only, so a review page or a folder's path is otherwise unseen."""
+    code, out, _ = ab(session, 'eval', DIALOG)
+    text = out.strip().strip('"') if code == 0 else ''
+    return f'\nOpen dialog says: {text}' if text else ''
 
 
 def page_state(session):
@@ -452,6 +488,9 @@ def run(scenario, args):
     return result
 
 
+DONE_CLAIMS, DONE_WAIT = 3, float(os.environ.get('LOCAL_WEB_DONE_WAIT', '3'))
+
+
 def _run(scenario, args, observations):
     session, deny = args.session, scenario.get('deny', args.deny)
     open_page(session, scenario.get('url', args.url), args.cdp)
@@ -459,7 +498,7 @@ def _run(scenario, args, observations):
         return dict(name=scenario['name'], verdict='ERROR', steps=0, seconds=READY_SECONDS,
                     evidence=f'the page showed no controls within {READY_SECONDS:.0f} s (LOCAL_WEB_READY)')
     SEEN.pop(session, None)
-    history, done_actions, started = [], [], time.monotonic()
+    history, done_actions, claims, started = [], [], 0, time.monotonic()
     last_toggles = last_target = last_did = None  # for exact side-effect checks on the next snapshot
     def effects(step):
         """Compare the tree after the last action with before it; runs before every check, so none is missed."""
@@ -487,7 +526,7 @@ def _run(scenario, args, observations):
         page = page_state(session)
         status = [t[:200] for t in page['status'][:4]]
         user = (f"Goal: {scenario['goal']}\nHistory:\n" + ('\n'.join(history[-8:]) or '(none)') +
-                f"\nStatus messages: {status}\nSnapshot:\n{snap}\nNext action JSON:")
+                f"\nStatus messages: {status}{dialog_text(session)}\nSnapshot:\n{snap}\nNext action JSON:")
         try:
             action = ask(args.port, [dict(role='system', content=SYSTEM + notes(page, args.hint)), dict(role='user', content=user)])
         except (OSError, ValueError) as error:
@@ -498,7 +537,14 @@ def _run(scenario, args, observations):
         if kind == 'done':
             history.append(f'{step}. done (but the check did not match yet)')
             print(f"  {step:2d} done claimed; script check not met", flush=True)
+            claims += 1
+            if claims == DONE_CLAIMS:  # asking again gives the same answer and only costs time
+                break
+            deadline = time.monotonic() + DONE_WAIT  # the page may still be working on it
+            while time.monotonic() < deadline and not check(session, scenario, args.trust_cmd, args.cmd_cwd, args.trust_js):
+                time.sleep(0.5)
             continue
+        claims = 0
         if kind in ('press', 'keys'):
             value = str(action.get('key' if kind == 'press' else 'text', ''))
             focus = focused(session)
@@ -508,8 +554,9 @@ def _run(scenario, args, observations):
                 print(f"  {step:2d} refused {kind} {value!r}: {reason}", flush=True)
                 continue
             before = shot(session) if args.eyes else None
+            ab(session, 'eval', WATCH)
             code, out, err = type_keys(session, kind, value, focus)
-            time.sleep(args.settle)
+            settle(session, args.settle)
             result = 'ok' if code == 0 else f'failed: {(err or out)[:80]}'
             history.append(f'{step}. {kind} {value!r} -> {result}')
             print(f"  {step:2d} {kind:6s} {value!r} -> {result}", flush=True)
@@ -524,7 +571,7 @@ def _run(scenario, args, observations):
             history.append(f'{step}. REFUSED click on {target[:60]} (not allowed in this test)')
             print(f"  {step:2d} refused {target[:70]}", flush=True)
             continue
-        if kind == 'fill' and re.search(SECRET, target, re.I):
+        if kind in ('fill', 'select') and re.search(SECRET, target, re.I):
             history.append(f'{step}. REFUSED typing into a credential/payment field (never allowed)')
             print(f"  {step:2d} refused fill {target[:70]}", flush=True)
             continue
@@ -533,9 +580,11 @@ def _run(scenario, args, observations):
             history.append(f'{step}. REFUSED: {kind} {target[:50]} already done twice without reaching the goal; '
                            'it probably toggles. Look under NEW, press a key, or try another control.')
             print(f"  {step:2d} refused repeat {target[:60]}", flush=True)
-            done_actions.append(None)
             continue
         done_actions.append(same)
+        if kind == 'select' and not (session in PANELS and ref in PANELS[session].refs) and ab(session, 'focus', '@' + ref)[0] == 0 and \
+                ab(session, 'eval', "document.activeElement instanceof HTMLInputElement")[1].strip() == 'true':
+            kind, action = 'fill', dict(action, text=action.get('option', ''))  # select on a text box says ok and enters nothing
         argv = {'click': ['click', '@' + ref], 'check': ['check', '@' + ref], 'uncheck': ['uncheck', '@' + ref],
                 'fill': ['fill', '@' + ref, str(action.get('text', ''))],
                 'select': ['select', '@' + ref, str(action.get('option', ''))]}[kind]
@@ -544,6 +593,7 @@ def _run(scenario, args, observations):
         last_target = (re.search(r'"([^"]+)"', target) or [None, None])[1]
         last_did = f'{kind} {target[:70]}'
         in_panel = session in PANELS and ref in PANELS[session].refs
+        ab(session, 'eval', WATCH)
         code, out, err = perform(session, argv)
         code, out, err, unblocked = retry_past_menu_shield(session, argv, code, out, err)
         if kind == 'select' and code == 0 and not in_panel:
@@ -553,8 +603,11 @@ def _run(scenario, args, observations):
             ab(session, 'eval', "(()=>{const n=" + json.dumps(name) + ";for(const e of document.querySelectorAll('select')){"
                "const l=(e.getAttribute('aria-label')||(e.labels&&e.labels[0]&&e.labels[0].innerText)||'').replace(/\\s+/g,' ').trim();"
                "if(l&&(n.startsWith(l)||l.startsWith(n))){e.dispatchEvent(new Event('input',{bubbles:true}));return l}}return null})()")
-        time.sleep(args.settle)
+        settle(session, args.settle)
         result = ('ok' if code == 0 else f'failed: {(err or out)[:80]}') + (' (an open menu was closed with Escape first)' if unblocked else '')
+        if kind == 'click' and code == 0 and 'combobox' in target:
+            told = ab(session, 'eval', COMBOBOX)[1].strip().strip('"')
+            result += f' ({told})' if told else ''
         history.append(f"{step}. {kind} {target[:70]}{' = ' + repr(argv[2]) if len(argv) > 2 else ''} -> {result}")
         print(f"  {step:2d} {kind:6s} {target[:70]}{' = ' + repr(argv[2])[:40] if len(argv) > 2 else ''} -> {result}",
               flush=True)
@@ -586,7 +639,7 @@ def main():
     ap.add_argument('--hint', help='one line of app-specific guidance appended to the system prompt')
     ap.add_argument('--max-steps', type=int, default=10)
     ap.add_argument('--max-lines', type=int, default=110, help='snapshot lines sent to the model per step')
-    ap.add_argument('--settle', type=float, default=0.8, help='seconds to wait after each action')
+    ap.add_argument('--settle', type=float, default=0.8, help='longest wait after each action; it ends sooner once the page has changed and is still')
     ap.add_argument('--json', help='write results here')
     ap.add_argument('--trust-cmd', action='store_true',
                     help='allow scenarios to run expect_cmd commands (only for scenarios you wrote or reviewed)')
