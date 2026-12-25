@@ -408,6 +408,53 @@ class MacFailureTests(unittest.TestCase):
         self.assertIn('already run twice', asked[6])
         self.assertEqual(result['verdict'], 'FAIL')
 
+    def test_the_largest_window_is_the_main_one_whatever_the_order(self):
+        # Android Studio sometimes lists a small untitled window first; the project window was then never read
+        small = {'window_id': 1, 'title': '', 'bounds': {'width': 300, 'height': 60, 'x': 0, 'y': 0}}
+        main = {'window_id': 2, 'title': 'workspace', 'bounds': {'width': 1400, 'height': 816, 'x': 0, 'y': 0}}
+        for windows in ([small, main], [main, small]):
+            mod = self.load()
+            drv = mod.Mac(types.SimpleNamespace(pid=7, window=None, bundle_id=None, ocr='off'))
+            drv.windows = lambda: windows
+            drv.read_tree = lambda window, **options: ([], '')
+            drv.open({})
+            self.assertEqual(drv.window, 2)
+
+    def test_the_model_is_told_when_the_list_is_cut(self):
+        mod, asked = self.load(), []
+
+        class Driver:
+            def open(self, scenario): pass
+            def observe(self): return [{'line': f'AXButton "B{n}"', 'n': n} for n in range(5)], 'nothing yet', ''
+        mod.ask = lambda messages: asked.append(messages[1]['content']) or {'action': 'done'}
+        args = types.SimpleNamespace(deny='$^', hint=None, max_steps=1, max_lines=3, settle=0)
+        mod.scenario_run(Driver(), {'goal': 'go', 'expect': 'done$'}, args)
+        self.assertIn('2 more elements are not listed', asked[0])
+
+    def scrolling(self, screens):
+        """Always scroll down over these screens (the last one stays); the scrolls sent and what the model read."""
+        mod, sent, asked = self.load(), [], []
+
+        class Driver:
+            def open(self, scenario): pass
+            def observe(self): return [{'line': screens[min(len(sent), len(screens) - 1)], 'n': 1}], 'nothing yet', ''
+            def act(self, kind, item, value): sent.append(value); return ''
+        mod.ask = lambda messages: asked.append(messages[1]['content']) or {'action': 'scroll', 'dir': 'down'}
+        args = types.SimpleNamespace(deny='$^', hint=None, max_steps=6, max_lines=80, settle=0)
+        mod.scenario_run(Driver(), {'goal': 'find', 'expect': 'done$'}, args)
+        return sent, asked
+
+    def test_a_scroll_that_moves_nothing_is_reported_and_not_repeated(self):
+        sent, asked = self.scrolling(['View "End"'])
+        self.assertEqual(len(sent), 1)
+        self.assertIn('nothing moved', asked[1])
+        self.assertIn('REFUSED scroll down', asked[2])
+
+    def test_a_scroll_that_moves_the_list_goes_on(self):
+        sent, asked = self.scrolling([f'View "Row {n}"' for n in range(9)])
+        self.assertEqual(len(sent), 6)
+        self.assertNotIn('nothing moved', asked[-1])
+
     def test_repeated_done_claims_end_the_run(self):
         mod = self.load()
         asked = []
