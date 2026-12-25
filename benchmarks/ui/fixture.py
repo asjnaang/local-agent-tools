@@ -15,7 +15,8 @@ import threading
 HERE = Path(__file__).resolve().parent
 DEFAULT = {'project_name': 'atlas-dev', 'environment': 'development', 'email_alerts': True, 'nightly_builds': False,
            'slack_digest': False, 'max_retries': 3, 'timeout_seconds': 30, 'closed': [], 'labels': {'104': ['bug']},
-           'webhooks': [], 'deleted': False}
+           'webhooks': [], 'deleted': False, 'run_mode': 'fresh', 'run_folder': 'runs/next', 'max_minutes': 30,
+           'source_folders': [], 'loaded_config': ''}
 
 
 def as_text(state):
