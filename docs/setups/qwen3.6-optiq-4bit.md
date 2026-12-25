@@ -74,8 +74,8 @@ They run in a second environment: Python 3.12, mlx-vlm 0.8.1, mlx-lm 0.32.0, MLX
 
 ## Tools the agents drive
 
-agent-browser 0.43.0 (web pages, VS Code), cua-driver 0.51.5 (Mac apps, Android Studio), Android platform tools, and
-ffmpeg 9.0.2. Tested with VS Code 1.151.1 and Android Studio 2026.2. The agents' own code is part of the setup: their
+agent-browser 0.43.0 (web pages, VS Code), cua-driver 0.51.5 (Mac apps, Android Studio; the desktop agent at the commit
+below does not work fully with 0.86), Android platform tools, and ffmpeg 9.0.2. Tested with VS Code 1.151.1 and Android Studio 2026.2. The agents' own code is part of the setup: their
 prompts and app notes were written while this model was running. Commit `f474cd6` is the state described here.
 
 ## Rebuild it
