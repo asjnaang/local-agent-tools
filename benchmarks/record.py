@@ -2,7 +2,7 @@
 """Run a benchmark, compare it case by case with a reference run and fail on any regression.
 
     python3 benchmarks/record.py efficiency|traps|search [--base REF] [--no-save] [--accept REASON]
-    python3 benchmarks/record.py ask|traps-model|ui|ui-eyes --model ID [--repeat N] [--against ID]
+    python3 benchmarks/record.py ask|traps-model|hard|ui|ui-hard|ui-eyes|long --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
     python3 benchmarks/record.py compare --suite ask|traps-model|ui|ui-eyes MODEL [MODEL ...]
@@ -10,7 +10,9 @@
 Suites: efficiency (tool output tokens on fixtures; every case must pass), traps (files built to fool
 agents and tools; a case failing in the reference is a known failure), search (plain descriptions that
 agentic-code search must find in its top results; a base without the command is scored on rg), ask and traps-model (answers
-of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL), ui and ui-eyes
+of the local model on SIDEKICK_PORT; --model must be served and is forced via ASK_MODEL), hard (seeded questions the
+best current model still misses some of; for telling candidates apart, not a gate; ui-hard and long are its
+counterparts for the web agent and for agentic-long), ui and ui-eyes
 (the local UI agents on real tasks, scored on saved app state; ui-eyes adds the vision model, its screenshot
 size set by AGENTIC_EYES_MAX_SIDE and kept in the config).
 
@@ -65,14 +67,20 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'search': ('benchmarks/search/run.py', [], 'tokens'),
     'ask': ('benchmarks/local-llm/ask_eval.py', [], 'model'),
     'traps-model': ('benchmarks/traps/run.py', ['--group', 'model'], 'model'),
+    'hard': ('benchmarks/hard/run.py', [], 'model'),
     'ui': ('benchmarks/ui/run.py', [], 'model'),
     'ui-eyes': ('benchmarks/ui/run.py', ['--eyes'], 'model'),
+    'ui-hard': ('benchmarks/ui/run.py', ['--hard', '--driver', 'web'], 'model'),
+    'long': ('benchmarks/long/run.py', [], 'model'),
     'ui-vscode': ('benchmarks/ui/run.py', ['--driver', 'vscode'], 'model'),
 }
-UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/fixture.py',
+UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/fixture.py',
             'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
+LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('bugs', 'ledger') for name in ('goal.txt', 'hidden.py')) + (
+    'scripts/local-long-agent.py',)
 SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
+               'ui-hard': UI_FILES, 'long': LONG_FILES,
                'search': SEARCH_FILES}  # task data a suite reads besides its script
 
 
@@ -239,7 +247,7 @@ def tool_regressions(result, prev, strict):
 
 PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
 AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py', 'bin/panel_client.py')
-SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
+SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES, 'ui-hard': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
 
 
 def weights_revision(model):

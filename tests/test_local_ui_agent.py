@@ -261,6 +261,16 @@ class MacWindowTests(unittest.TestCase):
         drv = self.attach([[self.window(9, tree('Run')), self.window(8, tree('Run', text='another project'))]])
         self.assertEqual((drv.window, drv.popups()), (9, []))
 
+    def test_an_unfamiliar_small_window_already_open_is_read_too(self):
+        # an announcement no list knows: it blocked the app, and the model was never shown it
+        sized = lambda w, width, height: {**w, 'bounds': {'width': width, 'height': height}}  # noqa: E731
+        main = sized(self.window(9, tree('Run')), 1400, 800)
+        news = sized(self.window(5, tree('Maybe later', text='Meet the new assistant')), 500, 300)
+        empty = sized(self.window(6, tree()), 300, 60)  # Android Studio lists such placeholders: nothing to press there
+        second = sized(self.window(7, tree('Run', text='another project')), 1300, 800)
+        drv = self.attach([[empty, news, main, second]])
+        self.assertEqual((drv.window, drv.popups()), (9, [5]))
+
     def test_waits_for_the_first_visible_window(self):
         hidden = self.window(2, tree(), on=False)
         drv = self.attach([[], [hidden], [hidden, self.window(9, tree('Run'))]])

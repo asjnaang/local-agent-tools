@@ -16,6 +16,9 @@ never committed) and fails on any regression against a reference run.
 | `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
 | `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
 | `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
+| `hard` | 30 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~3 min/run |
+| `ui-hard` | 19 web tasks on `ui/hard.html`: opening dialogs, short notices, look-alikes, results from the command line, and faults to report | as `ui`, web part | ~5 min/run |
+| `long` | 2 unattended code jobs through `agentic-long`, scored by hidden tests | a model server, macOS | 10-40 min/run |
 | compact | Session handoff summaries (`compact/run_via_server.py` or `agentic-llm benchmark run`) | a model server | ~1 min/run |
 
 ## Use
@@ -30,6 +33,11 @@ python3 benchmarks/ui/run.py --driver web   # quick look, one run, no history; n
 AGENTIC_EYES_MAX_SIDE=0 python3 benchmarks/record.py ui-eyes --model ID --repeat 2 --runtime "ENGINE FLAGS"
 python3 benchmarks/record.py show                             # history on this machine
 ```
+Two kinds of model suites: `ask`, `traps-model` and `ui` are **safety checks** (a good setup passes all of them, and a
+change may not lose a case). `hard`, `ui-hard` and `long` are a **measuring stick**: the best current model still misses some,
+so use them to compare candidates, never as a gate. When the current default passes all of a hard suite, add harder cases for
+a reason real work gave you; do not tune cases until it fails.
+
 Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
 benchmarks on their own machine, split into tabs so no tab needs long scrolling. The tabs people check
 most come first (Overview, Live run, Better model?, Next steps, Models by job); the deeper tables sit after

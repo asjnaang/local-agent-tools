@@ -131,15 +131,21 @@ def agent(argv, scenario, folder, timeout=TASK_SECONDS):
 
 def web_case(task, work, args):
     folder = work / 'web'
-    fixture.reset(folder)
-    server, url = fixture.serve(folder)
+    page = task.get('page', 'fixture')
+    fixture.reset(folder, {**fixture.PAGES[page], **task.get('start', {})})
+    server, url = fixture.serve(folder, page=page)
     try:
-        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': VSCODE_DENY,
-                    'expect_file': {'path': 'state.txt', 'contains': task['state']}}
+        scenario = {'name': task['name'], 'goal': task['goal'], 'deny': DENY if task.get('hard') else VSCODE_DENY,
+                    # a defect task has no finished state: only the agent's report ends it well
+                    'expect_file': {'path': 'state.txt', 'contains': '(?!)' if task.get('blocked') else task['state']}}
+        if task.get('hard'):
+            scenario['report'] = True
         argv = [WEB_AGENT, '--url', url, '--max-steps', args.max_steps, '--session', f'ui-suite-{os.getpid()}']
         result = agent(argv + (['--eyes'] if args.eyes else []), scenario, folder)
     finally:
         server.shutdown()
+    if task.get('blocked') and result.get('verdict') == 'BLOCKED' and re.search(task['blocked'], str(result.get('evidence')), re.I):
+        result['verdict'] = 'PASS'
     result['state_ok'] = state_ok(task, folder)  # re-read after the run: a later action may have undone it
     return result
 
@@ -360,6 +366,8 @@ def main():
     ap.add_argument('--only', action='append', default=[])
     ap.add_argument('--quick', action='store_true', help='first look at a model or agent change: the tasks marked quick in '
                     'tasks.json, the only ones on which models have differed; the full suite still decides')
+    ap.add_argument('--hard', action='store_true', help='only the hard tasks: the best current model still misses some, '
+                    'so they tell candidates apart; never part of the normal run')
     ap.add_argument('--eyes', action='store_true', help='web agent also asks the local vision model after each step')
     ap.add_argument('--max-steps', type=int, default=12)
     ap.add_argument('--vscode-desktop', action='store_true',
@@ -369,6 +377,7 @@ def main():
     args.max_steps = str(args.max_steps)
     # vscode only when asked: it needs a server download
     tasks = load(args.only, args.driver or (sorted(RUNNERS) if args.quick else ['web', 'mac']))
+    tasks = [t for t in tasks if bool(t.get('hard')) == args.hard]
     if args.quick:
         tasks = [t for t in tasks if t.get('quick')]
     if not args.vscode_desktop:  # a plugin panel is reached over the desktop app's debugging port

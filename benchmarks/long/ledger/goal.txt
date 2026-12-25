@@ -1,0 +1,1 @@
+Read SPEC.md and build ledger.py exactly as it says. Everything in SPEC.md is required. Finish only when it all works.

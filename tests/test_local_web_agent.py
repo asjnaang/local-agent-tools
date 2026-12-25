@@ -1,5 +1,6 @@
 """local-web-agent.py waits for a page to show controls before the model's first step (no browser, no model)."""
 import importlib.util
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -73,6 +74,79 @@ class AppNotesTests(unittest.TestCase):
         self.assertIn('This is VS Code.', told)
         self.assertTrue(told.endswith(' Tabs are at the bottom.'))
         self.assertIn("'.monaco-workbench'", mod.PAGE)
+
+
+class NoteTests(unittest.TestCase):
+    """Only the current page is shown, so a value read on another page must be carried along."""
+    def test_a_note_stays_when_the_history_has_moved_on(self):
+        mod, asked = load(), []
+
+        def ask(port, messages):
+            asked.append(messages[1]['content'])
+            return {'action': 'click', 'ref': 'e9', **({'note': 'run 7 took 25 minutes'} if len(asked) == 1 else {})}
+        for name, value in {'ask': ask, 'open_page': lambda *a: None, 'wait_ready': lambda *a: True, 'check': lambda *a: '',
+                            'snapshot': lambda *a: ('', {}), 'page_state': lambda *a: {'status': [], 'app': ''},
+                            'dialog_text': lambda *a: '', 'met': lambda *a: ('', {'status': []})}.items():
+            setattr(mod, name, value)
+        args = types.SimpleNamespace(session='s', url='u', cdp=None, port=1, max_steps=12, max_lines=9, hint=None, eyes=False,
+                                     trust_cmd=False, trust_js=False, cmd_cwd=None, settle=0, isolated=False, deny=None)
+        result = mod._run({'name': 'n', 'goal': 'g', 'expect': 'x'}, args, [])
+        self.assertNotIn('run 7', asked[0])
+        self.assertIn('Your notes: run 7 took 25 minutes', asked[11])
+        self.assertEqual(result['notes'], ['run 7 took 25 minutes'])  # what it found is in the result as well
+
+
+class PageTextTests(unittest.TestCase):
+    """The model is told what the page says, not only which controls it has."""
+    def test_text_that_tells_equal_controls_apart_is_shown(self):
+        mod = load()
+        refs = {'e1': '- heading "Pixel A" [ref=e1]', 'e2': '- button "Stop" [ref=e2]', 'e3': '- heading "Pixel B" [ref=e3]'}
+        told = mod.page_text({'app': '', 'text': 'Pixel A\nRunning garden\nStop\nPixel B\nRunning weather\nStop\nRun\tApp\n7\tgarden\t'}, refs)
+        self.assertIn('Pixel B\nRunning weather\nStop', told)  # in reading order: the heading says whose line it is
+        self.assertIn('Run | App\n7 | garden', told)
+
+    def test_it_is_bounded_and_left_out_where_it_does_not_help(self):
+        mod = load()
+        self.assertLess(len(mod.page_text({'text': 'word ' * 5000}, {})), mod.TEXT_LIMIT + 100)
+        self.assertEqual(mod.page_text({'app': 'vscode', 'text': 'a'}, {}), '')
+        self.assertEqual(mod.page_text({'app': '', 'text': 'Save\n'}, {'e1': '- button "Save" [ref=e1]'}), '')
+
+
+class ReportTests(unittest.TestCase):
+    """A tester can say an app is broken only where the scenario asks for it; elsewhere the word means nothing."""
+    def run_with(self, scenario, refs=None):
+        mod, told = load(), []
+        self.asked = asked = []
+
+        def ask(port, messages):
+            told.append(messages[0]['content'])
+            asked.append(messages[1]['content'])
+            return {'action': 'blocked', 'reason': 'the report of another run opened'}
+        for name, value in {'ask': ask, 'open_page': lambda *a: None, 'wait_ready': lambda *a: True, 'check': lambda *a: '',
+                            'snapshot': lambda *a: ('', refs or {}), 'page_state': lambda *a: {'status': [], 'app': ''},
+                            'dialog_text': lambda *a: '', 'met': lambda *a: ('', {'status': []})}.items():
+            setattr(mod, name, value)
+        args = types.SimpleNamespace(session='s', url='u', cdp=None, port=1, max_steps=2, max_lines=9, hint=None, eyes=False,
+                                     trust_cmd=False, trust_js=False, cmd_cwd=None, settle=0, isolated=False, deny=None)
+        return mod._run({'name': 'n', 'goal': 'g', 'expect': 'x', **scenario}, args, []), told[0]
+
+    def test_a_fault_ends_the_run_with_its_reason(self):
+        result, told = self.run_with({'report': True})
+        self.assertEqual((result['verdict'], result['steps']), ('BLOCKED', 1))
+        self.assertIn('another run', result['evidence'])
+        self.assertIn('"blocked"', told)
+
+    def test_a_fault_is_taken_only_after_the_other_tabs_were_opened_or_named(self):
+        refs = {'e1': '- tab "Runs" [selected, ref=e1]', 'e2': '- tab "Devices" [ref=e2]'}
+        result, _ = self.run_with({'report': True}, refs)
+        self.assertEqual((result['verdict'], result['steps']), ('BLOCKED', 2))
+        self.assertIn('Devices', self.asked[1].split('Status messages')[0])
+        self.assertNotIn('Runs', self.asked[1].split('Status messages')[0])
+
+    def test_without_the_request_nothing_changes(self):
+        result, told = self.run_with({})
+        self.assertEqual(result['verdict'], 'FAIL')
+        self.assertNotIn('blocked', told)
 
 
 class MenuShieldTests(unittest.TestCase):

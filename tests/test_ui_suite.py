@@ -49,11 +49,11 @@ class UISuiteTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def test_every_web_task_has_a_solution_and_a_damage_case(self):
-        names = {t['name'] for t in ui.load(drivers=['web'])}
+        names = {t['name'] for t in ui.load(drivers=['web']) if not t.get('hard')}
         self.assertEqual(names, set(DAMAGE))
 
     def test_checks_pass_on_the_solution_and_fail_on_damage_or_nothing_done(self):
-        for task in ui.load(drivers=['web']):
+        for task in (t for t in ui.load(drivers=['web']) if not t.get('hard')):
             with self.subTest(task=task['name']):
                 fixture.reset(self.dir)
                 self.assertFalse(ui.state_ok(task, self.dir), 'passes before any action')
@@ -105,7 +105,7 @@ class UISuiteTests(unittest.TestCase):
             with self.subTest(task=task['name']):
                 self.assertIn(task['driver'], ui.RUNNERS)
                 self.assertIn(task['tier'], ('simple', 'medium', 'hard'))
-                need = {'web': ('state', 'solution'), 'mac': ('expect', 'bundle_id'), 'vscode': ('file', 'contains')}
+                need = {'web': ('state',) if task.get('hard') else ('state', 'solution'), 'mac': ('expect', 'bundle_id'), 'vscode': ('file', 'contains')}
                 for key in need[task['driver']]:
                     self.assertIn(key, task)
 
