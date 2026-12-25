@@ -7,27 +7,33 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import importlib.util
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks/eyes'))
-import run as eyes_suite
+# Loaded under its own name: importing it as `run` would hide benchmarks/ui/run.py from the UI suite's tests.
+_spec = importlib.util.spec_from_file_location(
+    'eyes_suite', Path(__file__).resolve().parents[1] / 'benchmarks/eyes/run.py')
+eyes_suite = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(eyes_suite)
 
 
 class CaseTests(unittest.TestCase):
     def test_each_case_accepts_its_right_answer_and_rejects_the_likely_wrong_one(self):
         for seed in ('0', '1', '7'):
-            for name, png, question, grade, right, wrong in eyes_suite.build(seed):
+            for name, png, question, grade, rights, wrongs in eyes_suite.build(seed):
                 with self.subTest(seed=seed, case=name):
-                    self.assertTrue(grade(right), right)
-                    self.assertFalse(grade(wrong), wrong)
+                    for right in rights:
+                        self.assertTrue(grade(right), right)
+                    for wrong in wrongs:
+                        self.assertFalse(grade(wrong), wrong)
                     self.assertTrue(png.startswith(b'\x89PNG'))
                     self.assertTrue(question.strip())
 
     def test_same_seed_draws_the_same_screens_and_another_seed_changes_answers(self):
         first, again, other = eyes_suite.build('0'), eyes_suite.build('0'), eyes_suite.build('1')
         self.assertEqual([c[1] for c in first], [c[1] for c in again])
-        self.assertNotEqual([c[4] for c in first], [c[4] for c in other])
+        self.assertNotEqual([c[4][0] for c in first], [c[4][0] for c in other])
 
     def test_case_names_are_unique(self):
         names = [c[0] for c in eyes_suite.build('0')]
@@ -72,14 +78,14 @@ class RunTests(unittest.TestCase):
 
     def test_right_answers_pass_every_case_through_the_normal_entry_point(self):
         cases = eyes_suite.build('3')
-        server = self.serve({c[2]: c[4] for c in cases})
+        server = self.serve({c[2]: c[4][-1] for c in cases})
         code, result = self.run_suite(server, '--seed', '3')
         self.assertEqual((code, result['passed'], result['total']), (0, len(cases), len(cases)))
         self.assertEqual(server.seen_images, len(cases))
 
     def test_likely_wrong_answers_fail_every_case_and_the_run_exits_1(self):
         cases = eyes_suite.build('3')
-        server = self.serve({c[2]: c[5] for c in cases})
+        server = self.serve({c[2]: c[5][-1] for c in cases})
         code, result = self.run_suite(server, '--seed', '3')
         self.assertEqual((code, result['passed']), (1, 0))
         self.assertTrue(all(row['expected'] for row in result['cases']))

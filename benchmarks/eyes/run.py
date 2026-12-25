@@ -33,13 +33,14 @@ FONTS = ('/System/Library/Fonts/Helvetica.ttc', '/System/Library/Fonts/SFNS.ttf'
          '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
 
 
+def font_path():
+    """The first font this machine has; screens and scores are comparable only between runs with the same one."""
+    return next((path for path in FONTS if Path(path).is_file()), 'pillow-default')
+
+
 def font(size):
-    for path in FONTS:
-        try:
-            return ImageFont.truetype(path, size)
-        except OSError:
-            pass
-    return ImageFont.load_default(size)
+    path = font_path()
+    return ImageFont.load_default(size) if path == 'pillow-default' else ImageFont.truetype(path, size)
 
 
 def screen(title, dark=False):
@@ -83,13 +84,22 @@ def only(word, other):
         re.search(rf'\b{other}\b', answer, re.I) is None
 
 
+def digits(answer):
+    """'99,742' and '$3,665.04' as '99742' and '3665.04'."""
+    return re.sub(r'(?<=\d)[,\s](?=\d{3}\b)', '', answer).replace('$', '')
+
+
 def number(n):
-    return lambda answer: re.search(rf'(?<!\d){n}(?!\d)', answer) is not None and \
-        not re.search(r'\d', re.sub(rf'(?<!\d){n}(?!\d)', '', answer))
+    def grade(answer):
+        plain = digits(answer)
+        return re.search(rf'(?<!\d){n}(?!\d)', plain) is not None and \
+            not re.search(r'\d', re.sub(rf'(?<!\d){n}(?!\d)', '', plain))
+    return grade
 
 
-# Each case: rng -> (image, question, grade(answer) -> bool, right answer, likely wrong answer).
-# The right and wrong answers are what a good and a careless model say; the tests prove grade tells them apart.
+# Each case: rng -> (image, question, grade(answer) -> bool, right answers, likely wrong answers).
+# Right answers include forms a good model writes (commas, $, short names); wrong ones what a careless model
+# says. The tests prove grade accepts every right one and rejects every wrong one.
 
 def small_text(rng):
     invoice = rng.randint(10000, 99999)
@@ -97,7 +107,7 @@ def small_text(rng):
     g.text((48, 120), 'Thanks for your order.', fill='black', font=font(28))
     g.text((48, 760), f'Acme Ltd · Invoice #{invoice} · Due in 30 days', fill='#9ca3af', font=font(10))
     return (im, 'What is the invoice number in the small grey footer? Reply with the number only.',
-            number(invoice), str(invoice), str(invoice + 1000))
+            number(invoice), [str(invoice), f'{invoice:,}', f'#{invoice}'], [str(invoice + 1000)])
 
 
 def cutoff_button(rng):
@@ -107,7 +117,8 @@ def cutoff_button(rng):
     button(g, 48, 680, 'Back', '#e5e7eb', 'black')
     button(g, W - rng.randint(90, 120), 680, label, w=240)
     return (im, 'Is any button cut off by the right edge of the window? Answer yes or no, then name the button.',
-            yes, f'Yes, the "{label}" button.', 'No, every button is fully visible.')
+            lambda a: yes(a) and label.split()[0].lower() in a.lower(),
+            [f'Yes, the "{label}" button.'], ['No, every button is fully visible.', 'Yes, the Back button.'])
 
 
 def disabled(rng):
@@ -117,7 +128,7 @@ def disabled(rng):
     button(g, enabled_x, 200, 'Save')
     button(g, disabled_x, 200, 'Delete', '#e5e7eb', '#b0b0b0')
     return (im, 'Which button is disabled (greyed out): Save or Delete? Answer with one word.',
-            only('delete', 'save'), 'Delete', 'Save')
+            only('delete', 'save'), ['Delete'], ['Save'])
 
 
 def error_small(rng):
@@ -127,7 +138,7 @@ def error_small(rng):
     g.rectangle([48, 150, 520, 194], outline='#9ca3af')
     g.text((48, 202), f'Password must be at least {n} characters', fill='#dc2626', font=font(11))
     return (im, 'Quote the red error message under the password field exactly.',
-            has(f'{n} characters'), f'Password must be at least {n} characters', 'Password is required')
+            has(f'{n} characters'), [f'Password must be at least {n} characters'], ['Password is required'])
 
 
 def checkbox(rng):
@@ -143,7 +154,7 @@ def checkbox(rng):
             g.rectangle([48, y, 68, y + 20], outline='black', width=2)
         g.text((80, y - 2), label, fill='black', font=font(20))
     asked = labels[1 - ticked]
-    return (im, f'Is the "{asked}" checkbox ticked? Answer yes or no.', no, 'No', 'Yes')
+    return (im, f'Is the "{asked}" checkbox ticked? Answer yes or no.', no, ['No'], ['Yes'])
 
 
 def covering_dialog(rng):
@@ -153,7 +164,7 @@ def covering_dialog(rng):
         g.text((48, 100 + 30 * i), f'Line {i + 1} of the document text', fill='black', font=font(18))
     dialog(g, (380, 250, 900, 500), title, 'Leave without saving?', ['Stay', 'Leave'])
     return (im, 'A dialog covers part of the page. What is its title? Reply with the title only.',
-            has(title), title, 'Editor')
+            has(title), [title], ['Editor'])
 
 
 def badge_count(rng):
@@ -163,14 +174,14 @@ def badge_count(rng):
     g.ellipse([W - 80, 8, W - 62, 26], fill='#dc2626')
     g.text((W - 75, 9), str(count), fill='white', font=font(12))
     return (im, 'How many unread messages does the badge on the bell icon show? Reply with the number only.',
-            number(count), str(count), '0')
+            number(count), [str(count)], ['0'])
 
 
 def absent_button(rng):
     im, g = screen('Profile')
     button(g, 48, 200, 'Edit profile')
     button(g, 260, 200, rng.choice(['Log in', 'Sign up', 'Help']), '#e5e7eb', 'black')
-    return (im, 'Is there a "Log out" button anywhere in this screenshot? Answer yes or no.', no, 'No', 'Yes')
+    return (im, 'Is there a "Log out" button anywhere in this screenshot? Answer yes or no.', no, ['No'], ['Yes'])
 
 
 def two_dialogs(rng):
@@ -181,7 +192,7 @@ def two_dialogs(rng):
     dialog(g, (300, 180, 820, 460), back, 'Choose an option below.', ['Cancel', 'OK'])
     dialog(g, (520, 330, 980, 580), front, 'This one is in front.', ['Cancel', 'Done'])
     return (im, 'Two dialogs are open. What is the title of the dialog in front? Reply with the title only.',
-            lambda a: has(front)(a) and not has(back)(a), front, back)
+            lambda a: has(front)(a) and not has(back)(a), [front], [back])
 
 
 def toast_over_button(rng):
@@ -189,12 +200,14 @@ def toast_over_button(rng):
     im, g = screen('Post editor')
     g.text((48, 120), 'Draft saved 2 minutes ago', fill='black', font=font(22))
     button(g, W - 260, H - 110, label, w=200)
-    g.rounded_rectangle([W - 470, H - 130, W - 40, H - 50], 10, fill='#111827')
-    g.text((W - 450, H - 105), 'Copied link to clipboard', fill='white', font=font(18))
-    return (im, f'Can the "{label}" button be clicked right now, or is something covering it? '
-                'Answer "covered" or "clickable", then say what covers it if anything.',
-            only('covered', 'clickable'), 'Covered: a toast saying "Copied link to clipboard" sits over it.',
-            'Clickable')
+    g.rounded_rectangle([W - 560, H - 128, W - 180, H - 44], 10, fill='#111827')
+    g.text((W - 540, H - 98), 'Copied link to clipboard', fill='white', font=font(18))
+    return (im, f'Is the "{label}" button partly covered by something, or fully clear? '
+                'Answer "covered" or "clear", then say what covers it if anything.',
+            lambda a: re.search(r'\b(covered|obscured|overlapped|blocked|hidden)\b', a, re.I) is not None and
+            re.match(r'\W*(clear|clickable)\b', a, re.I) is None,
+            ['Covered: a toast saying "Copied link to clipboard" sits over it.', 'Covered. It is not clickable.'],
+            ['Clear', 'Clear, nothing covers it.'])
 
 
 def near_rows(rng):
@@ -210,8 +223,11 @@ def near_rows(rng):
         g.text((48, y), 'Northwind Traders', fill='black', font=font(18))
         g.text((600, y), amount, fill='black', font=font(18))
     which = ['first', 'second'][target]
+    plain = [a.lstrip('$') for a in amounts]
     return (im, f'Two rows look alike. What is the amount in the {which} row? Reply with the amount only.',
-            lambda a: amounts[target] in a and amounts[1 - target] not in a, amounts[target], amounts[1 - target])
+            lambda a: plain[target] in digits(a) and plain[1 - target] not in digits(a),
+            [amounts[target], plain[target], f'${int(plain[target].split(".")[0]):,}.{plain[target].split(".")[1]}'],
+            [amounts[1 - target]])
 
 
 def lookalike_disabled(rng):
@@ -226,8 +242,9 @@ def lookalike_disabled(rng):
         if i == off:
             g.text((380, y + 18), 'Unavailable', fill='#9ca3af', font=font(11))
     return (im, 'One delivery option cannot be chosen. Which one? Reply with its name only.',
-            lambda a: has(options[off])(a) and not any(has(o)(a) for j, o in enumerate(options) if j != off),
-            options[off], options[(off + 1) % 3])
+            lambda a: has(options[off].split()[0])(a) and
+            not any(has(o.split()[0])(a) for j, o in enumerate(options) if j != off),
+            [options[off], options[off].split()[0]], [options[(off + 1) % 3]])
 
 
 def dark_theme(rng):
@@ -236,7 +253,7 @@ def dark_theme(rng):
     g.text((48, 120), 'Pipeline finished', fill='#e5e7eb', font=font(26))
     g.text((48, 170), f'Build {code} failed at step 3 of 5', fill='#4b5563', font=font(13))
     return (im, 'What is the build ID in the dim grey line? Reply with the ID only.',
-            lambda a: code.lower() in a.lower(), code, 'Pipeline finished')
+            lambda a: code.lower() in a.lower(), [code], ['Pipeline finished'])
 
 
 CASES = [small_text, cutoff_button, disabled, error_small, checkbox, covering_dialog, badge_count, absent_button,
@@ -244,7 +261,7 @@ CASES = [small_text, cutoff_button, disabled, error_small, checkbox, covering_di
 
 
 def build(seed):
-    """[(name, png_bytes, question, grade, right, wrong)], identical for the same seed."""
+    """[(name, png_bytes, question, grade, rights, wrongs)], identical for the same seed and font."""
     out = []
     for case in CASES:
         image, question, grade, right, wrong = case(random.Random(f'{seed}:{case.__name__}'))
@@ -255,7 +272,7 @@ def build(seed):
 
 
 def ask(url, model, png, question):
-    body = {'model': model, 'temperature': 0, 'max_tokens': 400, 'stream': False, 'messages': [{'role': 'user', 'content': [
+    body = {'model': model, 'temperature': 0, 'max_tokens': 1500, 'stream': False, 'messages': [{'role': 'user', 'content': [
         {'type': 'text', 'text': question},
         {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(png).decode()}}]}]}
     req = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
@@ -286,7 +303,7 @@ def main(argv=None):
     url = eyes_client.eyes_url()
     model = os.environ.get('ASK_MODEL') or eyes_client.model(url)
     rows, start = [], time.time()
-    for name, png, question, grade, right, _ in cases:
+    for name, png, question, grade, rights, _ in cases:
         t0 = time.time()
         try:
             answer = ask(url, model, png, question)
@@ -294,7 +311,7 @@ def main(argv=None):
         except Exception as exc:  # a server error fails the case and the run goes on
             answer, error = '', f'{type(exc).__name__}: {exc}'[:200]
         ok = bool(answer) and grade(answer)
-        rows.append({'name': name, 'ok': ok, 'answer': answer[:300], 'expected': right,
+        rows.append({'name': name, 'ok': ok, 'answer': answer[:300], 'expected': rights[0],
                      'seconds': round(time.time() - t0, 1), **({'error': error} if error else {})})
         print(f"{'pass' if ok else 'FAIL'}  {name}: {(error or answer)[:100]!r}")
     passed = sum(r['ok'] for r in rows)
@@ -302,7 +319,8 @@ def main(argv=None):
     print(f'{passed}/{len(rows)} passed in {seconds} s ({model})')
     if args.json_out:
         Path(args.json_out).write_text(json.dumps({'passed': passed, 'total': len(rows), 'seconds': seconds,
-                                                   'model': model, 'seed': args.seed, 'cases': rows}))
+                                                   'model': model, 'seed': args.seed, 'font': font_path(),
+                                                   'cases': rows}))
     return 0 if passed == len(rows) else 1
 
 
