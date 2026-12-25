@@ -31,7 +31,7 @@ BIN = Path(os.environ.get('AGENTIC_READY_BIN_DIR', HOME / '.local/bin'))
 SKILLS_DIR = Path(os.environ.get('AGENTIC_READY_SKILLS_DIR', HOME / '.agents/skills'))
 COMMANDS = ('agentic-media', 'agentic-tools', 'agentic-run', 'agentic-code', 'agentic-usage',
             'agent-setup', 'agentic-guard', 'agentic-changelog', 'agentic-ready',
-            'agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent')
+            'agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent', 'agentic-long')
 SIDEKICK = 'com.local.sidekick'
 AGENT = 'com.local.agentic-ready'
 UID = os.getuid()
