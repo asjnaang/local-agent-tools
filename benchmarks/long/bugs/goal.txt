@@ -1,0 +1,2 @@
+Customers report wrong totals and wrong stock in this shop package. README.md is the agreed behaviour and is right; the code in shop/ is not.
+Find and fix every place where the code differs from README.md. Keep the public functions and file names. The visible tests in test_shop.py pass today and must keep passing, but they cover little. Finish only when every rule in README.md holds.

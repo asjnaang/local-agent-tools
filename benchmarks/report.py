@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 sys.path.insert(0, str(ROOT / 'bin'))
-SUITE_ORDER = ('savings', 'efficiency', 'traps', 'search', 'ask', 'traps-model', 'ui', 'ui-eyes', 'ui-vscode')
+SUITE_ORDER = ('savings', 'efficiency', 'traps', 'search', 'ask', 'traps-model', 'hard', 'ui', 'ui-hard', 'ui-eyes', 'ui-vscode', 'long')
 STALE_DAYS = 14
 DRIVERS = {  # command: what it enables
     'agent-browser': 'web UI tasks (headless browser)', 'cua-driver': 'Mac app UI tasks',
@@ -269,15 +269,20 @@ SUITE_INFO = {  # name: (title, what it measures, kind)
             'scored on required facts and citations.', 'model'),
     'traps-model': ('Local model: traps', 'The local model on direct and trap tasks in text, images and video.',
                     'model'),
+    'hard': ('Local model: hard questions', 'Seeded questions with one exact answer: joined facts, overriding rules, honest '
+             '"unknown", tool choice. The best model still misses some.', 'model'),
     'ui': ('UI agent', 'The local UI agents on web and Mac app tasks, scored on the state the app saved, '
            'never on the model\'s claim.', 'model'),
+    'ui-hard': ('UI agent: hard tasks', 'Opening dialogs, short notices, look-alike rows and folders, results from the '
+                'command line, and faults the agent must report. The best model still misses some.', 'model'),
+    'long': ('Long jobs', 'Unattended code work through agentic-long, scored by tests the model never sees.', 'model'),
     'ui-vscode': ('UI agent: VS Code', 'VS Code tasks in VS Code\'s own web server and a headless browser.',
                   'model'),
     'ui-eyes': ('UI agent with eyes', 'The UI suite with the vision model checking each step.', 'model'),
 }
 ROLES = (  # job, roster task, commands, suites that measure it
     ('UI agents and cited answers', 'agent', 'agentic-web-agent, agentic-ui-agent, agentic-ask',
-     ('ui', 'ui-vscode', 'ask', 'traps-model')),
+     ('ui', 'ui-vscode', 'ask', 'traps-model', 'hard', 'ui-hard', 'long')),
     ('Eyes: screenshot checks and click targets', 'vision', 'agentic-llm eyes, agentic-media look', ('ui-eyes',)),
     ('Watching a video clip', 'video', 'agentic-media watch', ()),
     ('Compact, extract, classify, rewrite', 'compact', 'agentic-llm generate, local-llm MCP', ()),

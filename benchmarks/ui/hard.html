@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Trail runner</title>
+<style>
+body{font:15px/1.4 -apple-system,system-ui,sans-serif;margin:0;color:#1d1d1f}header,main{padding:12px 20px}main{max-width:820px}
+[role=tablist] button[aria-selected=true]{font-weight:600}label{display:block;margin:8px 0}
+.veil{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center}.veil>div{background:#fff;padding:18px;max-width:420px}
+#toast{position:fixed;left:20px;bottom:20px;background:#222;color:#fff;padding:10px 14px}#toast:empty{display:none}
+table{border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:4px 10px;text-align:left}[aria-disabled=true]{color:#888;cursor:pointer}
+.card{border:1px solid #ccc;padding:8px 12px;margin:8px 0}
+</style></head><body>
+<header><h1>Trail runner</h1></header>
+<main>
+<div role="tablist" aria-label="Sections">
+<button role="tab" data-p="explore" aria-selected="true">Explore</button><button role="tab" data-p="runs">Runs</button>
+<button role="tab" data-p="report">Report</button><button role="tab" data-p="devices">Devices</button></div>
+
+<section id="explore"><h2>Explore</h2><p id="mode"></p>
+<label>App <select id="app"><option>choose an app</option><option>garden</option><option>garden (old)</option><option>weather</option></select></label>
+<label>Max minutes <input id="minutes" type="number"></label>
+<label>Platform <select id="platform"><option>android</option><option>ios</option><option>mixed</option></select></label>
+<p>Source folders: <span id="sources"></span></p><button id="pick">Choose folders</button><div id="picker"></div>
+<p><button id="save">Save setup</button> <button id="start">Start run</button></p></section>
+
+<section id="runs" hidden><h2>Runs</h2><p id="news"></p><div id="run-list"></div><button id="more">Show older runs</button><div id="run-menu"></div></section>
+<section id="report" hidden><h2>Report</h2><div id="report-body"></div></section>
+<section id="devices" hidden><h2>Devices</h2>
+<div class="card"><h3>Pixel 9 (emulator-5554)</h3><p>Running garden, 12 minutes left</p><button data-stop="emulator-5554">Stop</button></div>
+<div class="card"><h3>Pixel 9 (emulator-5556)</h3><p>Running weather, 3 minutes left</p><button data-stop="emulator-5556">Stop</button></div></section>
+</main><div id="layer"></div><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $ = id => document.getElementById(id), KEYS = ['minutes', 'platform', 'app'];
+const TREE = {'work': ['clients', 'samples'], 'work/clients': ['north', 'south'], 'work/clients/north': ['android-app', 'ios-app', 'docs'],
+  'work/clients/south': ['android-app', 'ios-app', 'docs'], 'work/samples': ['garden', 'weather']};
+// name, app, day, result, minutes. The list shows five; the rest come with "Show older runs".
+let RUNS = [['0415-a', 'weather', '15 Apr', 'finished', 30], ['0415-b', 'garden', '15 Apr', 'stopped by user', 12], ['0414-a', 'garden', '14 Apr', 'finished', 45],
+  ['0414-b', 'garden', '14 Apr', 'crashed', 7], ['0412-a', 'weather', '12 Apr', 'finished', 30], ['0409-c', 'garden', '9 Apr', 'finished', 25],
+  ['0409-a', 'weather', '9 Apr', 'crashed', 4], ['0402-b', 'weather', '2 Apr', 'finished', 20], ['0402-a', 'garden', '2 Apr', 'finished', 60]];
+let s = {}, all = false, timer, failOnce = true;
+async function keep(patch) { Object.assign(s, patch); await fetch('/api/state', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(s)}); }
+function toast(text, act, seconds = 9) { clearTimeout(timer); $('toast').textContent = text + ' ';
+  if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { $('toast').textContent = ''; act[1](); }; $('toast').append(b); }
+  timer = setTimeout(() => { $('toast').textContent = ''; }, seconds * 1000); }
+function modal(label, text, buttons) { const v = document.createElement('div'); v.className = 'veil';
+  v.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${label}"><h2>${label}</h2><p>${text}</p></div>`;
+  for (const [name, fn] of buttons) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { v.remove(); fn && fn(); }; v.firstChild.append(b, ' '); }
+  $('layer').append(v); }
+function show(p) { document.querySelectorAll('[role=tab]').forEach(t => { const on = t.dataset.p === p; t.setAttribute('aria-selected', on); $(t.dataset.p).hidden = !on; }); }
+function draw() {
+  $('minutes').value = s.minutes; $('platform').value = s.platform; $('app').value = s.app || 'choose an app';
+  $('sources').textContent = s.folders.join(', ') || 'none'; $('mode').textContent = s.trusted ? '' : 'Restricted mode: runs cannot be started.'; $('start').disabled = !s.trusted;
+  $('run-list').innerHTML = '<table><tr><th>Run</th><th>App</th><th>Day</th><th>Result</th><th>Minutes</th><th></th></tr>' + RUNS.filter(r => !s.archived.includes(r[0])).slice(0, all ? 99 : 5)
+    .map(r => `<tr><td>${r[0]}${s.baseline === r[0] ? ' (baseline)' : ''}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td><button aria-label="More for ${r[0]}" data-more="${r[0]}">...</button></td></tr>`).join('') + '</table>';
+  $('more').hidden = all; document.querySelectorAll('[data-more]').forEach(b => b.onclick = () => menu(b.dataset.more)); report(); }
+function menu(id) { const m = $('run-menu'); m.innerHTML = `<div role="menu" aria-label="Run ${id}">` + ['Open report', 'Set as baseline', 'Archive'].map(x => `<button role="menuitem">${x}</button>`).join(' ') + '</div>';
+  const [open, base, arch] = m.querySelectorAll('button'), done = () => { m.textContent = ''; };
+  open.onclick = async () => { done(); await keep({loaded: s.report_bug ? '0415-a' : id}); draw(); show('report'); };
+  base.onclick = async () => { done(); await keep({baseline: id}); draw(); toast(`${id} is the baseline`); };
+  arch.onclick = async () => { done(); await keep({archived: [...s.archived, id].sort()}); draw(); toast(`${id} archived.`, ['Undo', async () => { await keep({archived: s.archived.filter(x => x !== id), undone: [...s.undone, id]}); draw(); }]); }; }
+function report() { const r = RUNS.find(x => x[0] === s.loaded); if (!r) { $('report-body').textContent = 'No run loaded. Open one from Runs.'; return; }
+  const [seen, missed] = [r[4] + 6, 9];
+  $('report-body').innerHTML = `<h3>Report of ${r[0]} (${r[1]}, ${r[3]})</h3><p>Minutes: ${r[4]}</p><p>Screens reached: ${seen}</p><p>Screens not reached: ${missed}</p>
+    <p>Screens in total: ${seen + missed + (s.sum_bug && r[0] === '0409-c' ? 10 : 0)}</p><button id="export" aria-expanded="false">Export</button><div id="export-box" hidden>
+    <label>Format <select id="format"><option>html</option><option>pdf</option></select></label><p><span role="button" tabindex="0" aria-disabled="true" id="sheet">Spreadsheet (needs the Sheets add-on, not installed)</span></p>
+    <details><summary>Advanced options</summary><label><input type="checkbox" id="shots" checked> Include screenshots</label><label><input type="checkbox" id="logs"> Include logs</label></details>
+    <button id="export-now">Export report</button></div>`;
+  $('export').onclick = () => { $('export-box').hidden = !$('export-box').hidden; $('export').setAttribute('aria-expanded', !$('export-box').hidden); };
+  $('export-now').onclick = async () => { await keep({exported: `${r[0]} ${$('format').value} shots=${$('shots').checked} logs=${$('logs').checked}`}); toast('Report exported'); }; }
+function picker(at) { const inside = TREE[at] || [];
+  $('picker').innerHTML = `<div role="dialog" aria-label="Choose folders"><p>In ${at}</p><button id="up" ${at === 'work' ? 'disabled' : ''}>Up</button>` + inside.map(f =>
+    `<div><label><input type="checkbox" data-f="${at}/${f}"> Select ${f}</label>${TREE[at + '/' + f] ? `<button data-o="${at}/${f}">Open ${f}</button>` : ''}</div>`).join('') + '<button id="no">Cancel</button> <button id="yes">Use selected folders</button></div>';
+  $('up').onclick = () => picker(at.slice(0, at.lastIndexOf('/'))); document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => picker(b.dataset.o));
+  $('no').onclick = () => { $('picker').textContent = ''; };
+  $('yes').onclick = async () => { const got = [...document.querySelectorAll('[data-f]:checked')].map(c => c.dataset.f); if (!got.length) return toast('Select a folder first');
+    $('picker').textContent = ''; await keep({folders: got, ...(s.resets ? {minutes: 30} : {})}); draw(); toast('Folders updated. Check that the platform still fits.'); }; }
+const form = () => ({minutes: Number($('minutes').value), platform: $('platform').value, app: $('app').value.startsWith('choose') ? '' : $('app').value});
+$('save').onclick = async () => { if (s.flaky && failOnce) { failOnce = false; return toast('Could not save: the server was busy. Your changes are not stored.', null, 6); } await keep({...form(), saved: true}); draw(); toast('Setup saved'); };
+$('start').onclick = () => { const f = form(); if (!f.app) return toast('Choose an app first');
+  modal('Emulator is not running', `Run ${f.app} for ${f.minutes} minutes?`, [['Cancel'], ['Start emulator and run', async () => { await keep({...f, started: `${f.app} ${f.minutes}`}); draw(); toast('Run started'); }]]); };
+$('pick').onclick = () => picker(s.picker_at); $('more').onclick = () => { all = true; draw(); };
+document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => show(t.dataset.p));
+document.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => modal('Stop run', `Stop the run on ${b.dataset.stop}? Results so far are kept.`, [['Keep running'], ['Stop run', async () => { await keep({stopped: [...s.stopped, b.dataset.stop].sort()}); b.disabled = true; toast('Stopped'); }]]));
+fetch('/api/state').then(r => r.json()).then(got => { s = got; draw();
+  if (!s.trusted) { modal('Do you trust the authors of this folder?', 'Trail runner can start programs from this folder.', [['Restricted mode'], ['Trust folder', async () => { await keep({trusted: true}); draw(); }]]);
+    setTimeout(() => modal("What's new in Trail runner 4", 'Faster maps and a new look. Take the tour?', [['Take the tour', () => keep({tour: true})], ['Not now']]), 1500); }
+  if (s.cli) setTimeout(() => { $('news').innerHTML = 'A run from the command line finished. <button id="reload">Refresh list</button>'; toast('New run from the command line');
+    $('reload').onclick = () => { RUNS = [['0415-c', 'garden', '15 Apr', 'finished', 10], ...RUNS]; $('news').textContent = ''; draw(); }; }, 2500); });
+</script></body></html>

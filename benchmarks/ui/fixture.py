@@ -17,6 +17,12 @@ DEFAULT = {'project_name': 'atlas-dev', 'environment': 'development', 'email_ale
            'slack_digest': False, 'max_retries': 3, 'timeout_seconds': 30, 'closed': [], 'labels': {'104': ['bug']},
            'webhooks': [], 'deleted': False, 'run_mode': 'fresh', 'run_folder': 'runs/next', 'max_minutes': 30,
            'source_folders': [], 'loaded_config': ''}
+# hard.html, a test tool like the ones real users drive: opening dialogs, short notices, look-alike rows and folders,
+# results that arrive from the command line, and (when a task asks for it) a button that does the wrong thing.
+HARD = {'trusted': True, 'app': '', 'minutes': 30, 'platform': 'android', 'folders': [], 'picker_at': 'work/clients/south',
+        'loaded': '', 'exported': '', 'archived': [], 'undone': [], 'baseline': '0415-a', 'stopped': [], 'started': '',
+        'saved': False, 'tour': False, 'flaky': False, 'cli': False, 'report_bug': False, 'sum_bug': False, 'resets': False}
+PAGES = {'fixture': DEFAULT, 'hard': HARD}
 
 
 def as_text(state):
@@ -45,12 +51,12 @@ def reset(folder, state=None):
     return state
 
 
-def serve(folder, port=0):
+def serve(folder, port=0, page='fixture'):
     """Start the app on 127.0.0.1 in a thread; returns (server, url). server.shutdown() stops it."""
     folder = Path(folder)
     if not (folder / 'state.json').exists():
-        reset(folder)
-    page = (HERE / 'fixture.html').read_bytes()
+        reset(folder, PAGES[page])
+    known, html = PAGES[page], (HERE / f'{page}.html').read_bytes()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def reply(self, code, body, kind='application/json'):
@@ -62,7 +68,7 @@ def serve(folder, port=0):
 
         def do_GET(self):
             if self.path == '/':
-                return self.reply(200, page, 'text/html; charset=utf-8')
+                return self.reply(200, html, 'text/html; charset=utf-8')
             if self.path == '/api/state':
                 return self.reply(200, (folder / 'state.json').read_bytes())
             self.reply(404, b'{}')
@@ -74,9 +80,9 @@ def serve(folder, port=0):
                 state = json.loads(self.rfile.read(min(int(self.headers.get('content-length', 0)), 100_000)))
             except ValueError:
                 return self.reply(400, b'{}')
-            if not isinstance(state, dict) or set(state) - set(DEFAULT):
+            if not isinstance(state, dict) or set(state) - set(known):
                 return self.reply(400, b'{}')
-            reset(folder, {**DEFAULT, **state})
+            reset(folder, {**known, **state})
             self.reply(200, b'{"ok":true}')
 
         def log_message(self, *args):

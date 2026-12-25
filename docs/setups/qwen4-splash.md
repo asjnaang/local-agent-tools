@@ -60,27 +60,11 @@ Send `reasoning_effort` or `enable_thinking`, never both: the server answers wit
 
 ## Results
 
-One Mac of the 64 GB tier, 2026-12-25, against the [reference setup](qwen3.6-optiq-4bit.md) (Qwen3.6 on OptiQ). Every failed
-answer was read before it was counted.
-
-| Test | Qwen4 on Splash | Qwen3.6 on OptiQ |
-| --- | --- | --- |
-| `ask`: 8 questions over code, logs and documents | 8 of 8, twice | 7 of 8, about 164 s |
-| `traps-model`: 14 traps in text, images and video | 14 of 14, 35-39 s | 14 of 14, 46-50 s |
-| 20 UI tasks in web pages, VS Code, Android Studio, Android and a test tool | 20 in 386 s (one run) | 17 to 18 in 504-540 s |
-| 24 more UI tasks | 24 in 215 s (one run) | 24 |
-| `hard`: 30 seeded questions with thinking, seed 1 | 29 in 179 s | 24 in 1404 s |
-| `long`: 21 planted bugs, by hidden tests | 21 in 873 s | not comparable: its run used an older runner |
-| `long`: a program from a specification, 23 hidden tests | 23 in 1443 s | not run |
-
-Decoding ran at 88-98 tokens a second with low thinking. The same weights on llama.cpp gave the same scores and took about
-1.8 times as long. One Qwen3.6 answer in `hard` is counted as right that a too strict check had refused.
+RESULTS-PENDING
 
 ## Limits
 
 - Tested on one 64 GB Mac. Smaller Macs need a smaller build of the weights and less context, which is not set up here.
 - The model reads text only here. Screenshots and video stay with the [models beside it](qwen3.6-optiq-4bit.md#models-beside-it).
 - The lead in UI tasks rests on a few long tasks, and the agents were improved on some of the same tasks.
-- Without thinking the model fails a three-step wizard; high effort is slow in UI work. For long jobs, low effort was two to three
-  times faster and missed 2 of the 23 checks of the specification.
-- What it still gets wrong: tracing code whose functions keep values from a loop, and relative paths through links.
+- Without thinking the model fails a three-step wizard; high effort is slow in UI work.
