@@ -59,6 +59,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Session retro, token review or self-check | Read [token-retro](../token-retro/SKILL.md): `agentic-usage retro --harness H --cwd "$PWD" --save`. |
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
 | A long job for a local model (fix, build or convert something over many steps), or which local model suits which job | Read [local-llm](../local-llm/SKILL.md) › Which model for which job: `agentic-long` works on a copy until your check passes. |
+| A second look at a branch, plan or claim before you trust it | `agentic-challenge --range BASE..HEAD` (or `--plan FILE`, `--claim TEXT --source FILE`; `--request FILE` with what was asked): the local model tries to break it; open every cited line. |
 | Local mlx-lm compact, classify, extract, rewrite | Read [local-compact](../local-compact/SKILL.md) or [local-llm](../local-llm/SKILL.md). |
 | Compare compact quality across models or agents | Read [local-compact-test](../local-compact-test/SKILL.md); inspect saved fixture scores and source artifacts. |
 | Screen recording or other video, any length | Read [image workflow](../image-efficient/SKILL.md) step 4: `agentic-media frames` for an overview sheet, `index` + `search` to find moments by on-screen words, `--start/--end` to zoom. |

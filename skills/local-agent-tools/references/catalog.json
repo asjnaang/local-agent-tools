@@ -876,6 +876,27 @@
       "source": "https://platform.openai.com/docs/api-reference/chat/create"
     },
     {
+      "id": "agentic-challenge",
+      "purpose": "Have a local model try to break a branch, plan or claim; findings must quote the source",
+      "profiles": [
+        "intelligence"
+      ],
+      "executables": [
+        "agentic-challenge"
+      ],
+      "requires": [
+        "agentic-challenge"
+      ],
+      "aliases": [
+        "adversarial review",
+        "critical review",
+        "code review",
+        "find the gaps"
+      ],
+      "recipe": "intelligence.md",
+      "source": "https://platform.openai.com/docs/api-reference/chat/create"
+    },
+    {
       "id": "agentic-llm",
       "purpose": "Optional local mlx-lm text transforms and compact artifacts",
       "profiles": [
