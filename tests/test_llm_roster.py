@@ -153,7 +153,7 @@ class SplashBuildTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index('--max-context') + 1], '32K')
             self.assertEqual(cmd[cmd.index('--max-memory') + 1], '24G')
             self.assertTrue(cmd[cmd.index('--model-dir') + 1].endswith('UD-IQ4_XS-00001-of-00002.gguf'))
-            self.assertNotIn('long', entry['jobs'])
+            self.assertLess(entry['jobs']['long']['max_tokens'], 32768 // 2)  # leaves room for the history
             self.assertIn('--language-only', cmd)  # images are untested under its memory cap
 
     def test_below_every_build_the_smallest_is_offered(self):

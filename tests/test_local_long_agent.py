@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +92,20 @@ class LongAgentTests(unittest.TestCase):
         self.assertEqual(len(messages[0]['content']), 10_000)  # the rules and the goal stay whole
         self.assertEqual(len(messages[-1]['content']), 10_000)
 
+    def test_the_history_follows_the_context_the_server_has(self):
+        self.assertEqual(agent.history_limit(None, 6000), agent.HISTORY_LIMIT)      # the server does not say
+        self.assertEqual(agent.history_limit(65536, 16000), agent.HISTORY_LIMIT)    # 64K: as before
+        small = agent.history_limit(32768, 8000)
+        self.assertLess(small / 3 + 8000, 32768)
+        self.assertGreater(small, 60_000)
+
+    def test_a_turn_with_many_big_outputs_still_fits(self):
+        messages = [{'role': 'system', 'content': 's' * 900}, {'role': 'user', 'content': 'g' * 3000}]
+        messages += [{'role': 'user', 'content': 'y' * 60_000} for _ in range(3)]
+        agent.trim(messages, 69_000)
+        self.assertLessEqual(sum(len(m['content']) for m in messages), 69_000)
+        self.assertEqual(len(messages[1]['content']), 3000)
+
     def test_changed_files_are_listed(self):
         copy = self.dir.parent / 'copy'
         for folder, files in ((self.dir, {'same': '1', 'edit': '1', 'gone': '1'}), (copy, {'same': '1', 'edit': '2', 'new': '1'})):
@@ -106,10 +121,10 @@ if __name__ == '__main__':
 
 class LongJobRefusalTests(unittest.TestCase):
     def test_a_build_without_long_settings_is_refused_with_a_reason(self):
-        why = agent.refusal('unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS')
-        self.assertIn('32K', why)
-        self.assertIn('too small for long jobs', why)
+        roster = {'models': [{'served_id': 'some/small', 'max_context': '16K', 'jobs': {'ask': {}}}]}
+        with unittest.mock.patch('llm_roster.load_roster', return_value=roster):
+            self.assertIn('16K', agent.refusal('some/small'))
 
     def test_builds_with_long_settings_and_unknown_models_may_run(self):
-        self.assertIsNone(agent.refusal('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL'))
-        self.assertIsNone(agent.refusal('some/other-model'))
+        for model in ('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL', 'unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS', 'some/other-model'):
+            self.assertIsNone(agent.refusal(model))

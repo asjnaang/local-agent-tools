@@ -114,7 +114,7 @@ Every failed answer was read before it was counted.
 
 ### 36 GB Mac
 
-Low thinking, other model apps closed.
+Low thinking unless a row says otherwise, other model apps closed.
 
 | Test | Qwen4 36 GB build on Splash | Qwen3.6 on OptiQ | Qwen3-8B |
 | --- | --- | --- | --- |
@@ -122,8 +122,15 @@ Low thinking, other model apps closed.
 | `ui --hard`, 19 web tasks, seed 1 / 2 / with the usual apps open | 18 / 19 / 19 | 8 / 8 | 2 (seed 1) |
 | `ui`, 13 tasks with Calculator, two runs | 13 of 13 | 13 of 13 | |
 | `ask` without thinking, two runs | 7 of 8 (one input larger than 32K) | 8 of 8 | |
+| `long`: 21 planted bugs, two runs | high 21 / 21 in 12 and 4 min; low 21 / 17 in about 2 min | | |
+| `long`: a program from a specification, 23 hidden tests, two runs | high 23 / 21 in 16 and 13 min; low 23 / 23 in 5 and 11 min | | |
 
 Splash used about 33 GB at its peak, which leaves about 3 GB.
+
+- The `long` rows name their thinking effort. High and low are too close to call over two runs; the setting is high, as on
+  the 64 GB build. In three of the eight jobs the model never said it was done.
+- The `long` runs shared the Mac with an Android emulator and a virtual machine: free memory fell to 6% and swap reached
+  9.8 GB.
 
 ## Run it yourself
 

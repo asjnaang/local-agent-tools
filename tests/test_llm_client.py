@@ -235,8 +235,7 @@ class TransportTests(unittest.TestCase):
                 used |= set(re.findall(r"'(\w+)'", found))
         self.assertEqual(used, {'ask', 'think', 'ui', 'long'})
         self.assertLessEqual(used, set(jobs))
-        # the 36 GB build lacks only long jobs, which local-long-agent refuses on it
-        self.assertEqual(used - set(llm_roster.splash_entry(ram_gb=36)['jobs']), {'long'})
+        self.assertLessEqual(used, set(llm_roster.splash_entry(ram_gb=36)['jobs']))
 
     def test_discovery_probes_never_carry_the_key(self):
         with patch.dict(os.environ, {'LOCAL_LLM_KEY': 'k'}):
