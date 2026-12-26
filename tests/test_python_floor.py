@@ -93,6 +93,18 @@ class FloorTests(unittest.TestCase):
         self.assertIn('3 12', old.read_text())
         self.assertEqual(sorted(p.name for p in self.dir.glob('.venv*')), ['.venv'])
 
+    def test_switch_killed_halfway_is_picked_up_with_its_extras(self):
+        self.script(self.dir / '.venv-old/bin/python', '#!/bin/sh\necho 3 12\n')
+        self.script(self.dir / '.venv-new/bin/python', '#!/bin/sh\necho 3 13\n')
+        seen = []
+        with patch.object(install_runtime, 'ocr_support', return_value=(False, '')), \
+                patch.object(install_runtime, 'installed_extra_locks', side_effect=lambda p: seen.append(p.exists()) or []), \
+                patch.object(python_floor, 'build_env'):
+            install_runtime.build_runtime(self.dir)
+        self.assertEqual(seen, [True])  # the old environment is back, so its extras are found
+        self.assertIn('.venv-new', self.upgrade())
+        self.assertEqual(sorted(p.name for p in self.dir.glob('.venv*')), ['.venv'])
+
     def test_extras_are_read_before_the_environment_changes(self):
         seen = []
         with patch.object(install_runtime, 'ocr_support', return_value=(False, '')), \

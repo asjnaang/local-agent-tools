@@ -43,8 +43,9 @@ def plan(include_linked=False):
                 steps['journals'].append(str(runtime / journal))
                 for name, digest in json.loads((runtime / journal).read_text()).items():
                     owned.setdefault(name, set()).add(digest)
-        if (runtime / '.venv').is_dir() and not (runtime / '.venv').is_symlink():
-            steps['remove_dirs'].append(str(runtime / '.venv'))
+        for name in ('.venv', '.venv-new', '.venv-old'):  # the last two only after a killed upgrade
+            if (runtime / name).is_dir() and not (runtime / name).is_symlink():
+                steps['remove_dirs'].append(str(runtime / name))
         steps['bytecode'].append(str(runtime / 'bin/__pycache__'))
         steps['keep_data'] += [str(runtime / c) for c in CACHES if (runtime / c).exists()]
     for name, digests in owned.items():

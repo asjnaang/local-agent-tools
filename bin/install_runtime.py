@@ -82,6 +82,7 @@ def build_runtime(runtime):
             else:
                 native = built.read_bytes()
     python = runtime / '.venv/bin/python'
+    python_floor.recover_env(runtime / '.venv')
     # Ask the environment as it is now: after a move to another Python version its extras no longer show.
     locks = [ROOT / 'requirements.lock', *installed_extra_locks(python)]
     python_floor.build_env(runtime / '.venv', locks)

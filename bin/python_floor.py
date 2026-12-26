@@ -74,9 +74,20 @@ def launcher(python, argv, env=(), options=(), stdlib=False):
     return ('\n'.join(lines) + '\n').encode()
 
 
+def recover_env(venv):
+    """Undo a switch to a new Python that was killed halfway, so the environment and its extras are found again."""
+    staged, old = venv.with_name('.venv-new'), venv.with_name('.venv-old')
+    if old.exists() and not venv.exists():
+        old.rename(venv)
+    for leftover in (staged, old):
+        shutil.rmtree(leftover, ignore_errors=True)
+
+
 def build_env(venv, locks):
     """A Python 3.13 environment at venv with exactly the packages of locks. An environment on another
     Python version is replaced only once its successor is complete, so a failed download changes nothing."""
+    recover_env(venv)
+
     def uv(*args):
         subprocess.run(['uv', *map(str, args)], check=True)
 
@@ -89,8 +100,6 @@ def build_env(venv, locks):
         uv('venv', '--quiet', '--allow-existing', '--python', '3.13', venv)
         return sync(venv)
     staged, old = venv.with_name('.venv-new'), venv.with_name('.venv-old')
-    for leftover in (staged, old):  # from a run that was killed
-        shutil.rmtree(leftover, ignore_errors=True)
     try:
         uv('venv', '--quiet', '--relocatable', '--python', '3.13', staged)
         sync(staged)
@@ -100,3 +109,4 @@ def build_env(venv, locks):
     venv.rename(old)
     staged.rename(venv)
     shutil.rmtree(old, ignore_errors=True)
+    print(f'Moved {venv.parent.name} to Python 3.13. If a server from it is running, restart it.')

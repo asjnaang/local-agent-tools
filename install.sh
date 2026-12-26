@@ -83,8 +83,8 @@ if ! find_python; then
         echo 'Install them, then run setup again.' >&2
         exit 1
     fi
-    echo "Fetching Python 3.13 with uv (once)..."
-    uv python install --quiet 3.13 && find_python || { echo 'uv could not provide Python 3.13. Check the internet connection and run setup again; nothing was changed.' >&2; exit 1; }
+    echo "Fetching Python 3.13 with uv (once), into uv's own folder. The tools are not installed yet..."
+    uv python install --quiet 3.13 && find_python || { echo 'uv could not provide Python 3.13. Check the internet connection and run setup again; none of the tools were installed.' >&2; exit 1; }
 fi
 
 if [[ "$MODE" == uninstall ]]; then
@@ -159,7 +159,7 @@ INTRO
     step 1 "Install the tools"
     echo "   Adds the agentic-* commands to ~/.local/bin and their skills to ~/.agents/skills."
     echo "   If a file you made is already at one of those paths, setup stops and keeps yours."
-    ask "Install the tools?" y || { echo; echo "No problem. Nothing was installed. Run this again any time."; exit 0; }
+    ask "Install the tools?" y || { echo; echo "No problem. None of the tools were installed. Run this again any time."; exit 0; }
     "$PY" "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null  # stop now, not after 3 more questions
     echo "   Good: nothing is in the way. It installs after the last question."
 fi
