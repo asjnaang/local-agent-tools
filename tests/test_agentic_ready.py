@@ -6,7 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'bin/agentic_ready.py'
 
@@ -100,6 +102,49 @@ class ReadyTests(unittest.TestCase):
         self.assertFalse((self.home / 'Library/LaunchAgents').exists())
 
     @unittest.skipUnless(shutil.which('osacompile'), 'macOS only')
+    def bridge_rows(self, served, model, path='', code=200):
+        """The local-llm lines when Claude Code is set to MODEL and a real local server lists SERVED."""
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                found = self.path == '/v1/models'
+                self.send_response(code if found else 404)
+                self.end_headers()
+                self.wfile.write(json.dumps({'data': [{'id': m} for m in served]}).encode() if found else b'{}')
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        if served is not None:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+        else:
+            server.server_close()
+        env = {'MLX_BASE_URL': f'http://127.0.0.1:{server.server_port}{path}'}
+        if model:
+            env['MLX_DEFAULT_MODEL'] = model
+        (self.home / '.claude.json').write_text(json.dumps({'mcpServers': {'local-llm': {'env': env}}}))
+        rows = json.loads(self.run_ready('--json').stdout)['rows']
+        return {r['item'].removeprefix('local-llm MCP '): r for r in rows if r['item'].startswith('local-llm')}
+
+    def test_a_configured_model_the_server_does_not_have_fails_with_the_fix(self):
+        row = self.bridge_rows(['org/new'], 'org/old')['model']
+        self.assertFalse(row['ok'])
+        for part in ('org/old', 'org/new', 'local-sidekick.sh bridge'):
+            self.assertIn(part, row['detail'])
+        self.assertFalse(self.bridge_rows(['org/new:no-think'], 'org/new')['model']['ok'], 'the name must match exactly')
+
+    def test_a_served_model_passes_and_no_model_means_the_bridge_picks_one(self):
+        self.assertTrue(self.bridge_rows(['org/a', 'org/new'], 'org/new')['model']['ok'])
+        self.assertNotIn('model', self.bridge_rows(['org/new'], None))
+
+    def test_a_base_url_nobody_answers_or_ending_in_v1_fails(self):
+        self.assertFalse(self.bridge_rows(None, 'org/new')['model']['ok'])
+        self.assertFalse(self.bridge_rows(['org/new'], 'org/new', path='/v1')['base URL']['ok'])
+
+    def test_a_server_that_wants_a_key_is_not_judged(self):
+        self.assertNotIn('model', self.bridge_rows(['org/new'], 'org/new', code=401))
+
     def test_the_notification_script_compiles(self):
         """The stand-in keeps the suite from posting; osacompile checks the AppleScript without running it."""
         self.run_ready('--notify')
