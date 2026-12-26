@@ -40,6 +40,15 @@ def _loaded(port: int, model: str) -> bool | None:
     return any(m.get("id") == model and m.get("loaded") for m in listing)
 
 
+def _text_server_model() -> str | None:
+    """The model the text server on 8080 serves when it reads images too: then no second model is needed."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8080/v1/models", timeout=3) as reply:
+            return next((m["id"] for m in json.load(reply).get("data", []) if m.get("vision") is True), None)
+    except (OSError, ValueError):
+        return None
+
+
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -68,6 +77,10 @@ def start(model: str | None = None, port: int | None = None, wait: float = 600) 
     current = status()
     if current["running"]:
         return {**current, "started": False, "note": "already running"}
+    shared = None if model or port or "AGENTIC_EYES_PORT" in os.environ else _text_server_model()
+    if shared:
+        return {"running": True, "started": False, "url": "http://127.0.0.1:8080/v1", "model": shared,
+                "note": "the text server already reads images; nothing to start or stop"}
     port = port or int(os.environ.get("AGENTIC_EYES_PORT", DEFAULT_PORT))
     if _loaded(port, model or "") is not None:
         raise RuntimeError(f"port {port} is already in use by another server; set AGENTIC_EYES_PORT")

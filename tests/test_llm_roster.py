@@ -133,10 +133,18 @@ class SplashBuildTests(unittest.TestCase):
         draft = self.CACHE / 'models--incoai--Qwen4-35B-A3B-DFlash2/snapshots/c5a9152602aa9af9165e518f1df3aa09688217fe'
         self.assertEqual(cmd, ['splash', 'serve', '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL',
                                '--model-dir', str(snap / 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf'),
-                               '--draft-model', str(draft), '--offline', '--language-only', '--no-webui',
+                               '--draft-model', str(draft), '--offline', '--mmproj', str(snap / 'mmproj-F16.gguf'), '--no-webui',
                                '--max-context', '64K', '--default-reasoning-effort', 'none',
                                '--host', '127.0.0.1', '--port', '9000'])
         self.assertIn('long', entry['jobs'])
+
+    def test_an_install_without_the_image_file_still_serves_text(self):
+        from unittest.mock import patch
+        entry = llm_roster.splash_entry(ram_gb=64)
+        with patch.object(Path, 'is_file', lambda path: path.name != 'mmproj-F16.gguf'):
+            cmd = llm_roster.splash_command(entry, self.CACHE, 'splash', '9000')
+        self.assertIn('--language-only', cmd)
+        self.assertNotIn('--mmproj', cmd)
 
     def test_36_to_63_gb_get_the_smaller_build_with_its_context_and_memory_cap(self):
         for ram in (36, 48):
@@ -146,6 +154,7 @@ class SplashBuildTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index('--max-memory') + 1], '24G')
             self.assertTrue(cmd[cmd.index('--model-dir') + 1].endswith('UD-IQ4_XS-00001-of-00002.gguf'))
             self.assertNotIn('long', entry['jobs'])
+            self.assertIn('--language-only', cmd)  # images are untested under its memory cap
 
     def test_below_every_build_the_smallest_is_offered(self):
         self.assertEqual(llm_roster.splash_entry(ram_gb=24)['served_id'], 'unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS')

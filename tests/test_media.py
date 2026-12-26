@@ -287,7 +287,7 @@ class MediaCLI(unittest.TestCase):
         self.assertTrue(all(b <= c for (_, b), (c, _) in zip(spans, spans[1:])))
         video = self.recording('AB')
         error = self.cli('watch', video, 'what happens?', ok=False,
-                         env={'AGENTIC_VLM_PYTHON': str(self.folder / 'missing')})['error']
+                         env={'AGENTIC_VLM_PYTHON': str(self.folder / 'missing'), 'AGENTIC_EYES_PORT': '9'})['error']
         self.assertIn('AGENTIC_VLM_PYTHON', error)
 
     def test_multiclip_watch_keeps_order_and_counts_quiet_clips(self):
@@ -330,6 +330,64 @@ class MediaCLI(unittest.TestCase):
                 self.assertEqual([a['answer'] for a in result['answers']], ['third'])
                 self.assertEqual([clip['error'] for clip in result['failed_clips']], ['bad clip'])
                 self.assertLess(result['failed_clips'][0]['end'], result['answers'][0]['start'])
+
+    def vision_server(self, reply, model='unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL', vision=True):
+        """A loopback server that lists MODEL and answers every request with REPLY; returns (url, request bodies)."""
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def send(self, value):
+                data = json.dumps(value).encode()
+                self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self.send({'data': [{'id': model, 'vision': vision}]})
+
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                self.send({'choices': [{'message': {'content': reply}}]})
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        return f'http://127.0.0.1:{server.server_port}/v1', seen
+
+    def test_look_asks_qwen4_for_a_click_point_in_its_own_format(self):
+        shot = self.folder / 's.png'; Image.new('RGB', (400, 200), 'white').save(shot)
+        url, seen = self.vision_server('```json\n{"point_2d": [500, 250]}\n```')
+        found = self.cli('look', shot, '--point', 'the Save button', env={'AGENTIC_EYES_URL': url})
+        self.assertEqual((found['found'], found['x'], found['y']), (True, 200, 50))
+        self.assertIn('point_2d', json.dumps(seen[0]))
+        url, seen = self.vision_server('{"x": 500, "y": 250}', model='mlx-community/Holo4-27B-4bit')
+        self.assertEqual(self.cli('look', shot, '--point', 'Save', env={'AGENTIC_EYES_URL': url})['x'], 200)
+        self.assertNotIn('point_2d', json.dumps(seen[0]))
+        for reply, ok in (('{"point_2d": null}', True), ('{"visible": false, "point_2d": [5, 5]}', True), ('{"x": null, "y": null}', True), ('It is at the top.', False),
+                          ('{"point_2d": [1, 2, 3, 4]}', False)):
+            url, _ = self.vision_server(reply)
+            result = self.cli('look', shot, '--point', 'Save', ok=ok, env={'AGENTIC_EYES_URL': url})
+            self.assertIn('did not return a point' if not ok else 'Save', result['error'] if not ok else result['target'])
+            self.assertFalse(result.get('found'))
+
+    def test_watch_sends_timed_frames_to_a_running_qwen4_and_loads_no_model(self):
+        video = self.recording('AAAAAABBBBBB')
+        url, seen = self.vision_server('It changed.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What changed?', env=env)
+        self.assertEqual([a['answer'] for a in result['answers']], ['It changed.'])
+        self.assertIn('Qwen4', result['model'])
+        content = seen[0]['messages'][0]['content']
+        times = [p['text'] for p in content if p['type'] == 'text' and p['text'].startswith('<')]
+        self.assertEqual(times[:3], ['<0.0 seconds>', '<0.5 seconds>', '<1.0 seconds>'])
+        self.assertEqual(len(times), sum(p['type'] == 'image_url' for p in content))
+        for other in ({'vision': False}, {'model': 'mlx-community/Holo4-27B-4bit'}):  # both keep the MLX route
+            url, seen = self.vision_server('x', **other)
+            self.assertIn('runtime', self.cli('watch', video, 'What changed?', ok=False, env={**env, 'AGENTIC_EYES_URL': url})['error'])
+            self.assertEqual(seen, [])
 
     def test_look_needs_a_loopback_vision_server(self):
         shot = self.folder / 's.png'; Image.new('RGB', (40, 30), 'white').save(shot)

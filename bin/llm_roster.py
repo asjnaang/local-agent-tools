@@ -73,12 +73,17 @@ def splash_command(entry: dict, cache: Path, splash: str, port: str) -> list:
     def snapshot(repo):
         return Path(cache) / f"models--{repo['hf_id'].replace('/', '--')}" / "snapshots" / repo["revision"]
     files, draft = [snapshot(entry) / name for name in entry["files"]], snapshot(entry["draft"])
+    eyes = snapshot(entry) / entry["mmproj"] if entry.get("mmproj") else None
+    if eyes and not eyes.is_file():  # an install from before images: keep text working
+        print(f"no {eyes.name}: serving text only; scripts/local-sidekick.sh setup adds images", file=sys.stderr)
+        eyes = None
     missing = [str(p.name) for p in [*files, draft / "model.safetensors"] if not p.is_file()]
     if missing:
         raise FileNotFoundError(f"not downloaded: {', '.join(missing)}; run scripts/local-sidekick.sh setup")
     # A client that names no thinking setting (the MCP bridge) gets none: this model's own default thinks at length.
     return [splash, "serve", "--model", entry["served_id"], "--model-dir", str(files[0]), "--draft-model", str(draft),
-            "--offline", "--language-only", "--no-webui", "--max-context", entry.get("max_context", "64K"),
+            "--offline", *(["--mmproj", str(eyes)] if eyes else ["--language-only"]), "--no-webui",
+            "--max-context", entry.get("max_context", "64K"),
             *(["--max-memory", entry["max_memory"]] if entry.get("max_memory") else []),
             "--default-reasoning-effort", "none", "--host", "127.0.0.1", "--port", port]
 

@@ -67,7 +67,7 @@ import llm_roster
 e = llm_roster.splash_entry()
 if llm_roster.detect_ram_gb() < e["min_ram_gb"]:
     print(f"warning: tested on {e['min_ram_gb']} GB of memory only; with less, watch free memory", file=sys.stderr)
-print("ready:", snapshot_download(e["hf_id"], revision=e["revision"], allow_patterns=e["files"]))
+print("ready:", snapshot_download(e["hf_id"], revision=e["revision"], allow_patterns=[*e["files"], *([e["mmproj"]] if e.get("mmproj") else [])]))
 print("ready:", snapshot_download(e["draft"]["hf_id"], revision=e["draft"]["revision"]))
 PY
 }

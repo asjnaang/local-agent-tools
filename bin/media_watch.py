@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 
+import eyes_client
 from media_common import bounded, source
 from llm_common import hub_cache, memory_guard, model_need_gb
 from llm_roster import local_snapshot
@@ -24,6 +25,7 @@ from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, 
 DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
 REUSABLE_MODELS = {DEFAULT_MODEL, 'mlx-community/Qwen3-VL-8B-Instruct-4bit'}
 NOTHING = 'nothing'
+FRAME_WIDTH = 640  # frames sent to the running server; measured on scored clips
 NO_GPU_HINT = ('MLX cannot see the GPU: this shell is sandboxed (Codex and Claude Code sandboxes block Metal and loopback). Re-run this command outside the sandbox (approve the escalation prompt), not a reinstall.')  # same text as llm_common.NO_GPU_HINT (separate runtime)
 
 
@@ -85,20 +87,50 @@ def model_output(command, payload=None, timeout=900):
     return run.stdout.strip()
 
 
-def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=1280, model=None,
+def frame_server():
+    """The running local server that can watch a clip as timed frames: Qwen4 serving images. None when there is none."""
+    try:
+        base = eyes_client.eyes_url()
+        return base if eyes_client.reads_images(base) and 'qwen4' in eyes_client.model(base).lower() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def ask_frames(base, clip, prompt, fps, max_tokens):
+    """Send a cut clip as frames, each after its time: the text form Qwen's own video processor writes."""
+    with tempfile.TemporaryDirectory(prefix='agentic-frames-') as folder:
+        cut = subprocess.run([_tool('ffmpeg'), '-nostdin', '-v', 'error', '-i', str(clip), f'{folder}/%04d.png'],
+                             capture_output=True, text=True, timeout=300)
+        frames = sorted(Path(folder).glob('*.png'))
+        if cut.returncode or not frames:
+            raise RuntimeError('ffmpeg could not read the clip: ' + cut.stderr.strip()[-300:])
+        parts = [{'type': 'text', 'text': 'These are frames of one screen recording, in order, each with its time.'}]
+        for i, frame in enumerate(frames):
+            parts += [{'type': 'text', 'text': f'<{i / fps:.1f} seconds>'}, eyes_client.image_part(frame.read_bytes())]
+    return eyes_client.chat(base, [*parts, {'type': 'text', 'text': prompt}], max_tokens)[1]
+
+
+def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=None, model=None,
           max_tokens=200, min_change=0.003):
     """Answer `question` for each clip of the video where something happens."""
     bounded(length, minimum=5, maximum=60)
     bounded(fps, minimum=0.5, maximum=4)
-    bounded(width, minimum=448, maximum=1920)
+    if width is not None:
+        bounded(width, minimum=448, maximum=1920)
     bounded(max_tokens, minimum=32, maximum=800)
     if not 3 <= len(question.strip()) <= 1000:
         raise ValueError('Ask one focused question (3 to 1000 characters)')
     src = source(filename)
-    python = vlm_python()
-    model = model or os.environ.get('AGENTIC_VLM_MODEL') or video_model()
-    snap = local_snapshot(model, hub_cache())
-    warning = memory_guard(model_need_gb(snap), 'the video model')
+    model = model or os.environ.get('AGENTIC_VLM_MODEL')
+    base = None if model else frame_server()
+    if base:  # already running: no second model to load
+        model, snap, warning = eyes_client.model(base), None, None
+    else:
+        python = vlm_python()
+        model = model or video_model()
+        snap = local_snapshot(model, hub_cache())
+        warning = memory_guard(model_need_gb(snap), 'the video model')
+    width = width or (FRAME_WIDTH if base else 1280)
     info = probe(src)
     begin = seconds(start) if start is not None else 0.0
     stop = seconds(end) if end is not None else info['duration']
@@ -127,12 +159,12 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
                 jobs.append((str(clip), prompt))
             else:
                 try:
-                    reply = model_output([python, '-m', 'mlx_vlm.generate', '--model', model,
+                    reply = ask_frames(base, clip, prompt, fps, max_tokens) if base else model_output([python, '-m', 'mlx_vlm.generate', '--model', model,
                                           '--video', str(clip), '--fps', str(fps), '--max-tokens',
                                           str(max_tokens), '--temperature', '0', '--no-enable-thinking',
                                           '--prompt', prompt])
                     replies.append({'answer': reply})
-                except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
                     if len(spans) == 1:
                         raise
                     detail = 'video model timed out' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)

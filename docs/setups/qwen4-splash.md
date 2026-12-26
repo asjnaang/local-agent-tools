@@ -10,6 +10,7 @@ each with its own settings. The default for a new install stays the [reference s
 | Hardware and OS | Apple Silicon, 64 GB tier; macOS 27.3. No GPU memory limit is changed |
 | Weights | `unsloth/Qwen4-35B-A3B-GGUF`, `UD-Q4_K_XL`, revision `3260a77d6f04ad2a5b227b1915b6a1d148140fad`, 36.2 GB, Apache-2.0 |
 | Draft model | `incoai/Qwen4-35B-A3B-DFlash2`, revision `c5a9152602aa9af9165e518f1df3aa09688217fe` |
+| Images | `mmproj-F16.gguf` from the same revision, 0.9 GB (64 GB build only) |
 | Engine | Splash 1.9.1. M3 or newer: the official build. M1 and M2: the unofficial build `1.9.1-m1.1` |
 | Server | `splash serve` behind `bin/llm_on_demand.py`, on 127.0.0.1:8080, unloaded after 900 idle seconds |
 
@@ -18,6 +19,7 @@ Checksums (SHA-256):
 ```text
 df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6  Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6  mmproj-F16.gguf
 9b707b7f542bedc150929ccaa303f1d9a86214d9ea8dabdb24f09189373881a1  model.safetensors (draft)
 0324fd6506e270c3aedfb58992d5a6deb92b7e009be2ebbce006faca3c14223d  splash-1.9.1-m1.1-arm64-macos26.tar.gz (M1 and M2)
 ```
@@ -39,7 +41,7 @@ df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6  Qwen4-35B-A3B-
 
 ```bash
 splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL --model-dir FIRST_GGUF --draft-model DRAFT_FOLDER \
-  --offline --language-only --no-webui --max-context 64K --default-reasoning-effort none --host 127.0.0.1 --port PORT
+  --offline --mmproj MMPROJ --no-webui --max-context 64K --default-reasoning-effort none --host 127.0.0.1 --port PORT
 ```
 
 `--default-reasoning-effort none` is for clients that name no thinking setting; without it they get this model's own
@@ -111,7 +113,9 @@ Memory: about 33 GB in use at the peak with Splash loaded, which leaves about 3 
 ## Limits
 
 - The full build is tested on one 64 GB Mac, the [36 GB build](#the-36-gb-build) on one 36 GB Mac. Below 36 GB nothing is set up.
-- The model reads text only here. Screenshots and video stay with the [models beside it](qwen3.6-optiq-4bit.md#models-beside-it).
+- The 64 GB build reads screenshots, and video as timed frames (Splash has no video input for this model). It can take an
+  enabled grey button for a disabled one. The 36 GB build reads text only: there, screenshots and video stay with the
+  [models beside it](qwen3.6-optiq-4bit.md#models-beside-it).
 - The lead in UI tasks rests on a few long tasks, and the agents were improved on some of the same tasks.
 - Without thinking the model fails a three-step wizard; high effort is slow in UI work. For long jobs, low effort was two to three
   times faster and missed 2 of the 23 checks of the specification.
