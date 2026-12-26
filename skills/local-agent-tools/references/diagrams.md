@@ -1,8 +1,8 @@
 # Mermaid diagrams in plans and design docs
 
 A Mermaid block that does not parse shows the reader an error box instead of the diagram, and
-nothing in the text tells you. Before showing a plan, design doc or `show-me` page, render its
-blocks locally:
+nothing in the text tells you. Before showing a plan or design doc, render its blocks
+locally:
 
 ```sh
 agentic-code diagrams docs/design.md                 # one or more Markdown files

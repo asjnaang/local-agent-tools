@@ -510,8 +510,7 @@
       ],
       "aliases": [
         "mermaid",
-        "diagram",
-        "show-me"
+        "diagram"
       ],
       "recipe": "diagrams.md",
       "source": "https://github.com/mermaid-js/mermaid-cli",
