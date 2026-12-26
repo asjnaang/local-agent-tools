@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Summarize local Claude Code, Codex and Grok session token usage without dependencies.
+"""Summarize local Claude Code, Codex, Grok and Gemini CLI session token usage without dependencies.
 
 `summary` aggregates token totals per harness. `retro` reviews one session (default:
 the latest) for avoidable cost and names the local tool that would have avoided it, and
-for the large savings a local route measurably made (wins worth keeping).
+for the large savings a local route measurably made (wins worth keeping). It accounts for the whole session first
+(retro_ledger.py). `lessons` keeps each confirmed mistake once for every agent on this machine (retro_lessons.py).
 `tools` estimates which commands and tools cost the most input: every tool output is re-sent on each later model request
 until compaction, so it ranks outputs by size x remaining requests. Estimates use
 chars/4 and about 1,500 tokens per image. Only counts, ids, command names, times and
@@ -12,7 +13,7 @@ working directories are printed, never message content.
 where each one is (session, file, line, rule), never the key.
 """
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,11 @@ import sys
 import tempfile
 from urllib.parse import unquote
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import retro_ledger  # noqa: E402
+import retro_lessons  # noqa: E402
+
+HARNESSES = ("claude", "codex", "grok", "gemini", "all")
 METRICS = ("turns", "input", "cache_read", "cache_write", "output")
 
 
@@ -130,7 +136,7 @@ def grok_sessions(directory):
 
 IMAGE_TOKENS = 1500
 SHELL_TOOLS = {"exec", "exec_command", "shell", "local_shell", "bash", "Bash", "run_terminal_cmd",
-               "run_command", "terminal"}
+               "run_command", "terminal", "run_shell_command"}
 SHELL_PREFIX = re.compile(r"^\s*(?:(?:cd|export|source|set)\b[^;&|\n]*(?:&&|;|\n)\s*|[A-Z_][A-Z0-9_]*=\S*\s+)*")
 LOCAL_TOOLS = re.compile(r"(?:^|[\s;&|(\'\"/])(agentic-(?:run|code|media|llm|ask|tools|changelog|usage)|agent-browser|"
                          r"cua-driver)(?=\s|$)")
@@ -335,10 +341,41 @@ def finish(session):
     return session
 
 
+def new_session(harness, path, name, **known):
+    return {"harness": harness, "path": str(path), "id": name, "start": "", "cwd": "", "events": [], "compactions": [],
+            "requests": 0, "peak": 0, "contexts": [], "calls": [], "turns": [], "parent": None, **known}
+
+
+def content_text(content):
+    """The text of a message: a string, or its text blocks."""
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else [content]
+    return "\n".join(b if isinstance(b, str) else b["text"] for b in blocks
+                     if isinstance(b, str) or isinstance(b, dict) and isinstance(b.get("text"), str))
+
+
+# Text a harness sends in the user's name.
+HARNESS_NOTE = re.compile(r"\s*(?:<(?:task-notification|local-command|system-reminder|environment_context|user_info|"
+                          r"user_instructions|turn_aborted|bash-|subagent_notification|hook|cross-session-message|"
+                          r"relay|wake)\b|\[auto-continue\]|# AGENTS\.md instructions|"
+                          r"This session is being continued from a previous conversation|Caveat: The messages below)")
+
+
+def add_turn(session, text, stamp, auto=False):
+    if text.strip():
+        session["turns"].append({"i": session["requests"], "time": stamp or "", "text": text,
+                                 "auto": auto or bool(HARNESS_NOTE.match(text))})
+
+
+def timed(made, started, ended):
+    made["time"], made["wait"] = ended or started or "", retro_ledger.seconds(started, ended)
+    return made
+
+
 def codex_tool_sessions(directory):
     for path in sorted(directory.rglob("*.jsonl")):
-        session = {"harness": "codex", "path": str(path), "id": path.stem, "start": "", "cwd": "",
-                   "events": [], "compactions": [], "requests": 0, "peak": 0, "contexts": []}
+        session, spent = new_session("codex", path, path.stem), None
         calls = {}
         for item in records(path):
             payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
@@ -346,35 +383,53 @@ def codex_tool_sessions(directory):
             if item.get("type") == "session_meta":
                 session.update(start=payload.get("timestamp") or "", cwd=payload.get("cwd") or "",
                                id=payload.get("id") or session["id"])
+                source = payload.get("source")  # a sub-agent's thread names the thread that started it
+                spawn = source.get("subagent") if isinstance(source, dict) else None
+                spawn = spawn.get("thread_spawn") if isinstance(spawn, dict) else None
+                session["parent"] = (spawn or {}).get("parent_thread_id") or payload.get("parent_thread_id")
             elif item.get("type") == "turn_context" and payload.get("model"):
                 session.setdefault("models", set()).add(payload["model"])
             elif item.get("type") == "compacted":
                 session["compactions"].append(session["requests"])
             elif kind == "token_count":
-                session["requests"] += 1
                 info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+                total = info.get("total_token_usage")
+                if total is not None and total == spent:
+                    continue  # logged again because only the rate limits changed: not a second request
+                spent = total
+                session["requests"] += 1
                 last = info.get("last_token_usage") if isinstance(info.get("last_token_usage"), dict) else {}
                 session["peak"] = max(session["peak"], last.get("input_tokens") or 0)
                 session["contexts"].append(last.get("input_tokens") or 0)
                 if isinstance(info.get("model_context_window"), int) and info["model_context_window"] > 0:
                     session["window"] = info["model_context_window"]
+                if last:
+                    session["calls"].append({"i": session["requests"], "sent": last.get("input_tokens") or 0,
+                                             "read": last.get("cached_input_tokens") or 0,
+                                             "out": last.get("output_tokens") or 0, "time": item.get("timestamp")})
+            elif kind == "message" and payload.get("role") == "user":
+                add_turn(session, content_text(payload.get("content")), item.get("timestamp"))
             elif kind in ("custom_tool_call", "function_call", "local_shell_call"):
                 calls[payload.get("call_id")] = (payload.get("name") or "shell", payload.get("input")
-                                                 or payload.get("arguments") or payload.get("action"))
+                                                 or payload.get("arguments") or payload.get("action"),
+                                                 item.get("timestamp"))
             elif kind in ("custom_tool_call_output", "function_call_output"):
-                tool, arguments = calls.get(payload.get("call_id"), ("unknown", None))
-                session["events"].append(event(session["requests"], tool, arguments,
-                                               payload.get("output") or ""))
-        if session["events"]:
+                tool, arguments, started = calls.get(payload.get("call_id"), ("unknown", None, None))
+                session["events"].append(timed(event(session["requests"], tool, arguments, payload.get("output") or ""),
+                                               started, item.get("timestamp")))
+        if session["events"] or session["parent"]:
             yield finish(session)
 
 
 def claude_tool_sessions(directory):
     for path in sorted(directory.rglob("*.jsonl")):
-        session = {"harness": "claude", "path": str(path), "id": path.stem, "start": "", "cwd": "",
-                   "events": [], "compactions": [], "requests": 0, "peak": 0, "contexts": []}
-        calls, seen, calls_branch, calls_cwd = {}, set(), {}, {}
+        session = new_session("claude", path, path.stem)
+        # Sub-agents: <session>/subagents/agent-*.jsonl, or beside the session with every record a sidechain.
+        side = path.parent.name == "subagents" or path.stem.startswith("agent-")
+        calls, seen, calls_branch, calls_cwd, calls_time, usages = {}, set(), {}, {}, {}, {}
         for item in records(path):
+            if side and not session["parent"]:
+                session["parent"] = path.parent.parent.name if path.parent.name == "subagents" else item.get("sessionId")
             if not session["cwd"] and item.get("cwd"):
                 session.update(start=item.get("timestamp") or "", cwd=item.get("cwd"))
             if item.get("isCompactSummary") or item.get("subtype") == "compact_boundary":
@@ -391,59 +446,238 @@ def claude_tool_sessions(directory):
                     session["contexts"].append(size)
                     if message.get("model"):
                         session.setdefault("models", set()).add(message["model"])
+                if usage and (side or not item.get("isSidechain")):  # one message is logged several times; the last is final
+                    if side and message.get("model"):
+                        session.setdefault("models", set()).add(message["model"])
+                    first = usages.get(message.get("id"))
+                    usages[message.get("id") or len(usages)] = {
+                        "i": first["i"] if first else len(seen), "sent": size, "read": usage.get("cache_read_input_tokens") or 0,
+                        "out": usage.get("output_tokens") or 0, "time": item.get("timestamp")}
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_use":
                         calls[block.get("id")] = (block.get("name"), block.get("input"))
                         calls_branch[block.get("id")] = item.get("gitBranch") or ""
                         calls_cwd[block.get("id")] = item.get("cwd") or ""
+                        calls_time[block.get("id")] = item.get("timestamp")
+            elif item.get("type") == "attachment":  # typed while the agent was working
+                queued = item.get("attachment") if isinstance(item.get("attachment"), dict) else {}
+                if queued.get("type") == "queued_command":
+                    session["requests"] = len(seen)
+                    add_turn(session, content_text(queued.get("prompt") or ""), item.get("timestamp"))
             elif item.get("type") == "user":
+                session["requests"] = len(seen)
+                if not item.get("isMeta") and not item.get("isSidechain"):
+                    add_turn(session, content_text(message.get("content") or ""), item.get("timestamp"),
+                             auto=bool(item.get("isCompactSummary")))
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_result":
                         tool, arguments = calls.get(block.get("tool_use_id"), ("unknown", None))
-                        made = event(len(seen), tool, arguments, block.get("content") or "")
+                        made = timed(event(len(seen), tool, arguments, block.get("content") or ""),
+                                     calls_time.get(block.get("tool_use_id")), item.get("timestamp"))
                         made["branch"] = item.get("gitBranch") or calls_branch.get(block.get("tool_use_id"), "")
                         made["cwd"] = item.get("cwd") or calls_cwd.get(block.get("tool_use_id"), "")
                         session["events"].append(made)
-        session["requests"] = len(seen)
-        if session["events"]:
+        session["requests"], session["calls"] = len(seen), list(usages.values())
+        if session["events"] or session["parent"]:
             yield finish(session)
+
+
+def grok_details(folder):
+    """What chat_history.jsonl lacks: context size and start time per call, seconds per call, session totals."""
+    sizes, started, took = {}, {}, {}
+    for item in records(folder / "updates.jsonl"):
+        params = item.get("params") if isinstance(item.get("params"), dict) else {}
+        update = params.get("update") if isinstance(params.get("update"), dict) else {}
+        meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+        if update.get("sessionUpdate") == "tool_call":
+            sizes[update.get("toolCallId")] = meta.get("totalTokens")
+            if isinstance(meta.get("agentTimestampMs"), (int, float)):
+                started[update.get("toolCallId")] = datetime.fromtimestamp(
+                    meta["agentTimestampMs"] / 1000, timezone.utc).isoformat()
+    for item in records(folder / "events.jsonl"):
+        if item.get("type") == "tool_completed" and isinstance(item.get("duration_ms"), (int, float)):
+            took[item.get("tool_call_id")] = item["duration_ms"] / 1000
+    totals = {}
+    try:
+        usage = json.loads((folder / "usage.json").read_text())["session"]
+        cached = usage.get("cachedReadTokens") or 0
+        totals = {"sent": usage["inputTokens"], "read": cached, "new": max(usage["inputTokens"] - cached, 0),
+                  "out": usage.get("outputTokens")}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return sizes, started, took, totals
 
 
 def grok_tool_sessions(directory):
     for path in sorted(directory.glob("*/*/chat_history.jsonl")):
-        session = {"harness": "grok", "path": str(path), "id": path.parent.name, "start": "",
-                   "cwd": unquote(path.parent.parent.name), "events": [], "compactions": [],
-                   "requests": 0, "peak": 0}
+        session = new_session("grok", path, path.parent.name, cwd=unquote(path.parent.parent.name))
         try:
-            session["start"] = json.loads((path.parent / "summary.json").read_text()).get("created_at") or ""
-        except (OSError, ValueError):
+            summary = json.loads((path.parent / "summary.json").read_text())
+            session["start"] = summary.get("created_at") or ""
+            session["parent"] = summary.get("parent_session_id")
+        except (OSError, ValueError, AttributeError):
             pass
-        calls = {}
+        sizes, started, took, session["totals"] = grok_details(path.parent)
+        calls, last = {}, 0
         for item in records(path):
             if item.get("type") == "assistant":
                 session["requests"] += 1
-                for call in item.get("tool_calls") or []:
+                made = item.get("tool_calls") or []
+                for call in made:
                     function = call.get("function") if isinstance(call.get("function"), dict) else call
                     calls[call.get("id")] = (function.get("name"), function.get("arguments"))
+                if item.get("model_id"):
+                    session.setdefault("models", set()).add(item["model_id"])
+                size = next((sizes[c.get("id")] for c in made if sizes.get(c.get("id"))), None)
+                if size:
+                    session["contexts"].append(size)
+                    session["peak"] = max(session["peak"], size)
+                    last = size
+                if last:  # a reply without a tool call has no size of its own: carry the one before it
+                    # The log has no written count per request: estimate it from the reply; "totals" has the real sum.
+                    wrote = len(content_text(item.get("content") or "")) + sum(len(json.dumps(c)) for c in made)
+                    session["calls"].append({"i": session["requests"], "sent": last, "read": None, "out": wrote // 4,
+                                             "time": next((started[c.get("id")] for c in made if c.get("id") in started), None)})
+            elif item.get("type") == "user":
+                text = content_text(item.get("content"))
+                typed = re.search(r"<user_query>(.*?)</user_query>", text, re.S)
+                add_turn(session, typed.group(1) if typed else text, None, auto=bool(item.get("synthetic_reason")))
             elif item.get("type") == "tool_result":
-                tool, arguments = calls.get(item.get("tool_call_id"), ("unknown", None))
-                session["events"].append(event(session["requests"], tool, arguments,
-                                               item.get("content") or ""))
-        if session["events"]:
+                name = item.get("tool_call_id")
+                tool, arguments = calls.get(name, ("unknown", None))
+                made = timed(event(session["requests"], tool, arguments, item.get("content") or ""), started.get(name), None)
+                made["wait"] = took.get(name)
+                session["events"].append(made)
+        for turn in session["turns"]:  # the chat log has no times: use the first call the message led to
+            turn["time"] = next((c["time"] for c in session["calls"] if c["i"] > turn["i"] and c["time"]), "")
+        if session["events"] or session["parent"]:
             yield finish(session)
 
 
-def tool_sessions(args, cwd=None):
+def gemini_records(path):
+    """The session's header and its messages, each once, in its last version. A rewound message was still paid for."""
+    head, messages = {}, {}
+
+    def take(item):
+        if isinstance(item, dict) and item.get("id") and item.get("type"):
+            messages[item["id"]] = item
+
+    whole = None
+    if path.suffix == ".json":
+        try:
+            whole = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            pass
+    for item in [whole] if isinstance(whole, dict) else records(path):
+        changed = item.get("$set") if isinstance(item.get("$set"), dict) else {}
+        for part in (item, changed):
+            head.update({k: part[k] for k in ("sessionId", "startTime", "kind", "subagentMetadata") if part.get(k)})
+            for message in part.get("messages") or []:
+                take(message)
+        take(item)
+    return head, list(messages.values())
+
+
+def gemini_tool_sessions(directory):
+    """Gemini CLI: ~/.gemini/tmp/PROJECT/chats/session-*.json(l), a sub-agent in chats/PARENT/."""
+    for path in sorted(p for p in directory.glob("*/chats/**/*") if p.suffix in (".json", ".jsonl")):
+        head, messages = gemini_records(path)
+        project = directory / path.relative_to(directory).parts[0]
+        try:
+            cwd = (project / ".project_root").read_text().strip()
+        except OSError:
+            cwd = ""
+        session = new_session("gemini", path, head.get("sessionId") or path.stem, cwd=cwd, start=head.get("startTime") or "")
+        if head.get("kind") == "subagent" or path.parent.name != "chats":
+            meta = head.get("subagentMetadata") if isinstance(head.get("subagentMetadata"), dict) else {}
+            session["parent"] = meta.get("parentSessionId") or path.parent.name
+        for item in messages:
+            if item["type"] == "user":
+                add_turn(session, content_text(item.get("content") or ""), item.get("timestamp"))
+            elif item["type"] == "gemini":
+                session["requests"] += 1
+                if item.get("model"):
+                    session.setdefault("models", set()).add(item["model"])
+                used = item.get("tokens") if isinstance(item.get("tokens"), dict) else {}
+                size = used.get("input") or 0
+                if size:
+                    if session["contexts"] and size < session["contexts"][-1] / 2:  # no marker: a sudden drop is one
+                        session["compactions"].append(session["requests"] - 1)
+                    session["contexts"].append(size)
+                    session["peak"] = max(session["peak"], size)
+                    session["calls"].append({"i": session["requests"], "sent": size, "read": used.get("cached") or 0,
+                                             "out": (used.get("output") or 0) + (used.get("thoughts") or 0),
+                                             "time": item.get("timestamp")})
+                for call in item.get("toolCalls") or []:
+                    made = event(session["requests"], call.get("name"), call.get("args"), call.get("result") or "")
+                    session["events"].append(timed(made, call.get("timestamp"), None))
+        if session["events"] or session["parent"]:
+            yield finish(session)
+
+
+def log_session(path):
+    """Any other agent: one JSON object per line, in order (docs/ALL-AGENTS.md):
+    session {id, cwd, start}, user {text, time}, request {sent, cached, written, model, time},
+    tool {name, args, output, seconds, time}, compacted {}, sub_agent {id, model, requests, sent, cached, written}."""
+    session, helpers = new_session("other", path, path.stem), []
+    for item in records(path):
+        kind, stamp = item.get("type"), item.get("time")
+        if kind == "session":
+            session.update({k: item[k] for k in ("id", "cwd", "start") if isinstance(item.get(k), str)})
+        elif kind == "user":
+            add_turn(session, content_text(item.get("text") or ""), stamp)
+        elif kind == "request":
+            session["requests"] += 1
+            if item.get("model"):
+                session.setdefault("models", set()).add(item["model"])
+            if item.get("sent"):
+                session["contexts"].append(item["sent"])
+                session["peak"] = max(session["peak"], item["sent"])
+                session["calls"].append({"i": session["requests"], "sent": item["sent"], "read": item.get("cached"),
+                                         "out": item.get("written"), "time": stamp})
+        elif kind == "tool":
+            made = timed(event(session["requests"], item.get("name"), item.get("args"), item.get("output") or ""), stamp, None)
+            made["wait"] = item.get("seconds")
+            session["events"].append(made)
+        elif kind == "compacted":
+            session["compactions"].append(session["requests"])
+        elif kind == "sub_agent":
+            sent, cached = item.get("sent"), item.get("cached")
+            helpers.append({"id": item.get("id") or "", "models": sorted(filter(None, [item.get("model")])),
+                            "requests": item.get("requests") or 0, "sent": sent, "read": cached, "out": item.get("written"),
+                            "new": sent - cached if sent is not None and cached is not None else None})
+    return finish(session), helpers
+
+
+def helpers_of(session, sessions):
+    """Usage and findings of the sub-agents this session started, and of those they started."""
+    found, parents = [], {session["id"]}
+    while True:
+        more = [s for s in sessions if s["parent"] in parents and s["id"] not in {f["id"] for f in found}
+                and s["harness"] == session["harness"] and s["id"] != session["id"]]
+        if not more:
+            return [{"id": s["id"], "models": sorted(s.get("models", ())), **retro_ledger.spend(s),
+                     "findings": retro(s)["findings"] if s["events"] else []} for s in found]
+        found += more
+        parents = {s["id"] for s in more}
+
+
+def in_folder(session, cwd):
+    return not cwd or session["cwd"] == cwd or session["cwd"].startswith(cwd.rstrip("/") + "/")
+
+
+def tool_sessions(args, cwd=None, helpers=False):
     def keep(session):
+        if not session["events"] and not helpers:  # a sub-agent that called no tool only matters to its parent
+            return False
         if getattr(args, "since", None) and (session["start"] or "")[:10] < args.since:
             return False
-        if cwd:
-            return session["cwd"] == cwd or session["cwd"].startswith(cwd.rstrip("/") + "/")
-        return True
+        return in_folder(session, cwd)
 
     sources = (("claude", args.claude_dir, claude_tool_sessions),
                ("codex", args.codex_dir, codex_tool_sessions),
-               ("grok", args.grok_dir, grok_tool_sessions))
+               ("grok", args.grok_dir, grok_tool_sessions),
+               ("gemini", args.gemini_dir, gemini_tool_sessions))
     for name, directory, parse in sources:
         if args.harness in (name, "all") and directory.is_dir():
             yield from (s for s in parse(directory) if keep(s))
@@ -488,8 +722,16 @@ def masked_gate(command):
 RUNNER = re.compile(r"(?:\S*python[\d.]*\s+-m\s+|uv\s+run\s+|npx\s+|poetry\s+run\s+|\./|time\s+|timeout\s+\d+\s+)*")
 
 
+# A quoted argument, and the -c before it when it is a command of its own (bash -lc "npm test").
+QUOTED_ARGUMENT = re.compile(r"(-\w*c\s+)?('[^']*'|\"(?:\\.|[^\"\\])*\")", re.S)
+# Files an agent is told to read in full.
+INSTRUCTIONS = {"SKILL.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md"}
+
+
 def runs_test_or_build(command):
-    """A test or build is run as the command itself, not named inside a pattern or path ("make-demo")."""
+    """A test or build is run as the command itself, not named inside a pattern or path ("make-demo", grep 'java\\|gradle')."""
+    command = QUOTED_ARGUMENT.sub(lambda m: m.group(0) if m.group(1) else re.sub(r"[|;&\n]", " ", m.group(2)),
+                                  HEREDOC.sub("", command or ""))
     return any(re.match(RUNNER.pattern + "(?:" + TEST_OR_BUILD.pattern + r")(?![-\w.])", part)
                for part in segments(command))
 
@@ -1140,15 +1382,20 @@ def restart_text(restart):
     return "One task has outgrown the quality ceiling: /compact, or write the handoff and start fresh." + cost
 
 
-def retro(session, top=3):
+# About the session's length, which a sub-agent does not choose.
+SESSION_ADVICE = {"context_restart", "costly_session"}
+
+
+def retro(session, top=3, helpers=(), possible=()):
     events = session["events"]
-    findings = {}
+    findings, flagged = {}, set()
 
     def add(name, item, example):
         entry = findings.setdefault(name, {"count": 0, "tokens": 0, "reread": 0, "examples": []})
         entry["count"] += 1
         entry["tokens"] += item["tokens"]
         entry["reread"] += item["reread"]
+        flagged.add(id(item))
         if example and example not in entry["examples"] and len(entry["examples"]) < top:
             entry["examples"].append(example)
 
@@ -1162,7 +1409,7 @@ def retro(session, top=3):
         path, ranged = read_target(item)
         if path:
             reads.setdefault(path, []).append(item)
-            if not ranged and item["tokens"] >= 1500:
+            if not ranged and item["tokens"] >= 1500 and os.path.basename(path) not in INSTRUCTIONS:
                 add("whole_file_reads", item, os.path.basename(path))
         if runs_test_or_build(item["command"]) and item["tokens"] >= 800:
             add("raw_test_build", item, item["kind"])
@@ -1197,11 +1444,26 @@ def retro(session, top=3):
         rows.insert(0, {"finding": "context_restart", "count": 1, "tokens": restart["context_now"] or 0,
                         "reread": 0, "share": None, "examples": [restart["reason"]],
                         "advice": restart_text(restart)})
+    turns = retro_ledger.requests_by_turn(session)
+    for row in retro_ledger.session_findings(session, helpers, turns, top, possible):
+        flagged.update(row.pop("events"))
+        rows.append({**row, "share": round(row["reread"] / total, 4) if row["reread"] else None,
+                     "advice": retro_ledger.ADVICE[row["finding"]]})
+    for row in rows:
+        row.setdefault("certainty", "measured")
+        row.setdefault("cost", row["reread"] or None)
+    # Largest cost first; a correction by the user has no size and still matters most.
+    rows.sort(key=lambda row: (row["finding"] not in ("owner_corrections", "possible_corrections", "context_restart"), -(row["cost"] or 0)))
     costly = costly_check(session, restart, total)
     if costly["flagged"]:
         rows.insert(0, {"finding": "costly_session", "count": 1, "tokens": costly["peak"], "reread": total,
                         "share": None, "examples": [f"peak context {costly['peak']:,}"],
+                        "certainty": "measured", "cost": None,
                         "advice": costly_text(costly)})
+    inside = {}
+    for found in (f for h in helpers for f in h.get("findings", ())):
+        if found["finding"] not in SESSION_ADVICE:
+            inside[found["finding"]] = inside.get(found["finding"], 0) + found["count"]
     local = {}
     for item in events:
         if LOCAL_KIND.match(item["kind"]) and invoked(item["kind"], item["command"]):
@@ -1211,6 +1473,8 @@ def retro(session, top=3):
     return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
             "tool_calls": len(events), "reread_total": total, "reread_per_request":
             round(total / max(session["requests"], 1)), "findings": rows,
+            "sub_agent_findings": inside, "above_fresh_start": retro_ledger.above_fresh_start(session, restart["restart_estimate"]),
+            "ledger": retro_ledger.ledger(session, helpers, turns, flagged),
             "restart": restart, "costly": costly, "local_tools": local, "raw_reads": raw_reads, "wins": wins(totals, top), "costs": cost_rows,
             "net": net(totals, cost_rows, sum(local.values()))}
 
@@ -1300,7 +1564,8 @@ def state_dir():
 def state_paths(create=False):
     root = state_dir()
     paths = {"state_dir": root, "retros": retro_store(), "field_reports": root / "field-reports.md",
-             "instincts": root / "instincts.md", "improvements": root / "improvements.tsv"}
+             "instincts": root / "instincts.md", "improvements": root / "improvements.tsv",
+             "lessons": root / "lessons.json"}
     if create:
         root.mkdir(parents=True, exist_ok=True)
         for key, text in (("field_reports", FIELD_REPORT_TEMPLATE), ("instincts", INSTINCTS_TEMPLATE),
@@ -1392,6 +1657,87 @@ def where_line(info):
     return "Where: " + " · ".join(parts)
 
 
+# Findings whose lesson depends on what happened; the agent words it with `lessons --add`.
+NOT_LESSONS = {"owner_corrections", "possible_corrections"}
+# Advice that quotes the session's own numbers; the lesson must hold for the next one too.
+SESSION_KEY = 13  # a time-ordered id differs only after its first 12 digits (Codex, Grok)
+START_FRESH = "When the goal is met or the work changes, write the handoff (local-compact) and start a fresh session."
+LESSON_TEXT = {"context_restart": START_FRESH, "costly_session": START_FRESH}
+
+
+def local_model():
+    """Ask the local model that is already running, on this machine only. Raises when there is none."""
+    import llm_client
+    url = llm_client.base_url()
+    if not llm_client.is_loopback(url):
+        raise ValueError("the configured model server is not on this machine")
+    if not llm_client.served_models(url):
+        raise ValueError("no local model server is running")
+    model = llm_client.pick_model()
+
+    def ask(prompt):
+        return llm_client.chat([{"role": "user", "content": prompt}], model, url=url, max_tokens=300,
+                               allow_remote=False)["text"]
+    return ask
+
+
+def learn(session, report, names):
+    """Record confirmed findings, and count this session as clean for the lessons it did not repeat."""
+    advice, name_of = {f["finding"]: f["advice"] for f in report["findings"]}, session["id"][:SESSION_KEY]
+    with retro_lessons.changing(state_paths()["lessons"]) as lessons:
+        for name in names:
+            first = LESSON_TEXT.get(name) or re.split(r"(?<=[.!])\s+(?=[A-Z])", advice[name], maxsplit=1)[0]
+            state = retro_lessons.record(lessons, name, first, name_of, session["harness"], session["start"])
+            step = retro_lessons.next_step(lessons[name])
+            print(f"lesson {state}: {name}" + (f" ({step})" if step else ""))
+        checked = {*ADVICE, *retro_ledger.ADVICE} - NOT_LESSONS - retro_ledger.unseen_findings(session)
+        retro_lessons.note_clean(lessons, name_of, session["start"], session["requests"],
+                                 {*advice, *report["sub_agent_findings"]}, checked)
+
+
+def lessons_command(args, parser):
+    path = state_paths()["lessons"]
+    try:
+        if args.add:
+            if not args.do or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,59}", args.add):
+                parser.error("--add needs a short name in lower case (stop-at-the-goal) and --do TEXT")
+            if str(Path.home()) in args.do or len(args.do) > 300:
+                parser.error("--do is one sentence of up to 300 characters, without personal paths")
+            if not args.session:
+                parser.error("--add needs --session ID, so that one session is never counted twice")
+            same = [s for s in tool_sessions(args) if s["id"].startswith(args.session)]
+            if len({s["id"] for s in same}) > 1:
+                parser.error(f"several sessions start with {args.session}: give more of the id")
+            seen = same[0] if same else {"id": args.session, "start": "", "harness": current_harness()}
+            with retro_lessons.changing(path) as lessons:
+                like = None if args.add in lessons or args.new else retro_lessons.same_lesson(lessons, args.do)
+                if like:
+                    print(f"not added: {like} may already say this: {lessons[like]['do']}\n"
+                          f"The same mistake: repeat with --add {like}. Another one: add --new.")
+                    return 1
+                state = retro_lessons.record(lessons, args.add, args.do, seen["id"][:SESSION_KEY],
+                                             args.harness if args.harness != "all" else seen["harness"], seen["start"])
+                step = retro_lessons.next_step(lessons[args.add])
+            print(f"lesson {state}: {args.add}" + (f" ({step})" if step else ""))
+        elif args.guard or args.drop:
+            key = args.drop or args.guard[0]
+            with retro_lessons.changing(path) as lessons:
+                if key not in lessons:
+                    parser.error(f"no lesson named {key}")
+                if args.drop:
+                    del lessons[key]
+                else:
+                    lessons[key]["guard"] = args.guard[1]
+            print(f"lesson {'dropped' if args.drop else 'guarded'}: {key}")
+        else:
+            lessons = retro_lessons.load(path)
+            print(json.dumps(lessons, indent=2, ensure_ascii=False) if args.json else "\n".join(retro_lessons.lines(lessons)))
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def retro_store():
     override = os.environ.get("AGENTIC_USAGE_DIR") or user_setting("AGENTIC_USAGE_DIR")
     return (Path(override).expanduser() if override else state_dir()) / "retros.jsonl"
@@ -1399,23 +1745,34 @@ def retro_store():
 
 def print_retro(report, previous):
     s = report["session"]
-    print(f"{s['harness']} session {s['id'][:12]} {s['start'][:16]} {s['cwd']}")
+    print(f"{s['harness']} session {s['id'][:SESSION_KEY]} {s['start'][:16]} {s['cwd']}")
     print(f"requests={s['requests']} peak_context={s['peak']:,} tool_calls={report['tool_calls']} "
           f"re-read≈{report['reread_total'] / 1e6:.1f}M ({report['reread_per_request']:,}/request)")
+    for line in retro_ledger.ledger_lines(report["ledger"]):
+        print(line)
     r = report["restart"]
     if r["context_now"] is not None:
         print(f"context {r['context_now']:,} now, about {r['restart_estimate']:,} after a fresh start; "
               f"quality ceiling {r['ceiling']:,} ({r['window']:,} window): {r['move']}")
+        if report["above_fresh_start"]:
+            print(f"requests over {retro_ledger.LARGE_CONTEXT:,} sent {retro_ledger.short(report['above_fresh_start'])} more than "
+                  "from a fresh start (upper bound, mostly cached)")
     if previous:
         print(f"previous retro {previous['date'][:10]}: {previous['reread_per_request']:,}/request, "
               f"{previous['findings']} findings")
     if not report["findings"]:
         print("No avoidable-cost patterns found.")
+    else:
+        print("findings, largest first (check = may be needed work; costs overlap):")
     for row in report["findings"]:
-        share = f" {row['share']:.0%} of re-read" if row["share"] is not None else ""
+        cost = f", ~{retro_ledger.short(row['cost'])} tokens" if row.get("cost") else ""
+        cost += f", {retro_ledger.minutes(row['secs'])}" if row.get("secs") else ""
         examples = ", ".join(row["examples"])
-        print(f"- {row['finding']}: {row['count']}x{share} [{examples}]")
+        check = " (check)" if row["certainty"] == "check" else ""
+        print(f"- {row['finding']}: {row['count']}x{cost}{check} [{examples}]")
         print(f"  fix: {row['advice']}")
+    if report["sub_agent_findings"]:
+        print("inside sub-agents: " + ", ".join(f"{k} {v}x" for k, v in sorted(report["sub_agent_findings"].items())))
     if report["wins"]:
         print("worked well (measured against the raw route; keep doing):")
     for row in report["wins"]:
@@ -1678,20 +2035,20 @@ def main(argv=None):
     summary = commands.add_parser("summary", help="aggregate usage per harness")
     summary.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
     summary.add_argument("--cwd", help="only sessions started in this directory or below")
-    summary.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    summary.add_argument("--harness", choices=HARNESSES, default="all")
     summary.add_argument("--sessions", type=int, default=0, metavar="N",
                          help="also list the N largest sessions by uncached input + output")
     summary.add_argument("--json", action="store_true", help="print JSON")
     tools = commands.add_parser("tools", help="rank tools and commands by estimated re-read input")
     tools.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
     tools.add_argument("--cwd", help="only sessions started in this directory or below")
-    tools.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    tools.add_argument("--harness", choices=HARNESSES, default="all")
     tools.add_argument("--limit", type=int, default=15, help="rows shown (default 15)")
     tools.add_argument("--json", action="store_true", help="print JSON")
     rep = commands.add_parser("repeats", help="find jobs agents keep redoing by hand: script candidates")
     rep.add_argument("--since", help="earliest session start date, YYYY-MM-DD")
     rep.add_argument("--cwd", help="only sessions started in this directory or below")
-    rep.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    rep.add_argument("--harness", choices=HARNESSES, default="all")
     rep.add_argument("--json", action="store_true", help="print JSON")
     state = commands.add_parser("state", help="print (and create) the local folder for retros, "
                                 "field reports and improvement logs")
@@ -1703,24 +2060,44 @@ def main(argv=None):
     place.add_argument("--json", action="store_true")
     review = commands.add_parser("retro", help="review one session for avoidable token cost")
     review.add_argument("--session", default="latest", help="latest (default), a session id or a log path")
+    review.add_argument("--log", type=Path, metavar="FILE",
+                        help="review a session of any other agent from a neutral JSONL log (docs/ALL-AGENTS.md)")
     review.add_argument("--cwd", help="pick the latest session started in this directory or below")
-    review.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    review.add_argument("--harness", choices=HARNESSES, default="all")
     review.add_argument("--save", action="store_true",
                         help="append this retro to the machine-local history for trend comparison")
     review.add_argument("--json", action="store_true", help="print JSON")
+    review.add_argument("--since", metavar="YYYY-MM-DD",
+                        help="review the costliest sessions active since this day together")
+    review.add_argument("--top", type=int, default=8, help="with --since: how many sessions (default 8)")
+    review.add_argument("--ask-local", action="store_true",
+                        help="let the running local model look for corrections the fixed phrases miss (never starts one)")
+    review.add_argument("--learn", metavar="FINDING,...",
+                        help="record these findings of this session as lessons, after you checked them")
+    taught = commands.add_parser("lessons", help="the mistakes to avoid on this machine, each once; read at the start of work")
+    taught.add_argument("--add", metavar="KEY", help="record a mistake the retro cannot see, as a short-name")
+    taught.add_argument("--do", metavar="TEXT", help="with --add: what to do instead, one sentence naming the command or check")
+    taught.add_argument("--session", help="with --add: the id of the session it happened in")
+    taught.add_argument("--new", action="store_true", help="with --add: keep it although another lesson has much the same words")
+    taught.add_argument("--harness", choices=HARNESSES, default="all", help="with --add: the agent whose session it is")
+    taught.add_argument("--guard", nargs=2, metavar=("KEY", "TEXT"), help="name the hook, script or test that now stops it")
+    taught.add_argument("--drop", metavar="KEY", help="remove a lesson that was wrong")
+    taught.add_argument("--json", action="store_true", help="print every lesson")
     secrets = commands.add_parser("secrets", help="find API keys and private keys that sessions sent to a model")
     secrets.add_argument("--since", help="earliest session start date, YYYY-MM-DD (default: 30 days ago)")
     secrets.add_argument("--cwd", help="only sessions started in this directory or below")
-    secrets.add_argument("--harness", choices=("claude", "codex", "grok", "all"), default="all")
+    secrets.add_argument("--harness", choices=HARNESSES, default="all")
     secrets.add_argument("--json", action="store_true", help="print JSON")
     home = Path.home()
-    for sub in (summary, tools, review, rep, secrets):
+    for sub in (summary, tools, review, rep, secrets, taught):
         sub.add_argument("--claude-dir", type=Path, default=Path(
             os.environ.get("CLAUDE_CONFIG_DIR", home / ".claude")).expanduser() / "projects")
         sub.add_argument("--codex-dir", type=Path, default=Path(
             os.environ.get("CODEX_HOME", home / ".codex")).expanduser() / "sessions")
         sub.add_argument("--grok-dir", type=Path, default=Path(
             os.environ.get("GROK_HOME", home / ".grok")).expanduser() / "sessions")
+        sub.add_argument("--gemini-dir", type=Path, default=Path(
+            os.environ.get("GEMINI_CLI_HOME", home)).expanduser() / ".gemini/tmp")
     args = parser.parse_args(argv)
     args.since = getattr(args, "since", None)
     if args.command == "secrets" and not args.since:
@@ -1753,16 +2130,50 @@ def main(argv=None):
         print(json.dumps(info, indent=2) if args.json else where_line(info))
         return 0
 
+    if args.command == "lessons":
+        return lessons_command(args, parser)
+
+    if args.command == "retro" and args.since and args.session == "latest" and not args.log:
+        if args.learn or args.save or args.ask_local:
+            parser.error("--learn, --save and --ask-local work on one session: name it with --session")
+        since, args.since = args.since, None  # a session that started earlier and is still in use counts
+        known = list(tool_sessions(args, helpers=True))
+        chosen = [s for s in known if s["events"] and not s["parent"] and in_folder(s, cwd)
+                  and datetime.fromtimestamp(os.path.getmtime(s["path"])).strftime("%Y-%m-%d") >= since]
+        result = retro_ledger.many_sessions([retro(s, helpers=helpers_of(s, known)) for s in chosen], max(args.top, 1))
+        print(json.dumps(result, indent=2) if args.json else "\n".join(retro_ledger.many_lines(result)))
+        return 0
+
     if args.command == "retro":
-        sessions = list(tool_sessions(args, cwd))
-        if args.session != "latest":
-            sessions = [s for s in sessions if args.session in (s["id"], s["path"])
-                        or s["id"].startswith(args.session)]
+        args.since, helpers = None, []
+        if args.log:
+            chosen, helpers = log_session(args.log.expanduser())
+            sessions = [chosen] if chosen["events"] else []
+        else:
+            known = list(tool_sessions(args, helpers=True))
+            # A sub-agent's log is a part of its parent's session, never the latest one; ask for it by id.
+            sessions = [s for s in known if s["events"] and in_folder(s, cwd)]
+            if args.session != "latest":
+                sessions = [s for s in sessions if args.session in (s["id"], s["path"])
+                            or s["id"].startswith(args.session)]
+            else:
+                sessions = [s for s in sessions if not s["parent"]]
         if not sessions:
             print("No matching session with tool calls.", file=sys.stderr)
             return 1
         chosen = max(sessions, key=lambda s: os.path.getmtime(s["path"]))
-        report = retro(chosen)
+        possible = ()
+        if args.ask_local:
+            try:
+                possible = retro_ledger.possible_corrections(chosen, local_model())
+            except (OSError, ValueError, KeyError, ImportError) as error:
+                print(f"local model not used: {error}", file=sys.stderr)
+        report = retro(chosen, helpers=helpers if args.log else helpers_of(chosen, known), possible=possible)
+        names = [n.strip() for n in (args.learn or "").split(",") if n.strip()]
+        wrong = [n for n in names if n not in {f["finding"] for f in report["findings"]} or n in NOT_LESSONS]
+        if wrong:
+            parser.error(f"cannot learn {', '.join(wrong)}: not a finding of this session, or one that needs your own "
+                         "words (agentic-usage lessons --add KEY --do TEXT)")
         store = retro_store()
         previous = None
         try:
@@ -1776,7 +2187,14 @@ def main(argv=None):
         if args.json:
             print(json.dumps({**report, "previous": previous}, indent=2))
         else:
-            print_retro(report, previous)
+            if not names:  # --learn follows a retro the agent has just read: do not print it again
+                print_retro(report, previous)
+        if names or args.save:
+            try:
+                learn(chosen, report, names)
+            except (OSError, ValueError) as error:
+                print(f"error: lessons not saved: {error}", file=sys.stderr)
+                return 1
         if args.save:
             record = json.dumps({"date": datetime.now().isoformat(timespec="seconds"),
                                  "harness": chosen["harness"], "id": chosen["id"],

@@ -211,6 +211,8 @@ def main():
     context_launchers.append(checkup)
     assets[runtime / 'bin/python_floor.py'] = (ROOT / 'bin/python_floor.py').read_bytes()  # agentic-leaks, agentic-ready
     assets[runtime / 'bin/harnesses.py'] = (ROOT / 'bin/harnesses.py').read_bytes()  # agent-setup check
+    for module in ('retro_ledger.py', 'retro_lessons.py'):  # agentic-usage retro, lessons
+        assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
     assets[runtime / 'bin/folder_inspect.py'] = (ROOT / 'bin/folder_inspect.py').read_bytes()  # agentic-guard inspect
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
     # agent-setup init reads templates relative to its runtime copy (runtime/templates/project).
