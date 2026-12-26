@@ -27,9 +27,11 @@ class InstallWebsearchTest(unittest.TestCase):
 
         def fake_run(*command, cwd=None):
             commands.append(command)
-            if command[:2] == ('uv', 'venv'):
-                Path(command[-1], 'bin').mkdir(parents=True, exist_ok=True)
+
+        def fake_env(venv, locks):
+            commands.append(('build_env', *map(str, locks)))
         with patch.object(install_websearch, 'run', fake_run), \
+                patch.object(install_websearch.python_floor, 'build_env', fake_env), \
                 patch.object(install_websearch.shutil, 'which', return_value='/usr/bin/tool'), \
                 patch.object(sys, 'argv', ['install_websearch', *flags]):
             install_websearch.main()
@@ -54,7 +56,7 @@ class InstallWebsearchTest(unittest.TestCase):
     def test_install_pins_the_commit_listens_on_loopback_and_keeps_settings_edits(self):
         commands = self.main()
         self.assertIn(('git', 'fetch', '-q', '--depth', '1', install_websearch.REPO, install_websearch.COMMIT), commands)
-        self.assertTrue(any('--require-hashes' in c and c[-1].endswith('requirements-searxng.lock') for c in commands))
+        self.assertTrue(any(c[0] == 'build_env' and c[-1].endswith('requirements-searxng.lock') for c in commands))
         settings = (self.home / 'settings.yml').read_text()
         self.assertIn('bind_address: "127.0.0.1"', settings)
         self.assertIn('formats: [html, json]', settings)

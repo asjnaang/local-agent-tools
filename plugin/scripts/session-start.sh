@@ -18,7 +18,11 @@ if [ -z "$ready" ]; then
   exit 0
 fi
 # Names only: a detail can hold a private path or a server address, and this text goes to the model.
-problems=$("$ready" --cached --quiet 2>/dev/null | sed -n 's/^FAIL \([^:]*\).*/\1/p' | paste -sd, - | sed 's/,/, /g')
+if ! out=$("$ready" --cached --quiet 2>/dev/null) && [ -z "$out" ]; then
+  echo "local-agent-tools: agentic-ready does not start. Offer the user to run ./install.sh in the local-agent-tools checkout again."
+  exit 0
+fi
+problems=$(printf '%s\n' "$out" | sed -n 's/^FAIL \([^:]*\).*/\1/p' | paste -sd, - | sed 's/,/, /g')
 if [ -n "$problems" ]; then
   echo "local-agent-tools: needs attention: ${problems:0:200}. Run agentic-ready to see why; agentic-ready --repair fixes most of it."
   exit 0

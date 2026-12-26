@@ -13,7 +13,6 @@ own at temp/report.html (or BENCH_REPORT_HTML) gets one script line so it shows 
 A crashed run is shown as stopped, not running forever: each writer marks its open items stopped on exit or
 SIGTERM, and a heartbeat every few seconds lets the page call a run stopped when the beat goes quiet (a kill -9
 or a power cut). BENCH_LIVE=0 turns it off. Nothing here may break a benchmark: every write is best-effort.
-Python 3.9 compatible.
 """
 import atexit
 import datetime

@@ -14,7 +14,7 @@ evidence are regressions, whatever the token number says.
 ## Setup and checks
 
 ```bash
-uv venv --python 3.12 .venv                          # uv fetches Python 3.12 if you don't have it
+uv venv --python 3.13 .venv                          # uv fetches Python 3.13 if you don't have it
 uv pip sync --require-hashes --python .venv/bin/python requirements.lock
 .venv/bin/python -m unittest discover -s tests          # all tests
 python3 benchmarks/record.py efficiency --base origin/main   # every change: paired run, no case may lose a fact or cost more tokens
@@ -28,10 +28,11 @@ scripts/check-fresh-install.sh --like-new-mac           # installer changes: as 
 ```
 
 Tests that need the compiled OCR adapter or a local model skip with a reason when those are
-missing; CI runs everything that a hosted macOS runner can. Code that `install.sh` or a launcher
-runs with the system `python3` (installers, `agent-setup`, `agentic-run`, `agentic-code`,
-`agentic-usage`, `agentic-guard`, `agentic-ready`, the changelog tool and what they import) must
-work on macOS's Python 3.9: add `from __future__ import annotations` and avoid 3.10+ APIs there.
+missing; CI runs everything that a hosted macOS runner can. All code runs on
+Python 3.13 or newer; use what it offers. Programs that somebody may start with an older `python3` (installers,
+uninstall, `agent-setup`, `agentic-ready`, `agentic-leaks`, `toolbox.py`) call `python_floor.ensure()` first, which
+restarts them on a newer Python. Keep the syntax of those files readable by Python 3.9, because that Python parses
+them before the restart; `tests/test_python_floor.py` checks it.
 
 ## Rules for a PR
 

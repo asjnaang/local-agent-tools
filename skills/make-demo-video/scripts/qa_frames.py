@@ -4,7 +4,7 @@
 Usage: python3 qa_frames.py VIDEO.mp4 cues.srt [--out DIR] [--offset SECONDS] [--strip 0.14]
 For each SRT cue it grabs the frame at the cue's midpoint (or OFFSET seconds after its start), OCRs the bottom STRIP of the frame with `agentic-media text`
 and passes when most words of the chapter title (text before " — ") are found. Writes DIR/qa.json and
-DIR/sheet.jpg (read the sheet, not the frames). Exits 1 when any chapter fails. Python 3.9 compatible.
+DIR/sheet.jpg (read the sheet, not the frames). Exits 1 when any chapter fails.
 """
 import argparse
 import difflib

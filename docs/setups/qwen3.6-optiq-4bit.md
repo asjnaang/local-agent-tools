@@ -4,6 +4,10 @@ What the local agents run by default, exact enough to rebuild it later. Use it t
 after trying another default, or to give a new model a fair opponent. The layers are those of the
 [learn guide](../learn/README.md).
 
+This record keeps the exact versions that were measured, so it falls behind on updates by design. Rebuild it to compare,
+not for daily use. Three of its packages have published security advisories: filelock 4.2.12 (fixed in 4.3.0),
+pypdf 7.1.1 (7.2.0) and transformers 5.12.1 (5.25.0).
+
 Two files belong to it: [the package lock](qwen3.6-optiq-4bit.lock) (every package of the engine, with hashes) and
 [the weight checksums](qwen3.6-optiq-4bit.sha256).
 

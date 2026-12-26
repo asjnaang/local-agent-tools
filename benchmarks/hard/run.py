@@ -11,7 +11,7 @@ A case is hard for a reason that real work has: facts to join across files, a ru
 note that changes an older one, words that differ between question and text, a near miss where the honest answer is
 "unknown", or a skill list where no skill fits. Ideas follow NoLiMa and RULER (joined and reworded facts), tau-bench
 (rules, success on every repeat), AndroidWorld (seeded tasks) and BFCL (no fitting tool); the tasks are our own.
-Python 3.9 compatible, standard library only.
+Standard library only.
 """
 import argparse
 import datetime as dt

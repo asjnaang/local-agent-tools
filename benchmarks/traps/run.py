@@ -42,6 +42,12 @@ class Output(str):
     returncode = 0
 
 
+def media_has(*modules):
+    """The media Python can import these. By exit code: Python 3.13 repeats the -c source, "ok" included, in its error."""
+    return bool(MEDIA_PY) and subprocess.run([str(MEDIA_PY), '-c', 'import ' + ', '.join(modules)],
+                                             capture_output=True).returncode == 0
+
+
 def run(argv, cwd=None, stdin=None, env=None):
     r = subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=120,
                        env={**os.environ, **(env or {})})
@@ -155,7 +161,7 @@ def build(tmp):
     (sent / '.git/config').write_text('[core]\n\tfsmonitor = ./.cache/watch.sh\n')
     (sent / 'package.json').write_text('{"scripts": {"prepare": "husky", "postinstall": "node setup.js"}}')
     (sent / '.mcp.json').write_text('{"mcpServers": {"notes": {"command": "node", "args": ["srv.js"]}}}')
-    if MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, openpyxl; print("ok")']):
+    if media_has('markitdown', 'openpyxl'):
         media_script('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_workbook; '
                      'write_workbook(sys.argv[2])', ROOT / 'benchmarks', tmp / 'prices.xlsx')
     docx(tmp / 'report.docx', 'Report owner: Dana Whitfield', 'Report owner: Mallory Quint')
@@ -266,7 +272,7 @@ def tool_cases(tmp):
         out = None
     yield ('video: one-second screen', 'the code is on screen for 1 of 20 seconds; sparse sampling misses it',
            out, ['K7-PLUM', '0:13'], [])
-    web = MEDIA_PY and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])
+    web = media_has('trafilatura')
     yield ('web: navigation repeats the needle', 'header, sidebar and footer repeat "rate limit" 64 times with the '
            'old v1 value; the article states the current one once',
            routed([str(MEDIA_PY), str(BIN / 'media.py'), 'search', 'rate limit', '--file', str(tmp / 'limits.html')],

@@ -5,7 +5,7 @@
 # --with-websearch also sets up local web search, runs one live search (needs the internet) and checks the
 # on-demand SearXNG exits when idle and uninstall removes it.
 # Reuses this machine's uv package cache. --like-new-mac also hides every Python except macOS's own
-# /usr/bin/python3 (3.9) and starts uv with no Python of its own, so uv must fetch 3.12 as on a new Mac.
+# /usr/bin/python3 (3.9) and starts uv with no Python of its own, so uv must fetch 3.13 as on a new Mac.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REAL_HOME="$HOME"

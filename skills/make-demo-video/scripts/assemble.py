@@ -3,7 +3,7 @@
 
 Usage: python3 assemble.py RECORD_DIR OUT.mp4 [--fps 30] [--size 1920x1080] [--crf 20]
 Prints JSON with the expected and actual duration; exits 1 when they differ by more than two frames.
-Uses the system ffmpeg/ffprobe. Python 3.9 compatible, standard library only.
+Uses the system ffmpeg/ffprobe. Standard library only.
 """
 import argparse
 import json

@@ -2,7 +2,7 @@
 """Install the optional local SearXNG that agentic-media websearch starts when it needs it.
 
 Everything lives in one folder (AGENTIC_SEARXNG_HOME, default ~/.local/share/agentic-searxng): SearXNG
-at a pinned commit, its own Python 3.12 environment from requirements-searxng.lock, and a settings.yml
+at a pinned commit, its own Python 3.13 environment from requirements-searxng.lock, and a settings.yml
 that listens on 127.0.0.1 only. Nothing starts at login; the server exits after 15 idle minutes."""
 import argparse
 import json
@@ -12,6 +12,9 @@ import secrets
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import python_floor  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = 'https://github.com/searxng/searxng'
@@ -65,9 +68,7 @@ def install(runtime):
         run('git', 'fetch', '-q', '--depth', '1', REPO, COMMIT, cwd=source)
         run('git', 'checkout', '-q', 'FETCH_HEAD', cwd=source)
     venv = runtime / '.venv'
-    run('uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(venv))  # uv fetches 3.12 if needed
-    run('uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(venv / 'bin/python'),
-        str(ROOT / 'requirements-searxng.lock'))
+    python_floor.build_env(venv, [ROOT / 'requirements-searxng.lock'])  # uv fetches 3.13 if needed
     (runtime / 'bin').mkdir(exist_ok=True)
     shutil.copyfile(ROOT / 'bin/searxng_serve.py', runtime / 'bin/searxng_serve.py')
     settings = runtime / 'settings.yml'
@@ -91,6 +92,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(ROOT / 'bin'))
+    python_floor.ensure()
     import install_lock  # one install, repair or uninstall at a time
     install_lock.run_locked(main, sys.argv[1:])
