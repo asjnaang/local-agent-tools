@@ -57,6 +57,7 @@ tools send each job's own tested settings, so never pass sampling or thinking by
 | Quick question over files or logs | `agentic-ask "question" FILE` (`--think` when facts must be combined) | the cited lines |
 | Test or drive an app as a user would | `agentic-web-agent`, `agentic-ui-agent mac\|android` | the script's check, never the model |
 | See pixels: layout, icons, screenshots, video | OCR first, then `agentic-media look` or `watch`, `agentic-web-agent --eyes` | the text and state beside the picture |
+| Try to break a branch, plan or claim | `agentic-challenge --range BASE..HEAD`, `--plan FILE` or `--claim TEXT --source FILE` | you, at each cited line |
 | Long job, tens of minutes or more | `agentic-long --dir PROJECT --goal-file task.md --check "TEST COMMAND"` | the check command |
 
 `agentic-long` works on a copy, without network, and ends only when the check passes or its time is up; review the copy,
