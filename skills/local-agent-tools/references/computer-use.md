@@ -1,7 +1,7 @@
 # Native desktop computer-use
 
-Codex Computer Use equivalent on this Mac: see a native app, click its
-controls, read the result, continue the user's task. The executable is
+See a native app, click its controls, read the result, continue the user's
+task. The executable is
 **cua-driver**. This pack does not vendor it, start its daemon, or register
 its MCP. `doctor --profile desktop` reports PATH presence only.
 
@@ -50,12 +50,13 @@ cua-driver permissions status --json
 # verify its checksum, read the script, then run it. Never pipe a remote script
 # into a shell. Each Mac installs its own copy.
 # Human TCC: cua-driver permissions grant
-# MCP for this machine's agents (does not start servers from this pack):
-# cua-driver connect --client claude --client codex
+# MCP for your agent (does not start servers from this pack):
+# cua-driver connect --client NAME        # for example claude or codex
 ```
 
-Grok: add a user `~/.grok/config.toml` stdio server `cua-driver` with
-`command = "/Users/<you>/.local/bin/cua-driver"` and `args = ["mcp"]`.
+An agent the driver does not know: add a stdio MCP server named `cua-driver` to its
+settings, with the full path of `cua-driver` as the command and `mcp` as its argument
+(`computer-use connect --apply --client grok` does this for Grok).
 Do not also add a duplicate Python computer-use MCP.
 
 `agentic-tools install --profile desktop` lists cua-driver as **manual**.

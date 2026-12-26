@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRIALS = ROOT / "computer-use" / "trials"
 CUA = Path.home() / ".local/bin/cua-driver"
 GROK_TOML = Path.home() / ".grok" / "config.toml"
+CLIENTS = ("claude", "codex", "grok")
 CUA_BLOCK = """
 # BEGIN cua-driver
 [mcp_servers.cua-driver]
@@ -163,6 +164,11 @@ def grok_connected(text: str) -> bool:
     return "[mcp_servers.cua-driver]" in text and "cua-driver" in text
 
 
+def installed_clients() -> list[str]:
+    """Agents with a home folder on this machine, the ones `connect` can set up."""
+    return [name for name in CLIENTS if (Path.home() / f".{name}").is_dir()]
+
+
 def connect(apply: bool, clients: list[str]) -> dict:
     binary = cua_bin() or str(CUA)
     result: dict = {
@@ -211,7 +217,8 @@ def main() -> int:
     sub.add_parser("trial-dir")
     conn = sub.add_parser("connect")
     conn.add_argument("--apply", action="store_true")
-    conn.add_argument("--client", action="append", dest="clients", choices=["grok", "claude", "codex"])
+    conn.add_argument("--client", action="append", dest="clients", choices=CLIENTS,
+                      help="agent to connect, repeatable; the plan defaults to every agent found, --apply needs it named")
     call = sub.add_parser("call")
     call.add_argument("tool")
     call.add_argument("payload", nargs="?", default="{}")
@@ -235,7 +242,10 @@ def main() -> int:
         print(json.dumps({"trials": str(TRIALS)}))
         return 0
     if args.command == "connect":
-        clients = args.clients or ["grok"]
+        found = installed_clients()
+        if args.apply and not args.clients:
+            conn.error(f"--apply needs --client NAME (found here: {', '.join(found) or 'none'})")
+        clients = args.clients or found
         print(json.dumps(connect(args.apply, clients), indent=2))
         return 0
     if args.command == "wait-unlock":
