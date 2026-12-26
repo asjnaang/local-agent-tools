@@ -91,3 +91,14 @@ It uses about 33 GB at its peak, so close other model apps (LM Studio, oMLX) fir
 - Without thinking the model fails a three-step wizard; high effort is slow in UI work. For long jobs, low effort is two to three
   times faster but less thorough.
 - What it still gets wrong: tracing code whose functions keep values from a loop, and relative paths through links.
+
+## Avoid this
+
+- **Another click format.** Ask for `point_2d` from 0 to 1000 together with a `visible` field, as `agentic-media look --point`
+  does. Without `visible` the model points at controls that are not on the screen.
+- **Large video frames.** `agentic-media watch` sends 640-pixel frames, two a second. Zoom in with `--start` and `--end` for small
+  text, instead of sending every frame larger.
+- **A 4K screenshot of a dense table at the default size.** `look` shrinks it to 1280 pixels and the model picks the wrong row. Crop
+  first, or set `AGENTIC_EYES_MAX_SIDE=0`.
+- **Asking `watch` about slow, small movement**, such as one card dragged across a board. It skips parts that look still and can
+  miss the start, with `--start` too. `agentic-media frames FILE DIR --even 6` always shows first to last.
