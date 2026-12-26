@@ -119,6 +119,20 @@ python3 benchmarks/judge.py latest --suite ui --model ggml-org/gpt-oss-20b-GGUF 
   beyond chance (kappa 0.6 or more) and no broken test or setup blamed on the model.
 - Labels go beside the answers file (`*.judge.json`, never overwritten) and the report shows them on each miss.
 
+## Avoid this
+- **Counting a miss you have not read.** Read the answer beside the files first. Unfair misses we have seen: a list in another
+  order, the right name with an extra word, a rule that could be read two ways, a pattern whose `.` did not match a new line,
+  and the first number in a reply taken for the answer.
+- **Blaming the model for the tool.** Give it the whole picture and the whole clip once. If it then succeeds, the tool shrank or
+  cut something. The same goes for an agent that has no action for what the task needs.
+- **Trusting "ok" or "0 passed" without a real answer.** A server that is down, or that answers every call with an error, looks
+  like a weak model or like a healthy setup. Look for one real reply first.
+- **Timing a repeated question.** Servers answer it from their cache. Use new input for each timed run, one request at a time.
+- **Comparing setups with different context sizes or server flags.** A prompt that no longer fits fails like a wrong answer.
+- **Reading one run as the score.** The same 30 `hard` questions gave the same model 26 to 30. Before you blame a change for a lower
+  number, run the old and the new code on the same server and seeds.
+- **Testing with another job's settings.** The settings for quick questions turn thinking off, which lowers `hard` by about 4 of 30.
+
 ## Add a case
 Add one entry to the suite's case list (`efficiency/run.py`, `traps/run.py` `tool_cases`/`model_cases`,
 `local-llm/ask_eval.py`): the input is generated in a temp folder, the expected facts and the decoys
