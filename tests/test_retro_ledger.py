@@ -178,7 +178,7 @@ class OtherAgentTests(Case):
         report = self.retro("--harness", "codex")
         self.assertEqual(report["session"]["id"], "parent")
         main = report["ledger"]["main"]  # the repeated count is one request, not two
-        self.assertEqual((main["sent"], main["read"], main["new"], main["out"]), (2200, 1600, 600, 70))
+        self.assertEqual((main["requests"], main["sent"], main["read"], main["new"], main["out"]), (2, 2200, 1600, 600, 70))
         self.assertEqual(report["ledger"]["sub_agents"]["sent"], 2200)
         self.assertEqual(report["ledger"]["time"]["in_tools"], 300)
         self.assertEqual([t["message"] for t in report["ledger"]["costly_messages"]], [1])

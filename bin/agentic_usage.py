@@ -392,16 +392,18 @@ def codex_tool_sessions(directory):
             elif item.get("type") == "compacted":
                 session["compactions"].append(session["requests"])
             elif kind == "token_count":
-                session["requests"] += 1
                 info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+                total = info.get("total_token_usage")
+                if total is not None and total == spent:
+                    continue  # logged again because only the rate limits changed: not a second request
+                spent = total
+                session["requests"] += 1
                 last = info.get("last_token_usage") if isinstance(info.get("last_token_usage"), dict) else {}
                 session["peak"] = max(session["peak"], last.get("input_tokens") or 0)
                 session["contexts"].append(last.get("input_tokens") or 0)
                 if isinstance(info.get("model_context_window"), int) and info["model_context_window"] > 0:
                     session["window"] = info["model_context_window"]
-                # The same count is logged again when only the rate limits changed: not a second request.
-                if last and info.get("total_token_usage") != spent:
-                    spent = info.get("total_token_usage")
+                if last:
                     session["calls"].append({"i": session["requests"], "sent": last.get("input_tokens") or 0,
                                              "read": last.get("cached_input_tokens") or 0,
                                              "out": last.get("output_tokens") or 0, "time": item.get("timestamp")})
