@@ -69,7 +69,7 @@ Before calling a model too slow, check each engine for this exact chip, unoffici
 only when the user authorized weights. `models --recommended [--apply]` covers every
 model this Mac's RAM suits (text, agent, vision, video). `agentic-llm eyes start|status|stop`
 serves the vision model (Holo4-27B, 32 GB+, non-commercial licence) on 127.0.0.1 for
-`agentic-media look` and `agentic-web-agent --eyes`; stop it when the test ends. MLX needs the Metal
+`agentic-media look` and `agentic-web-agent --eyes`; stop it when the test ends. With Qwen4 on Splash (64 GB) the text server reads images and video frames itself, and `start` says so. MLX needs the Metal
 GPU: inside a Codex or Claude Code sandbox `doctor` reports `no_gpu_sandboxed`; run the
 command unsandboxed (escalation), never reinstall for it. Honor `HF_HUB_CACHE`; preserve existing
 weights.
