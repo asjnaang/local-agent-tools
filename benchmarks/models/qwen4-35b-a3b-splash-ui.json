@@ -20,5 +20,11 @@
    "reasoning_effort": "low"
   }
  },
- "notes": "low effort: without thinking the three-step wizard fails; high effort is slow and can loop"
+ "notes": "low effort: without thinking the three-step wizard fails; high effort is slow and can loop",
+ "suites": [
+  "ui",
+  "ui-hard",
+  "ui-eyes",
+  "ui-vscode"
+ ]
 }

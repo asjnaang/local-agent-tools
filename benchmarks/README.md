@@ -16,8 +16,8 @@ never committed) and fails on any regression against a reference run.
 | `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
 | `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
 | `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
-| `quick.py` | Is a model worth the full suites? 49 cases from the five suites below; stops once too many are missed | as `ui-hard` and `eyes` | ~5 min |
-| `hard` | 44 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~4 min/run |
+| `quick.py` | Is a model worth the full suites? 49 cases from the five suites below; stops once too many are missed | as `ui-hard` and `eyes` | ~5 min on a fast model |
+| `hard` | 44 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~2 to 4 min/run |
 | `ui-hard` | 27 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~7 min/run |
 | `eyes` | 21 drawn screenshots with one right answer: small text, a faint selection, one changed value, counts | a model that reads images | ~1 min/run |
 | `clicks` | 40 targets through `agentic-media look --point`, at full size; four of them are not on the screen | as `eyes` | ~2 min/run |
@@ -91,7 +91,7 @@ could not run.
 ```sh
 ASK_MODEL=ID python3 benchmarks/quick.py --seed 7       # a new seed for each timing: servers answer a repeated question from their cache
 ```
-It can reject a weak model, never rank two good ones: with 49 cases, a difference of a few is noise. No server, or a server that
+It is meant to turn away a clearly weak model, never to rank two good ones: with 49 cases, a difference of a few is noise. `BENCHMARKS.md` says what it has been shown on. No server, or a server that
 answers with errors, gives "no verdict" and exit status 2, not a rejection.
 
 ## Read the results

@@ -109,7 +109,7 @@ def typed_text(r):
         im, g = page('Profile')
         g.text((80, 170), 'City', fill='black', font=font(30))
         g.rectangle([80, 215, 600, 280], outline='black', width=3)
-        g.text((95, 228), shown(t) + '|', fill='black', font=font(34))
+        g.text((95, 228), shown(t), fill='black', font=font(34))
         return im
     return (draw, shown, 10, 'What is typed in the City field first, and what does it say at the end?', lambda x: order_named([a, b], x) == [a, b],
             [f'First {a}, then {b}'], [f'First {b}, then {a}'])

@@ -46,7 +46,7 @@ def not_ready(text_only):
         listed = llm_client.served_models(url, timeout=5)
         if not listed:
             return f'no model server answers for {what} at {url}'
-        if model and model not in listed:
+        if model and not any(m == model or m.startswith(model + ':') for m in listed):  # some servers add :think or :no-think
             return f'the server for {what} at {url} does not have {model}; it has {", ".join(listed[:3])}'
     return None
 

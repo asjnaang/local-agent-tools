@@ -15,5 +15,10 @@
   "temperature": 0,
   "enable_thinking": false
  },
- "notes": "what bin/eyes_client.py sends today: greedy and without thinking, for short answers about pictures. The card recommends sampling with thinking on; a change is a candidate like any other"
+ "notes": "what bin/eyes_client.py sends today: greedy and without thinking, for short answers about pictures. The card recommends sampling with thinking on; a change is a candidate like any other",
+ "suites": [
+  "eyes",
+  "clicks",
+  "video"
+ ]
 }
