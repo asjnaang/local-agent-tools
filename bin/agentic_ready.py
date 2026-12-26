@@ -18,13 +18,16 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harnesses  # noqa: E402
+import llm_client  # noqa: E402
 try:
     import machine_profile  # noqa: E402
 except ImportError:  # an install older than the profile
@@ -167,16 +170,49 @@ def check():
         code, _ = sh(['mlx-mcp-server', '--help'], timeout=20)
         add('local-llm MCP bridge', code == 0, '' if code == 0 else
             'broken; run scripts/local-sidekick.sh bridge', None)
-        # The bridge appends /v1 itself; a base URL ending in /v1 makes every call 404 (/v1/v1/models).
-        try:
-            entry = json.loads((HOME / '.claude.json').read_text()).get('mcpServers', {}).get('local-llm', {})
-        except (OSError, ValueError):
-            entry = {}
-        base = (entry.get('env') or {}).get('MLX_BASE_URL', '')
-        if base:
-            good = not base.rstrip('/').endswith('/v1')
-            add('local-llm MCP base URL', good, '' if good else
-                'MLX_BASE_URL ends in /v1 (calls hit /v1/v1/...); run scripts/local-sidekick.sh bridge', None)
+    rows += check_bridge()
+    return rows
+
+
+def refused(url):
+    """Nothing listens on this local URL. A remote server, or one that wants a key, is not judged."""
+    try:
+        at = urllib.parse.urlsplit(url)
+        if at.hostname not in ('127.0.0.1', 'localhost', '::1'):
+            return False
+        socket.create_connection((at.hostname, at.port or 80), timeout=3).close()
+    except ConnectionRefusedError:
+        return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def check_bridge():
+    """The local-llm entry Claude Code reads: a URL or model the server does not have makes every call a 404."""
+    try:
+        entry = json.loads((HOME / '.claude.json').read_text())['mcpServers']['local-llm']
+        env = entry.get('env') or {}
+        base, model = env.get('MLX_BASE_URL', '').rstrip('/'), env.get('MLX_DEFAULT_MODEL', '')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    fix = '; run scripts/local-sidekick.sh bridge, then restart Claude Code'
+
+    def row(item, problem):
+        return {'item': item, 'ok': not problem, 'detail': problem and problem + fix, 'repair': None,
+                'status': 'needs attention' if problem else 'ready'}
+    if not base:
+        return []
+    # The bridge appends /v1 itself.
+    twice = base.endswith('/v1')
+    rows = [row('local-llm MCP base URL', 'MLX_BASE_URL ends in /v1 (calls hit /v1/v1/...)' if twice else '')]
+    served = None if twice or not model else llm_client.served_models(base + '/v1', timeout=3)
+    # :8080 has its own line.
+    if served is None and model and not twice and not base.endswith(':8080') and refused(base):
+        rows.append(row('local-llm MCP model', 'nothing answers at its MLX_BASE_URL'))
+    elif served is not None:
+        rows.append(row('local-llm MCP model', '' if model in served else
+                        f'asks for {model}, but the server has {", ".join(served[:3]) or "no model"}'))
     return rows
 
 
@@ -285,4 +321,6 @@ def main():
 
 
 if __name__ == '__main__':
+    import python_floor
+    python_floor.ensure()
     sys.exit(main())

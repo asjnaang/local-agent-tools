@@ -1,1 +1,0 @@
-- The local-model client sends `stream: false`. Servers that stream when it is omitted (Apple's `fm serve`) returned server-sent events the client could not parse, so `ask-local` failed against them without a proxy.

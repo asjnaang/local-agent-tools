@@ -1,8 +1,10 @@
 """computer-use CLI: doctor, trial-dir, connect plan, no second MCP."""
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +55,22 @@ class ComputerUseCliTests(unittest.TestCase):
         self.assertFalse(payload["apply"])
         self.assertFalse(payload["second_mcp"])
         self.assertEqual(payload["clients"], ["grok"])
+
+    def test_connect_without_a_client(self):
+        for agents in ([], ["codex"], ["claude", "codex", "grok"]):
+            with self.subTest(agents=agents), tempfile.TemporaryDirectory() as home:
+                for name in agents:
+                    (Path(home) / f".{name}").mkdir()
+                before = sorted(p.name for p in Path(home).rglob("*"))
+                run = lambda *args: subprocess.run([sys.executable, str(CLI), "connect", *args], text=True,
+                                                   capture_output=True, env={**os.environ, "HOME": home})
+                plan = run()
+                self.assertEqual(plan.returncode, 0, plan.stderr)
+                self.assertEqual(json.loads(plan.stdout)["clients"], agents)
+                applied = run("--apply")
+                self.assertEqual(applied.returncode, 2)
+                self.assertIn("--client", applied.stderr)
+                self.assertEqual(sorted(p.name for p in Path(home).rglob("*")), before)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local LLM sidekick for Claude Code / Codex on Apple Silicon (MLX).
+# Local LLM sidekick for coding agents on Apple Silicon (MLX).
 #
 #   scripts/local-sidekick.sh setup   # download models, install the server as a login agent, wire the MCP bridge
 #   scripts/local-sidekick.sh bench   # one timed request; paste the last line back to the agent
@@ -159,13 +159,23 @@ bridge() {
   uv tool install --force "mlx-mcp-server==$BRIDGE_VERSION" --with "mcp[cli]<2"
   mlx-mcp-server --help >/dev/null 2>&1 || { echo "mlx-mcp-server does not start; see: mlx-mcp-server --help" >&2; return 1; }
   # Root URL: mlx-mcp-server appends /v1/... itself (a /v1 here made every call hit /v1/v1/... and 404).
-  export MLX_BASE_URL="http://127.0.0.1:$PORT" MLX_DEFAULT_MODEL="$SERVED" MLX_TIMEOUT=600
-  if ! mlx-mcp-server install --claude-code --with-commands; then
+  local url="http://127.0.0.1:$PORT" listed
+  # Not `mlx-mcp-server install --claude-code`: it writes ~/.claude/settings.json, where Claude Code reads no MCP servers.
+  if command -v claude >/dev/null; then
     claude mcp remove --scope user local-llm >/dev/null 2>&1 || true   # rerunnable
-    claude mcp add --scope user local-llm -e MLX_BASE_URL="$MLX_BASE_URL" -e MLX_DEFAULT_MODEL="$SERVED" \
+    claude mcp add --scope user local-llm -e MLX_BASE_URL="$url" -e MLX_DEFAULT_MODEL="$SERVED" \
       -e MLX_TIMEOUT=600 -- mlx-mcp-server
+  else
+    echo "Claude Code not found. For another agent, add the MCP command mlx-mcp-server with" \
+         "MLX_BASE_URL=$url MLX_DEFAULT_MODEL=$SERVED MLX_TIMEOUT=600"
   fi
-  claude mcp list 2>/dev/null | grep -i -E 'mlx|local-llm' || echo "check: claude mcp list"
+  listed="$(curl -s -m 5 "$url/v1/models" || true)"
+  case "$listed" in
+    ''|*"\"$SERVED\""*) ;;
+    *) echo "The server on :$PORT does not serve $SERVED, so calls will fail. Set SIDEKICK_ENGINE and SIDEKICK_MODEL in" \
+            "$ENV_FILE to what should run, then: local-sidekick.sh start, and bridge again. It lists: ${listed:0:300}" >&2
+       return 1 ;;
+  esac
 }
 
 case "${1:-}" in

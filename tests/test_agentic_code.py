@@ -680,8 +680,5 @@ class SearchTests(unittest.TestCase):
         self.env["XDG_CACHE_HOME"] = str(blocked)
         self.assertEqual(self.found("beacon", "x/src"), [("x/src/a.py", "alpha")])
 
-    def test_ranking_needs_no_sqlite_and_parses_as_python_3_9(self):
-        import ast
-        source = SCRIPT.read_text()
-        ast.parse(source, feature_version=(3, 9))
-        self.assertNotIn("sqlite", source)
+    def test_ranking_needs_no_sqlite(self):
+        self.assertNotIn("sqlite", SCRIPT.read_text())

@@ -10,7 +10,7 @@ temp/benchmarks/ (gitignored), then ranks suggestions; each names the measuremen
 command to act on it. The page (benchmarks/report_page/report.html, copied beside report-data.js) also shows
 which model does which job, every model's results side by side, whether a measured model can replace the
 default, each case's history, and a run in progress live (live/live.js). It names no user, host or home folder,
-so it can be shared. Nothing is installed, started or downloaded. Python 3.9 compatible.
+so it can be shared. Nothing is installed, started or downloaded.
 """
 import argparse
 import datetime
@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
 sys.path.insert(0, str(ROOT / 'bin'))
-SUITE_ORDER = ('savings', 'efficiency', 'traps', 'search', 'ask', 'traps-model', 'hard', 'ui', 'ui-hard', 'ui-eyes', 'ui-vscode', 'long')
+SUITE_ORDER = ('savings', 'efficiency', 'traps', 'search', 'ask', 'traps-model', 'hard', 'ui', 'ui-hard', 'eyes', 'clicks', 'video', 'ui-eyes', 'ui-vscode', 'long')
 STALE_DAYS = 14
 DRIVERS = {  # command: what it enables
     'agent-browser': 'web UI tasks (headless browser)', 'cua-driver': 'Mac app UI tasks',
@@ -278,13 +278,19 @@ SUITE_INFO = {  # name: (title, what it measures, kind)
     'long': ('Long jobs', 'Unattended code work through agentic-long, scored by tests the model never sees.', 'model'),
     'ui-vscode': ('UI agent: VS Code', 'VS Code tasks in VS Code\'s own web server and a headless browser.',
                   'model'),
+    'eyes': ('Eyes: screenshots', 'Drawn screens with one right answer: small text, faint selection, one changed value, counts, look-alike '
+             'letters. The best model still misses some.', 'model'),
+    'clicks': ('Eyes: where to click', '40 targets asked the way agentic-media look --point asks, half of one group not on the screen. '
+               'Strong models pass all; it rejects weak ones.', 'model'),
+    'video': ('Eyes: screen recordings', 'Ten short clips through agentic-media watch: order, repeats, short errors, clicks without '
+              'effect. The best model still misses some.', 'model'),
     'ui-eyes': ('UI agent with eyes', 'The UI suite with the vision model checking each step.', 'model'),
 }
 ROLES = (  # job, roster task, commands, suites that measure it
     ('UI agents and cited answers', 'agent', 'agentic-web-agent, agentic-ui-agent, agentic-ask',
      ('ui', 'ui-vscode', 'ask', 'traps-model', 'hard', 'ui-hard', 'long')),
-    ('Eyes: screenshot checks and click targets', 'vision', 'agentic-llm eyes, agentic-media look', ('ui-eyes',)),
-    ('Watching a video clip', 'video', 'agentic-media watch', ()),
+    ('Eyes: screenshot checks and click targets', 'vision', 'agentic-llm eyes, agentic-media look', ('eyes', 'clicks', 'ui-eyes')),
+    ('Watching a video clip', 'video', 'agentic-media watch', ('video',)),
     ('Compact, extract, classify, rewrite', 'compact', 'agentic-llm generate, local-llm MCP', ()),
 )
 SLOWDOWN = 1.25  # record.py --max-slowdown default: a candidate may be at most this much slower

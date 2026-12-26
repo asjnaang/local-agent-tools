@@ -153,18 +153,22 @@ def job_request(model, job):
 
 def with_recipe(body):
     """Benchmarks only: a model's own request settings (LOCAL_LLM_REQUEST, set by benchmarks/record.py from
-    the model's config file) replace the tool's, so each model runs as its card says. Unset, nothing changes.
-    LOCAL_LLM_REQUEST_LOG names a file that gets one line per request with what was sent (not the prompt)."""
+    the model's config file) replace the tool's, so each model runs as its card says. Unset, nothing changes."""
     extra = os.environ.get('LOCAL_LLM_REQUEST')
     if extra:
         body = with_request(body, json.loads(extra))
+    log_request(body)
+    return body
+
+
+def log_request(body):
+    """Benchmarks only: one line per request in LOCAL_LLM_REQUEST_LOG with its settings, never the prompt."""
     log = os.environ.get('LOCAL_LLM_REQUEST_LOG')
     if log:
         sent = {k: v for k, v in body.items() if k != 'messages'}
         sent['messages'] = len(body.get('messages') or [])
         with open(log, 'a') as f:
             f.write(json.dumps(sent, sort_keys=True) + '\n')
-    return body
 
 
 def chat(messages, model, url=None, max_tokens=400, temperature=0, think=False, timeout=300,

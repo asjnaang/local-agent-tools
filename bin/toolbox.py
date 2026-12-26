@@ -365,6 +365,8 @@ def main():
 
 
 if __name__ == '__main__':
+    import python_floor
+    python_floor.ensure()
     try:
         sys.exit(main())
     except (ValueError, OSError, KeyError) as error:

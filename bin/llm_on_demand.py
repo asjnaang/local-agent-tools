@@ -7,7 +7,7 @@ Listens on 127.0.0.1:PORT. The first POST starts SERVER on a free port ({port}) 
 IDLE seconds with no POST running, SERVER is stopped, so its weights, saved prompts and buffers all go back
 to the Mac. (`optiq serve --idle-timeout` keeps them: its batch loop still holds the model, 0.8.4 to 0.9.1.)
 GET requests never start the server or keep it awake: while it is stopped /v1/models is answered from
-the last list it gave (STATE), and any other GET gets 503. Standard library only, Python 3.9."""
+the last list it gave (STATE), and any other GET gets 503. Standard library only."""
 from __future__ import annotations
 
 import argparse

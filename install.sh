@@ -20,7 +20,6 @@
 # Other options (--runtime, --bin-dir, --skills-dir) pass through to bin/install_runtime.py.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-command -v python3 >/dev/null || { echo 'Python 3 is required.' >&2; exit 1; }
 
 MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
@@ -54,11 +53,45 @@ for ARG in ${ARGS[@]+"${ARGS[@]}"}; do
     fi
 done
 
-if [[ "$MODE" == uninstall ]]; then
-    exec python3 "$ROOT/bin/uninstall.py" ${DRY[@]+"${DRY[@]}"} ${LINKED[@]+"${LINKED[@]}"}
+# The tools need Python 3.13 or newer. uv finds one on this machine, or fetches its own copy into
+# ~/.local/share/uv; macOS's Python is never used or changed.
+find_python() {
+    PY="$(uv python find --system --no-python-downloads '>=3.13' 2>/dev/null)" && [[ -x "$PY" ]] && return
+    for PY in python3 "${AGENTIC_MEDIA_HOME:-$HOME/.local/share/agentic-media}/.venv/bin/python"; do
+        PY="$(command -v "$PY")" && "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 13))' 2>/dev/null && return
+    done
+    PY=""; return 1
+}
+if ! find_python; then
+    case "$MODE" in
+        uninstall)
+            echo 'Uninstall needs Python 3.13 or newer, and this machine has none now. Run  uv python install 3.13  and try again.' >&2
+            exit 1 ;;
+        plan|check)
+            if command -v uv >/dev/null; then
+                echo 'Nothing is changed. Setup would first have uv download Python 3.13 into its own folder; the system Python stays as it is.'
+                echo "For the full preview, run  uv python install 3.13  and then this command again."
+                [[ "$MODE" == plan ]]; exit
+            fi ;;
+    esac
+    if ! command -v uv >/dev/null; then
+        echo 'Missing prerequisites:' >&2
+        [[ "$(uname -s)" != Darwin ]] || xcode-select -p >/dev/null 2>&1 \
+            || echo "  Apple Command Line Tools: run  xcode-select --install  (Apple's installer opens)" >&2
+        if [[ "$(uname -s)" == Darwin ]]; then echo '  uv: run  brew install uv  (or see https://docs.astral.sh/uv/getting-started/installation/)' >&2
+        else echo '  uv: run  curl -LsSf https://astral.sh/uv/install.sh | sh  (or see https://docs.astral.sh/uv/getting-started/installation/)' >&2; fi
+        echo 'Install them, then run setup again.' >&2
+        exit 1
+    fi
+    echo "Fetching Python 3.13 with uv (once), into uv's own folder. The tools are not installed yet..."
+    uv python install --quiet 3.13 && find_python || { echo 'uv could not provide Python 3.13. Check the internet connection and run setup again; none of the tools were installed.' >&2; exit 1; }
 fi
 
-UI=(python3 "$ROOT/bin/setup_ui.py")
+if [[ "$MODE" == uninstall ]]; then
+    exec "$PY" "$ROOT/bin/uninstall.py" ${DRY[@]+"${DRY[@]}"} ${LINKED[@]+"${LINKED[@]}"}
+fi
+
+UI=("$PY" "$ROOT/bin/setup_ui.py")
 say() { "${UI[@]}" style "$@"; }
 ask() {  # ask "question" default(y|n) -> 0 for yes
     local reply hint="[y/N]"; [[ "$2" == y ]] && hint="[Y/n]"
@@ -71,32 +104,32 @@ ask() {  # ask "question" default(y|n) -> 0 for yes
     reply="${reply:-$2}"; [[ "$reply" =~ ^[Yy] ]]
 }
 step() { echo; say header "Step $1 of 3 · $2"; }
-ram_gb() { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
+ram_gb() { "$PY" -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import detect_ram_gb; print(detect_ram_gb())" "$ROOT/bin" 2>/dev/null || echo 0; }
 searxng_set_up() { [[ -f "${AGENTIC_SEARXNG_HOME:-$HOME/.local/share/agentic-searxng}/agentic-searxng.json" ]]; }
 NOARGS=()
 for ARG in ${ARGS[@]+"${ARGS[@]}"}; do [[ "$ARG" == --check ]] || NOARGS+=("$ARG"); done
 
 if [[ "$MODE" == check || "$MODE" == plan ]]; then
     if [[ "$MODE" == check ]]; then
-        python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
-        [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
-        [[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check
+        "$PY" "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
+        [[ "$LLM" == 0 ]] || "$PY" "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"}
+        [[ "$WEBSEARCH" == 0 ]] || "$PY" "$ROOT/bin/install_websearch.py" --check
         exit 0
     fi
     say header "What setup would do (preview only; nothing is changed)"
     echo; echo "Tools and skills:"
-    python3 "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} | "${UI[@]}" preflight \
+    "$PY" "$ROOT/bin/install_runtime.py" --check ${NOARGS[@]+"${NOARGS[@]}"} | "${UI[@]}" preflight \
         || say note "Setup would stop here. The message above names the file that is in the way."
-    [[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
-    [[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check || true
-    LINKS_JSON=$(python3 "$ROOT/bin/agent_setup.py" links-plan)
+    [[ "$LLM" == 0 ]] || "$PY" "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
+    [[ "$WEBSEARCH" == 0 ]] || "$PY" "$ROOT/bin/install_websearch.py" --check || true
+    LINKS_JSON=$("$PY" "$ROOT/bin/agent_setup.py" links-plan)
     if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
         echo; echo "Shared rules links:"; "${UI[@]}" links <<<"$LINKS_JSON"
     fi
     echo; echo "Agent instructions files:"
-    python3 "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
+    "$PY" "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
-    echo "   $(python3 "$ROOT/bin/agent_setup.py" guard)"
+    echo "   $("$PY" "$ROOT/bin/agent_setup.py" guard)"
     if [[ "$(uname -s)" == Darwin ]]; then
         echo; echo "Optional, only if you ask for them:"
         echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
@@ -130,11 +163,11 @@ INTRO
     step 1 "Install the tools"
     echo "   Adds the agentic-* commands to ~/.local/bin and their skills to ~/.agents/skills."
     echo "   If a file you made is already at one of those paths, setup stops and keeps yours."
-    ask "Install the tools?" y || { echo; echo "No problem. Nothing was installed. Run this again any time."; exit 0; }
-    python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null  # stop now, not after 3 more questions
+    ask "Install the tools?" y || { echo; echo "No problem. None of the tools were installed. Run this again any time."; exit 0; }
+    "$PY" "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null  # stop now, not after 3 more questions
     echo "   Good: nothing is in the way. It installs after the last question."
 fi
-SETUP=(python3 "$ROOT/bin/agent_setup.py")
+SETUP=("$PY" "$ROOT/bin/agent_setup.py")
 
 if [[ "$MODE" == interactive ]]; then
     step 2 "Let your agents know the tools exist"
@@ -151,7 +184,7 @@ if [[ "$MODE" == interactive ]]; then
         fi
         echo
         PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
-        APPROVED=(--expect-plan "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
+        APPROVED=(--expect-plan "$("$PY" -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
         "${UI[@]}" rules <<<"$PLAN_JSON"
         if [[ $("${UI[@]}" rules-count direct <<<"$PLAN_JSON") == 0 && $("${UI[@]}" rules-count linked <<<"$PLAN_JSON") == 0 ]]; then
             RULES=0; echo; echo "   Nothing to add here."
@@ -170,14 +203,14 @@ if [[ "$MODE" == interactive ]]; then
         fi
     fi
 
-    if [[ $(python3 "$ROOT/bin/agent_setup.py" guard --json) == *'"action": "add"'* ]]; then
+    if [[ $("$PY" "$ROOT/bin/agent_setup.py" guard --json) == *'"action": "add"'* ]]; then
         echo
         echo "   Claude Code can also be stopped before it reads a whole PDF, video or huge file and"
         echo "   pointed to the local tool instead (a Read hook in ~/.claude/settings.json; backup first)."
         if ask "Add the read guard?" y; then GUARD=1; fi
     fi
 
-    HELPERS_JSON=$(python3 "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
+    HELPERS_JSON=$("$PY" "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
     if command -v brew >/dev/null && [[ "$HELPERS_JSON" == *ocrmypdf* || "$HELPERS_JSON" == *ffmpeg* ]]; then
         echo
         echo "   Scanned PDFs need OCRmyPDF and Tesseract; screen recordings need ffmpeg. Homebrew can add them."
@@ -197,7 +230,7 @@ if [[ "$MODE" == interactive ]]; then
         step 3 "Optional on-device text"
         echo "   The core tools work without models. If you want local summaries or structured extraction,"
         echo "   start with one text model for this Mac's $RAM GB of memory:"
-        python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommend
+        "$PY" -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommend
 roster = load_roster()
 pick = recommend(int(sys.argv[2]), 'compact', roster)['recommended']
 model = next(m for m in roster['models'] if m['hf_id'] == pick)
@@ -218,20 +251,20 @@ print('   Add --apply to that command when you want to download the weights.')" 
     [[ "$MODELS" == 0 ]] || CHOSEN+=(--models)
     [[ "$WEBSEARCH" == 0 ]] || CHOSEN+=(--with-websearch)
     [[ ${#APPROVED[@]} -eq 0 ]] || CHOSEN+=("--expect-plan=${APPROVED[1]}")
-    exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
+    exec "$PY" "$ROOT/bin/install_lock.py" run -- bash "$0" --locked ${CHOSEN[@]+"${CHOSEN[@]}"} \
         ${LINKED[@]+"${LINKED[@]}"} ${ARGS[@]+"${ARGS[@]}"}
 fi
 
 # Install, rules and model runtime run as one turn under the install lock.
-[[ "$LOCKED" == 1 ]] || exec python3 "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@"
+[[ "$LOCKED" == 1 ]] || exec "$PY" "$ROOT/bin/install_lock.py" run -- bash "$0" --locked "$@"
 
 # Preflight everything already requested before changing anything.
-python3 "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-[[ "$LLM" == 0 ]] || python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-[[ "$WEBSEARCH" == 0 ]] || python3 "$ROOT/bin/install_websearch.py" --check >/dev/null
+"$PY" "$ROOT/bin/install_runtime.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+[[ "$LLM" == 0 ]] || "$PY" "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+[[ "$WEBSEARCH" == 0 ]] || "$PY" "$ROOT/bin/install_websearch.py" --check >/dev/null
 echo; say header "Installing local-agent-tools"
 say dim "   Setting up the tools' Python environment (the first run can take a minute)..."
-INSTALL_JSON=$(python3 "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
+INSTALL_JSON=$("$PY" "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
 "${UI[@]}" installed <<<"$INSTALL_JSON"
 
 if [[ "$RULES" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
@@ -243,7 +276,7 @@ if [[ "$RULES" == 1 ]]; then
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
 fi
 # Unknown guard status never stops setup: it only means no guard step.
-GUARD_ACTION=$("${SETUP[@]}" guard --json 2>/dev/null | python3 -c 'import json,sys
+GUARD_ACTION=$("${SETUP[@]}" guard --json 2>/dev/null | "$PY" -c 'import json,sys
 try: print(json.load(sys.stdin).get("action", ""))
 except Exception: print("")' 2>/dev/null) || GUARD_ACTION=""
 if [[ "$GUARD" == 1 && "$GUARD_ACTION" == add ]]; then
@@ -255,15 +288,15 @@ fi
 if [[ "$HELPERS" == 1 ]]; then
     HELPER_ARGS=(install --profile media --apply); [[ "$COPYLEFT" == 0 ]] || HELPER_ARGS+=(--copyleft)
     say dim "   Installing helper tools with Homebrew (can take a few minutes)..."
-    if python3 "$ROOT/bin/toolbox.py" "${HELPER_ARGS[@]}" >/dev/null; then say ok "Helper tools installed."
+    if "$PY" "$ROOT/bin/toolbox.py" "${HELPER_ARGS[@]}" >/dev/null; then say ok "Helper tools installed."
     else say note "A helper tool did not install; agentic-tools install --profile media --apply shows why." >&2; FAILED+=("helper tools"); fi
 else
-    HELPERS_JSON=$(python3 "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
+    HELPERS_JSON=$("$PY" "$ROOT/bin/toolbox.py" install --profile media 2>/dev/null || true)
     [[ "$HELPERS_JSON" != *homebrew/core/ocrmypdf* ]] || say dim "   Tip: OCR for scanned PDFs: ./install.sh --helpers (adds OCRmyPDF and Tesseract)"
 fi
 if [[ "$LLM" == 1 ]]; then
-    python3 "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
-    if python3 "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"} >/dev/null; then say ok "On-device model runtime installed."
+    "$PY" "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
+    if "$PY" "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"} >/dev/null; then say ok "On-device model runtime installed."
     else say note "The on-device model runtime did not install (the message above says why)." >&2; FAILED+=("on-device model runtime"); MODELS=0; fi
 fi
 if [[ "$MODELS" == 1 ]]; then
@@ -274,7 +307,7 @@ if [[ "$MODELS" == 1 ]]; then
 fi
 if [[ "$WEBSEARCH" == 1 ]]; then
     say dim "   Setting up local web search (SearXNG; the first run downloads about 120 MB)..."
-    if python3 "$ROOT/bin/install_websearch.py" >/dev/null; then say ok "Local web search ready: agentic-media websearch starts it when needed."
+    if "$PY" "$ROOT/bin/install_websearch.py" >/dev/null; then say ok "Local web search ready: agentic-media websearch starts it when needed."
     else say note "Local web search did not install (the message above says why)." >&2; FAILED+=("local web search"); fi
 elif ! searxng_set_up; then
     say dim "   Tip: local web search for agents: ./install.sh --with-websearch"
@@ -282,10 +315,10 @@ fi
 TILDE="~"
 if ! "${UI[@]}" receipt <<<"$INSTALL_JSON"; then FAILED+=("installed command check"); fi
 say dim "   What this machine can run locally (agentic-ready rechecks it):"
-python3 "$ROOT/bin/machine_profile.py" --refresh | sed 's/^/   /' || say note "Machine check did not finish; agentic-ready retries it." >&2
-STATE_JSON=$(python3 "$ROOT/bin/agentic_usage.py" state --json)
-STATE=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])' <<<"$STATE_JSON")
-RETROS=$(python3 -c 'import json,os,sys; print(os.path.dirname(json.load(sys.stdin)["retros"]))' <<<"$STATE_JSON")
+"$PY" "$ROOT/bin/machine_profile.py" --refresh | sed 's/^/   /' || say note "Machine check did not finish; agentic-ready retries it." >&2
+STATE_JSON=$("$PY" "$ROOT/bin/agentic_usage.py" state --json)
+STATE=$("$PY" -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])' <<<"$STATE_JSON")
+RETROS=$("$PY" -c 'import json,os,sys; print(os.path.dirname(json.load(sys.stdin)["retros"]))' <<<"$STATE_JSON")
 echo
 if [[ ${#FAILED[@]} -gt 0 ]]; then
     say note "Setup finished, except: $(IFS=,; echo "${FAILED[*]}" | sed 's/,/, /g'). Everything else above is in place."

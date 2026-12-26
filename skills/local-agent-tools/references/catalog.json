@@ -510,8 +510,7 @@
       ],
       "aliases": [
         "mermaid",
-        "diagram",
-        "show-me"
+        "diagram"
       ],
       "recipe": "diagrams.md",
       "source": "https://github.com/mermaid-js/mermaid-cli",
@@ -939,8 +938,7 @@
         "computer use",
         "computer-use",
         "desktop",
-        "native UI",
-        "codex computer use"
+        "native UI"
       ],
       "recipe": "computer-use.md",
       "source": "https://cua.ai/docs/cua-driver"

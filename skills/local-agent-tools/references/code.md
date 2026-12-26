@@ -22,16 +22,13 @@ agentic-run --shell './gradlew test 2>&1 | grep -v DEBUG'
 git status --short --untracked-files=no      # count untracked separately if needed
 ```
 
-For a small diff, `git diff --name-status` then `git diff -- FILE` is cheaper (248 vs 332 tokens on one
-changed file). `agentic-code diff` pays off on a large diff, a conflict or CRLF/control characters: list
+For a small diff, `git diff --name-status` then `git diff -- FILE` is cheaper. `agentic-code diff` pays off on a large diff, a conflict or CRLF/control characters: list
 first, then ask for the file or hunk you need. Output over `--max-lines` (200) or `--limit` (100 files) says how much was left out and
 how to get it; a renamed file is found by either name.
 
 When you can describe the code but not name it, `agentic-code search "DESCRIPTION" PATH` ranks every
 definition by the description's words (identifiers split, words stemmed, the name counting most) and prints
-the top 5 with line ranges and the best matching line. On this repo's own commit subjects it finds a changed
-function in its top 5 for 38 of 46, against none for `rg` on the same words read in path order, at about 320
-tokens a query against about 18,000. It matches words, not meaning: a description that shares no word with the code ("which
+the top 5 with line ranges and the best matching line. It matches words, not meaning: a description that shares no word with the code ("which
 destination means this computer" for `is_loopback`) finds nothing useful, and no result does not prove the
 code is absent. A query that is exactly a name shows only that name's definitions; use `refs` for callers.
 
@@ -43,8 +40,7 @@ finds definitions. For "who calls X" or "where is X defined" use `refs X PATH`
 with its enclosing function, without the strings, comments, imports and attributes
 `rg -n -w` also returns, so hits need no `sed` read to confirm. Matches are by name, not
 resolved: a same-name method or a shadowing local can appear, so check the enclosing class when it matters.
-For a distinctive name with no look-alikes, `rg -n -w X` is cheaper (on this repo 39 vs 93 tokens for a
-helper with one call); `refs` pays off when the name also appears in strings, comments or attributes,
+For a distinctive name with no look-alikes, `rg -n -w X` is cheaper; `refs` pays off when the name also appears in strings, comments or attributes,
 or when you need the calling function. It counts the other
 mentions and names files in languages it cannot parse; use `rg -n -w` for those. `agentic-run` returns the command's exit
 status (124 on `--timeout`); read more of the log with `sed -n` or `rg` on the

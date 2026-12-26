@@ -39,11 +39,11 @@ Options (environment): `APP_URL` (required), `SPEED` (1), `DRY=1` (no recording)
 
 ## Walkthroughs of a live tool
 
-Lessons from recording a tool that drives a device or long job (a mobile explorer) for a README:
-- **Agree first:** length and purpose (15–40 s hero loop or a 2–3 min walkthrough), light or dark, and the owner's reference recording if any (one local frame sheet). Set the theme before load: `page.emulateMedia({colorScheme})` plus the app's own storage key in `addInitScript`.
+For a tool that drives a device or a long job:
+- **Agree first:** length and purpose (15–40 s hero loop or a 2–3 min walkthrough), light or dark, and the user's reference recording if any (one local frame sheet). Set the theme before load: `page.emulateMedia({colorScheme})` plus the app's own storage key in `addInitScript`.
 - **Pace:** slow, simple glides at `SPEED=1`; replace long waits by keeping each new screen once (`keep_windows.py --once`), not a speed-up. Hold the end state 2–4 s.
 - **Act like a user:** pick values from the tool's lists, never type IDs, paths or search text. Native `<datalist>` popups are not in the screencast: `point` the field, then set the matching option's value and fire `input` and `change`.
-- **Layout and other jobs:** check the page layout before recording (an owner's live run can stack panes that are normally side by side). Never stop the owner's jobs; record on a free device.
+- **Layout and other jobs:** check the page layout before recording (a live run can stack panes that are normally side by side). Never stop the user's jobs; record on a free device.
 - **Make the key journey happen:** start from fresh tool state (a new knowledge or cache folder) so the run's order repeats; drive captions from the run log with `fs` in the tour; give the deadline headroom. Watch only the new run's output folder: an older log may already hold the same marker.
 - **Report or result pages:** a report can be blank right after Stop. Record it as a second take on the finished run (pick it in the run list), wait for the page to load, and join with `keep_windows.py --join`. Duplicate links fail strict mode: use `getByRole(…, {exact: true})`. Reach targets outside the viewport (wide maps) through the page's own search, not off-screen clicks. Check overview captions against the real labels by OCR.
 - **No repeats, leftovers or filler:** cut screens left from an earlier run (before sign-in, after Stop) and placeholder input such as "test" with empty results. Fix filler at its source (the app profile's input values) in its own commit.
