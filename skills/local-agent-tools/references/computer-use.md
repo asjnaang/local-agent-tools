@@ -1,7 +1,7 @@
 # Native desktop computer-use
 
-Codex Computer Use equivalent on this Mac: see a native app, click its
-controls, read the result, continue the user's task. The executable is
+See a native app, click its controls, read the result, continue the user's
+task. The executable is
 **cua-driver**. This pack does not vendor it, start its daemon, or register
 its MCP. `doctor --profile desktop` reports PATH presence only.
 
@@ -50,12 +50,13 @@ cua-driver permissions status --json
 # verify its checksum, read the script, then run it. Never pipe a remote script
 # into a shell. Each Mac installs its own copy.
 # Human TCC: cua-driver permissions grant
-# MCP for this machine's agents (does not start servers from this pack):
-# cua-driver connect --client claude --client codex
+# MCP for your agent (does not start servers from this pack):
+# cua-driver connect --client NAME        # for example claude or codex
 ```
 
-Grok: add a user `~/.grok/config.toml` stdio server `cua-driver` with
-`command = "/Users/<you>/.local/bin/cua-driver"` and `args = ["mcp"]`.
+An agent the driver does not know: add a stdio MCP server named `cua-driver` to its
+settings, with the full path of `cua-driver` as the command and `mcp` as its argument
+(`computer-use connect --apply --client grok` does this for Grok).
 Do not also add a duplicate Python computer-use MCP.
 
 `agentic-tools install --profile desktop` lists cua-driver as **manual**.
@@ -73,7 +74,6 @@ It never brew-installs it and never registers MCP.
   `openAndSavePanelService`) did not respond to AX clicks, pixel clicks or background or foreground
   hotkeys. Foreground HID refused with "could not resolve target window". Test the code path behind the
   dialog through its API or a stub instead, and expect the dialog's own timeout.
-  (A 120 s osascript timeout closed it twice during the test.)
 
 ## Local-model app agent: Android, macOS, Electron (zero cloud tokens)
 
@@ -88,10 +88,6 @@ token, card or PIN fields is always refused. A model "done" never passes a run.
 | Java/Swing (Android Studio, IntelliJ) | `ready` first (below), then `mac --pid N --window W` | AX tree after a warm-up read | AX press; IDE actions via Search Everywhere |
 | Canvas, games, near-empty AX trees | `mac ... --ocr on` (auto below 6 elements) | window PNG + on-device Vision OCR boxes | Cua pixel click (window must be visible) |
 | Electron (VS Code, Slack) and Chrome | start with `--remote-debugging-port=9333`, then `agentic-web-agent --cdp 9333` | full DOM accessibility snapshot | agent-browser |
-
-Measured 2026-11-23 (Qwen3.6-35B-A3B 4-bit, no-think, :8080): Android Settings 4 goals 8/8 over two runs,
-1-3 steps, 14-34 s each; VS Code 4/4 goals in 1-2 steps, 4-8 s each; Calculator 12 x 7 PASS in 5 taps;
-Android Studio "open Search Everywhere" PASS in 1 step; OCR pixel click on Calculator landed.
 
 ### First after launching an IDE: `ready`
 

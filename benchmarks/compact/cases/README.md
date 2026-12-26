@@ -63,7 +63,7 @@ record its model revision, runtime, quantization and generation settings. A
 GGUF or MTP-specific server needs its own adapter; save its outputs and import
 them through the same scoring path. Do not relabel an mlx-lm run as MTP.
 
-For a blind Claude, Grok, Codex or other agent run, provide only each saved
+For a blind run by any agent, provide only each saved
 `input.txt`, optional `notes.txt`, and the output contract below. Keep
 `expected.json`, `review.md` and earlier outputs out of that agent's context
 until all case outputs are saved. Record the actual model identifier, prompt,
@@ -73,17 +73,16 @@ Save `CASE_ID.json` and optional `CASE_ID.usage.json` in one input directory:
 ```sh
 ~/.local/bin/agentic-llm benchmark import \
   --suite benchmarks/compact/cases/messy \
-  --provider claude --model MODEL --run-id my-claude-run \
+  --provider PROVIDER --model MODEL --run-id my-agent-run \
   --input-dir SAVED_OUTPUTS --out benchmarks/compact/runs
 ~/.local/bin/agentic-llm benchmark compare --runs \
   benchmarks/compact/runs/local/mlx-community--Qwen3-14B-4bit/my-local-run \
-  benchmarks/compact/runs/claude/MODEL/my-claude-run
+  benchmarks/compact/runs/PROVIDER/MODEL/my-agent-run
 ```
 
 The importer cannot prove which input a provider saw or verify its billed
-tokens. Preserve provider receipts separately if those claims matter. The
-existing Codex reference was written after its author saw the gold facts; it
-is labeled **nonblind** and serves as a content example only.
+tokens. Preserve provider receipts separately if those claims matter. Label an
+output whose author saw the gold facts **nonblind**; it is a content example only.
 
 ### Output contract for an agent under test
 
@@ -108,12 +107,7 @@ whether an apparent decision was superseded, whether a source was trustworthy,
 or whether a proposed next action would be safe. A high recall with invented
 files or the wrong current test status is a poor handoff.
 
-The first messy-suite results are in
-`docs/COMPACT-MESSY-BENCHMARK-2026-11-14.md` in the repository. They
-show the purpose of this split. The cached 14B run recovered 9/23 exact facts
-and 15/23 with formatting normalization. It treated an old CI failure as the
-current status and included an evidence attachment as a changed file. The
-nonblind Codex reference recovered 23/23 on both measures. These small,
+These small,
 synthetic cases are diagnostic regressions, not a measured percentage of
 frontier quality, a representative workload sample, or proof of token savings.
 

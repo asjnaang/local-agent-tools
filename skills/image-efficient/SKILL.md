@@ -4,7 +4,7 @@ description: Use when inspecting local screenshots, rendered PDF pages, diagrams
 ---
 Enter from [local-agent-tools](../local-agent-tools/SKILL.md). PDF pixels come from [pdf-efficient](../pdf-efficient/SKILL.md) `M render`. Use `~/.local/bin/agentic-media` (`M`). `M doctor` checks executables, not model readiness.
 
-1. `M info FILE` for width/height. `M crop FILE NEW.png --box left,top,right,bottom` is a source-preserving crop (top-left origin). Crop the region of interest **before** OCR. On explorer timeline pages the phone is the right-hand pane; the left pane is logs. Confirm with `info` rather than guessing. Keep fine text readable.
+1. `M info FILE` for width/height. `M crop FILE NEW.png --box left,top,right,bottom` is a source-preserving crop (top-left origin). Crop the region of interest **before** OCR. On a report page that shows a screenshot beside logs, find the screenshot's side with `info` rather than guessing. Keep fine text readable.
 2. `M text FILE --chars 3000` is cached Apple OCR (`--mode document` adds paragraphs/tables). Full text and bounds stay in the JSON artifact. Return excerpts plus the path. `--offset` continues.
    For a disputed character in a uniform text block, compare the original crop with installed Tesseract using `tesseract crop.png stdout --psm 6`. Cached OCR repeats its first reading. Resolve disagreements against the pixels before reporting a critical label or ID.
 3. Many images: `M sheet OUT.png A.png B.png ... --width 240` tiles them into one numbered small PNG; Read that once instead of each image.

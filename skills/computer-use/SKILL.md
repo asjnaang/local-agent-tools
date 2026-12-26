@@ -5,8 +5,7 @@ description: Native macOS GUI computer-use via Cua Driver. Background AX snapsho
 
 # Computer use
 
-Codex Computer Use replacement on this Mac. Drive a real app from what is
-on screen, then continue the user's task. Cua Driver owns desktop input.
+Drive a real Mac app from what is on screen, then continue the user's task. Cua Driver owns desktop input.
 
 ## Route
 
@@ -40,7 +39,7 @@ CLI: `computer-use doctor` (also `status`, `connect`, `call`, `wait-unlock`,
 `trial-dir`); from a checkout, `python3 computer-use/cli.py`. Trial captures
 stay local and are gitignored. If `get_window_state` returns `degraded_reason:
 screen_locked`, run `wait-unlock` and do not send input (it would hit the
-lock screen). Grok MCP: omit named `session` labels (`start_session` is
-unavailable on that transport).
+lock screen). If your MCP client has no `start_session`, omit named
+`session` labels.
 Setup and agent connect: the recipe. Discovery:
 `~/.local/bin/agentic-tools show cua-driver`.

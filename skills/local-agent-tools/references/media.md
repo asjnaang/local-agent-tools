@@ -8,14 +8,14 @@ and source freshness. `doctor` checks presence, not quality or model readiness.
 `agentic-tools list --query pdf` (also `ocr`, `image`) indexes this adapter.
 
 Web pages: `agentic-media web URL` (or a saved `.html`) returns the main text without navigation,
-scripts or markup, 83% fewer tokens on a 171 KB docs page; `--offset N` reads on. The text is cached by
+scripts or markup; `--offset N` reads on. The text is cached by
 content hash and indexed, so `agentic-media search "terms" --file URL` answers one fact with the URL and
 offset. A failed fetch returns the last copy marked `stale`. Needs the optional trafilatura package:
 `agentic-tools install --profile web --apply`.
 Web search: `agentic-media websearch "QUERY"` asks a local SearXNG and returns up to 8 results as rank,
 title, URL, a 240-character snippet and the engines that found it; one page under several addresses
 (http/https, www, tracking parameters, a fragment) shows once with `addresses`, and failed engines are
-named in `failed_engines`. On a saved 24-result response it returns 812 tokens against 5,536 for the raw JSON.
+named in `failed_engines`.
 Then `web URL` reads the one page you need. After `./install.sh --with-websearch` it starts its own SearXNG
 when needed (about 3 s; it stops when idle). Otherwise it needs a SearXNG with JSON on (`search: formats:
 [html, json]` in its settings.yml) at `AGENTIC_SEARXNG_URL` (default `http://127.0.0.1:8888`); a non-local

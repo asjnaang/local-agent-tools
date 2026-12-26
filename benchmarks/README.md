@@ -111,6 +111,6 @@ python3 benchmarks/judge.py latest --suite ui --model ggml-org/gpt-oss-20b-GGUF 
 Add one entry to the suite's case list (`efficiency/run.py`, `traps/run.py` `tool_cases`/`model_cases`,
 `local-llm/ask_eval.py`): the input is generated in a temp folder, the expected facts and the decoys
 are data. A trap names what it tries to fool. Add the case before the change it measures; a failing
-case is a known gap in docs/BACKLOG.md until fixed. Design follows public practice: cases as data
+case stays a known gap, shown by every run, until fixed. Design follows public practice: cases as data
 and per-sample logs (lm-evaluation-harness, OpenAI evals), document ⇒ OCR ⇒ extraction scoring (Omni
 OCR benchmark), utility vs attack success (AgentDojo, BIPIA), several runs per comparison (HELM).

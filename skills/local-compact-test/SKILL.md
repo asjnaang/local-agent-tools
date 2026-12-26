@@ -1,6 +1,6 @@
 ---
 name: local-compact-test
-description: Use when benchmarking session compact quality across local models or comparing saved Claude, Grok, Codex and other provider outputs on the same fixtures.
+description: Use when benchmarking session compact quality across local models or comparing saved outputs from any agent or provider on the same fixtures.
 ---
 # Test Local Compact
 

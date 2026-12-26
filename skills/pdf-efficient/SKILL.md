@@ -1,6 +1,6 @@
 ---
 name: pdf-efficient
-description: Use when inspecting existing local PDFs, scans, explorer timeline.pdf files, or other page evidence with cached extraction, search, or OCR.
+description: Use when inspecting existing local PDFs, scans, PDF test reports, or other page evidence with cached extraction, search, or OCR.
 ---
 Enter from [local-agent-tools](../local-agent-tools/SKILL.md). Use `~/.local/bin/agentic-media` (`M`) so full PDFs stay on disk.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local LLM sidekick for Claude Code / Codex on Apple Silicon (MLX).
+# Local LLM sidekick for coding agents on Apple Silicon (MLX).
 #
 #   scripts/local-sidekick.sh setup   # download models, install the server as a login agent, wire the MCP bridge
 #   scripts/local-sidekick.sh bench   # one timed request; paste the last line back to the agent

@@ -17,9 +17,8 @@ Never silently use a remote model, download weights, accept terms or evict model
 - **Every change must earn its place. This rule comes first.** A line lands only if it makes the
   tools measurably better: fewer tokens, less time or memory, more correct, safer, or a capability a
   real user needs now. Say which, and show the evidence (a test that failed before, a benchmark row,
-  before/after numbers) in the commit message or PR. "Another branch has it", "it was pending",
-  "for consistency", "might be useful" and cleanup for its own sake are not reasons. When a change
-  shows no gain, do not make it; when existing code no longer earns its place, remove it. Old or
+  before/after numbers) in the commit message or PR. "It was pending", "for consistency" and
+  "might be useful" are not reasons. When existing code no longer earns its place, remove it. Old or
   unmerged work is re-justified against current `main` like new work, never merged in bulk.
 - **Everything here must suit anyone who installs it.** One person's or team's working style, agent
   rules, project templates and private tools stay in their own repos, however well they work there. If a
@@ -33,18 +32,15 @@ Never silently use a remote model, download weights, accept terms or evict model
   never use it to get past a failure. Model, server, prompt or `ask-local` changes also run
   `record.py ask` and `record.py traps-model` with `--model ID --repeat 2 --against CURRENT_DEFAULT
   --runtime "ENGINE FLAGS"`: no case that passed may fail and the median time may not rise past 1.25x.
-  Rows compare only within one config (prompt, suite, weights revision, runtime, server build).
-  A model or prompt verdict needs at least two runs of each side; a difference smaller than the
-  run-to-run spread of the same config is noise, not a result.
+  Rows compare only within one config (prompt, suite, weights revision, runtime, server build), with at least
+  two runs of each side; a difference smaller than the run-to-run spread is noise, not a result.
 - **A new model, engine or backend (Apple Foundation Models, a new OCR or vision engine, a new
   runtime) is added only when it wins.** Find the best earlier config for the suite with `record.py show`,
   then rerun the candidate, the current default and that config side by side: same suites, machine and
-  session, at least two runs each. An old row from another runtime or build only says what to rerun; it
-  is never the baseline. Spread is each side's best-to-worst over its own runs. The candidate must beat
-  both by more than the larger spread (more cases passed, fewer tokens or less time) and lose no case.
-  An earlier config that no longer runs is named as not rerun. A tie, a win within the noise, or a
-  model that is not ready (`fm models` showing `modelNotReady`) means it is not added. Record the
-  losing result in the machine-local notes so it is not retried blindly.
+  session. An old row only says what to rerun; it is never the baseline. The candidate must beat both by more
+  than the larger spread, each side's best to worst (more cases passed, fewer tokens or less time), and lose no case. A tie, or a model
+  that is not ready, is not added; note the losing result in the machine-local notes. Name an earlier config
+  that no longer runs as not rerun.
 - **Every model is benchmarked on its own setup, never a plain default.** Before a model runs, read its card and
   the engine's recent releases and fixes for it, and write its setup into `benchmarks/models/<model>.json`: engine and
   minimum version, required server flags, the request fields the card recommends (sampling, thinking or
@@ -53,7 +49,8 @@ Never silently use a remote model, download weights, accept terms or evict model
   verified only when the server, its flags and every request match that file. Unverified rows give no promotion
   verdict, and `--against` exits 2 on them. A request value replaces a server default, so a sampling flag on the
   server alone changes nothing. The default's file records how it runs today; changing it is a candidate like any other.
-- **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
+- **Results and machine details never enter git,** except the short summary in `BENCHMARKS.md`: by RAM tier, single
+  runs marked, no raw rows. Update it there, not in the README, setup docs or skills. `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
   Mac); describe hardware only as a RAM tier. Install the leak hooks once:
@@ -63,8 +60,7 @@ Never silently use a remote model, download weights, accept terms or evict model
 - **A change to how `agentic-usage retro` reads sessions** (its findings, errors, costs or wins) also runs
   `python3 scripts/retro-diff.py --base origin/main --events` on real local sessions. Check every changed
   call by hand: a finding that rises needs a reason, and a finding that falls must have been false.
-  Unit fixtures alone missed false findings from quoted text for two weeks. Test each classifier directly
-  on the exact text (a retro total with thresholds hid four wrong calls), with the look-alike it must not
+  Test each classifier directly on the exact text, not through a retro total, with the look-alike it must not
   match: content a tool returned or displayed, a comment naming the guard, calls from one message.
 - Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and
   `uv pip sync --require-hashes --python .venv/bin/python requirements.lock`.
