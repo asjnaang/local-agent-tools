@@ -111,6 +111,17 @@ def block(batch, tag):
     return '\n\n'.join(f'<{tag} name={json.dumps(name)}>\n{text}\n</{tag}>' for name, text in batch)
 
 
+def halves(batch):
+    """BATCH as two smaller ones, for a reply that ran out before its answer; [] when it is too small to split."""
+    if len(batch) > 1:
+        return [batch[:len(batch) // 2], batch[len(batch) // 2:]]
+    name, text = batch[0]
+    lines = text.splitlines()
+    if len(text) < 3000 or len(lines) < 2:
+        return []
+    return [[(name, '\n'.join(half))] for half in (lines[:len(lines) // 2], lines[len(lines) // 2:])]
+
+
 def parse(text, kind):
     """The first JSON value of KIND (list or dict) in a reply, or None."""
     decoder = json.JSONDecoder(strict=False)
@@ -142,8 +153,9 @@ def locate(finding, batch):
 def challenge(parts, request, facts, chat, size):
     """The report. CHAT(system, user) returns the reply text; replaced in tests."""
     todo, cut = batches(parts, size)
-    kept, dropped, refuted, unreadable = [], 0, [], 0
-    for batch in todo:
+    kept, dropped, refuted, reviewed, unread = [], 0, [], 0, []
+    while todo:
+        batch = todo.pop(0)
         tag = 'work-' + secrets.token_hex(4)
         work = block(batch, tag)
         about = f'What the owner asked for:\n{request or "(not given: do not judge whether the request was met)"}\n\n'
@@ -151,8 +163,12 @@ def challenge(parts, request, facts, chat, size):
             about += f'Known from git: {json.dumps(facts)}\n\n'
         found = parse(chat(REVIEW, f'{about}The work, each part inside <{tag}>:\n\n{work}\n\nReply with the JSON array.'), list)
         if found is None:
-            unreadable += 1
+            smaller = halves(batch)  # the model often spent the whole reply thinking; less work leaves room to answer
+            todo[:0] = smaller
+            if not smaller:
+                unread += [name for name, _ in batch]
             continue
+        reviewed += 1
         for finding in [f for f in found if isinstance(f, dict)][:5]:
             place = locate(finding, batch)
             if not place:
@@ -171,7 +187,7 @@ def challenge(parts, request, facts, chat, size):
                          'why_it_holds': str((verdict or {}).get('reason') or 'not checked: unreadable reply')[:300]})
     kept.sort(key=lambda f: SEVERITY.index(f['severity']))
     return {'findings': kept[:MOST], 'more': max(0, len(kept) - MOST), 'dropped_without_source': dropped, 'refuted': refuted,
-            'parts_reviewed': len(todo) - unreadable, 'parts_unreadable': unreadable, 'cut_short': sorted(set(cut)),
+            'parts_reviewed': reviewed, 'not_reviewed': sorted(set(unread)), 'cut_short': sorted(set(cut)),
             **({'git': facts} if facts else {})}
 
 
@@ -201,14 +217,16 @@ def show(report):
               + ('conflicts unknown' if clash == 'unknown' else f"{len(clash)} files conflict" if clash else 'merges cleanly'))
     for n, f in enumerate(report['findings'], 1):
         print(f"{n}. {f['severity']} {f['file']}:{f['line']}  {f['problem']}\n   quote: {f['quote']}\n   fix: {f['fix']}")
-    if not report['findings']:
-        print('no findings')
+    if report['not_reviewed']:
+        print(f"NOT REVIEWED, the model gave no readable answer: {', '.join(report['not_reviewed'])}")
+    if not report['findings'] and report['parts_reviewed']:
+        print('no findings in what was reviewed' if report['not_reviewed'] else 'no findings')
     if report['refuted']:
         print('Refuted by the same model, which can be wrong; read the reason:')
         for f in report['refuted']:
             print(f"- {f['file']}:{f['line']}  {f['problem']}\n   refuted: {f['reason']}")
     print(f"model {report['model']}, {report['seconds']} s; parts reviewed {report['parts_reviewed']}, "
-          f"unreadable {report['parts_unreadable']}; dropped without source {report['dropped_without_source']}, "
+          f"dropped without source {report['dropped_without_source']}, "
           f"not shown {report['more']}"
           + (f"; cut short: {', '.join(report['cut_short'])}" if report['cut_short'] else '')
           + (f"; skipped: {', '.join(report['skipped'])}" if report['skipped'] else ''))

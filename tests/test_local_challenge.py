@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -58,8 +60,21 @@ class ChallengeTests(unittest.TestCase):
         self.assertEqual((report['findings'], [f['reason'] for f in report['refuted']]), ([], ['callers never pass []']))
 
     def test_an_unreadable_reply_is_not_a_clean_review(self):
-        report, _ = self.review('I think it is fine')
-        self.assertEqual((report['parts_reviewed'], report['parts_unreadable']), (0, 1))
+        report, _ = self.review('')
+        self.assertEqual((report['parts_reviewed'], report['not_reviewed']), (0, ['shop.py']))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.show({**report, 'model': 'm', 'seconds': 1, 'skipped': []})
+        self.assertIn('NOT REVIEWED', out.getvalue())
+        self.assertNotIn('no findings', out.getvalue())
+
+    def test_a_reply_that_ran_out_is_asked_again_in_smaller_pieces(self):
+        report, asked = self.review('', [], [], parts=[('a.py', '1| one'), ('b.py', '1| two')])
+        self.assertEqual((report['parts_reviewed'], report['not_reviewed'], len(asked)), (2, [], 3))
+        self.assertNotIn('two', asked[1])
+        long = '\n'.join(f'{n}| line number {n}' for n in range(200))
+        report, asked = self.review('', [], [], parts=[('a.py', long)])
+        self.assertEqual((report['parts_reviewed'], len(asked)), (2, 3))
 
     def test_a_large_change_is_reviewed_in_parts_and_a_cut_is_named(self):
         parts = [('a', '1| ' + 'x' * 90), ('b', '1| ' + 'y' * 90), ('c', '1| ' + 'z' * 500)]
