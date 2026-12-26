@@ -53,7 +53,8 @@ Never silently use a remote model, download weights, accept terms or evict model
   verified only when the server, its flags and every request match that file. Unverified rows give no promotion
   verdict, and `--against` exits 2 on them. A request value replaces a server default, so a sampling flag on the
   server alone changes nothing. The default's file records how it runs today; changing it is a candidate like any other.
-- **Results and machine details never enter git.** `record.py` writes to `temp/benchmarks/`
+- **Results and machine details never enter git,** except the short summary in `BENCHMARKS.md`: by RAM tier, single
+  runs marked, no raw rows. Update it there, not in the README, setup docs or skills. `record.py` writes to `temp/benchmarks/`
   (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
   Mac); describe hardware only as a RAM tier. Install the leak hooks once:
