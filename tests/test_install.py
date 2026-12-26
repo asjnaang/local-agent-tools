@@ -237,7 +237,8 @@ class InstallTests(unittest.TestCase):
         elsewhere.mkdir()
         (elsewhere / 'scripts').mkdir()  # a same-named script here must not be the one that runs
         (elsewhere / 'scripts/local-web-agent.py').write_text('raise SystemExit("wrong script")\n')
-        for command in ('agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent', 'agentic-long'):
+        for command in ('agentic-ask', 'agentic-web-sweep', 'agentic-web-agent', 'agentic-ui-agent', 'agentic-long',
+                        'agentic-challenge'):
             self.assertTrue(os.access(self.bin / command, os.X_OK), command)
             usage = subprocess.run([str(self.bin / command), '--help'], cwd=elsewhere,
                                    capture_output=True, text=True, timeout=30)

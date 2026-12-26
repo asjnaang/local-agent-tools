@@ -60,12 +60,13 @@ def score(job, folder):
 def work(job, minutes, keep=None):
     url = llm_client.base_url()
     model = llm_client.pick_model('agent', url=url)
-    used = {'tokens': 0, 'cut_off': 0}
+    used = {'tokens': 0, 'cut_off': 0, 'longest_prompt': 0}
 
     def chat(messages):
         reply = llm_client.chat(messages, model, url=url, max_tokens=6000, timeout=1200, job='long')
         used['tokens'] += reply['usage'].get('completion_tokens', 0)
         used['cut_off'] += reply['finish_reason'] == 'length'
+        used['longest_prompt'] = max(used['longest_prompt'], reply['usage'].get('prompt_tokens', 0))
         return reply
     agent.profile = closed_profile
     with tempfile.TemporaryDirectory(prefix='long-') as tmp:
@@ -74,7 +75,8 @@ def work(job, minutes, keep=None):
         started = time.monotonic()
         with (Path(keep) / f'{job}.log' if keep else Path(os.devnull)).open('w') as log:
             try:
-                end, turns = agent.work(folder, (HERE / job / 'goal.txt').read_text(), None, minutes, 80, log, chat)
+                end, turns = agent.work(folder, (HERE / job / 'goal.txt').read_text(), None, minutes, 80, log, chat,
+                                        limit=agent.history_for(model, url))
             except (OSError, ValueError) as error:
                 end, turns = f'error: {error}'[:200], 0
         seconds = round(time.monotonic() - started)
