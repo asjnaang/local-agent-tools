@@ -5,7 +5,7 @@ nothing in the text tells you. Before showing a plan, design doc or `show-me` pa
 blocks locally:
 
 ```sh
-agentic-code diagrams docs/plans/feature.md          # one or more Markdown files
+agentic-code diagrams docs/design.md                 # one or more Markdown files
 agentic-code diagrams plan.md --timeout 120          # seconds per diagram (default 60)
 ```
 
