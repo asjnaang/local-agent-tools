@@ -10,8 +10,33 @@ import urllib.request
 from urllib.parse import urlparse
 
 
+TEXT_URL = 'http://127.0.0.1:8080/v1'  # the text server local-sidekick.sh runs; it reads images too when it lists them
+
+
+def _models(base, timeout=5):
+    with urllib.request.urlopen(base + '/models', timeout=timeout) as reply:
+        return json.load(reply).get('data', [])
+
+
+def reads_images(base):
+    """True when the server at BASE says its model takes images; False when it does not or nothing answers."""
+    try:
+        return any(m.get('vision') is True for m in _models(base))
+    except (OSError, ValueError):
+        return False
+
+
 def eyes_url():
-    found = os.environ.get('AGENTIC_EYES_URL') or f"http://127.0.0.1:{os.environ.get('AGENTIC_EYES_PORT', '8091')}/v1"
+    """AGENTIC_EYES_URL or AGENTIC_EYES_PORT when set; else the vision server on 8091 when it runs; else the text
+    server on 8080 when its model reads images."""
+    found = os.environ.get('AGENTIC_EYES_URL')
+    if not found:
+        found = f"http://127.0.0.1:{os.environ.get('AGENTIC_EYES_PORT', '8091')}/v1"
+        if 'AGENTIC_EYES_PORT' not in os.environ:
+            try:
+                _models(found, 2)
+            except (OSError, ValueError):
+                found = TEXT_URL if reads_images(TEXT_URL) else found
     if urlparse(found).hostname not in ('127.0.0.1', 'localhost', '::1'):
         raise ValueError('AGENTIC_EYES_URL must be a loopback address: screenshots stay on this Mac')
     return found.rstrip('/')
@@ -20,8 +45,7 @@ def eyes_url():
 def model(base=None):
     base = base or eyes_url()
     try:
-        with urllib.request.urlopen(base + '/models', timeout=5) as reply:
-            listing = json.load(reply).get('data', [])
+        listing = _models(base)
     except OSError:
         raise RuntimeError('No vision model reachable on 127.0.0.1: start one with `agentic-llm eyes start` '
                            '(stop it with `agentic-llm eyes stop`). If it is running, this shell is sandboxed and '
@@ -57,14 +81,18 @@ def image_part(data, mime='image/png'):
     return {'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,' + base64.b64encode(data).decode()}}
 
 
-def ask(images, prompt, max_tokens=150, timeout=600):
-    """images: list of (bytes, mime). Returns (model, answer)."""
-    base = eyes_url()
+def chat(base, content, max_tokens=150, timeout=600):
+    """One user message to the vision server at BASE, greedy and without thinking. Returns (model, answer)."""
     name = model(base)
-    content = [image_part(data, mime) for data, mime in images] + [{'type': 'text', 'text': prompt}]
     body = json.dumps({'model': name, 'messages': [{'role': 'user', 'content': content}], 'max_tokens': max_tokens,
                        'temperature': 0, 'enable_thinking': False}).encode()
     request = urllib.request.Request(base + '/chat/completions', body, {'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=timeout) as reply:
-        answer = json.load(reply)['choices'][0]['message']['content']
+        answer = json.load(reply)['choices'][0]['message']['content'] or ''
     return name, re.sub(r'(?s)<think>.*?</think>', '', answer).strip()
+
+
+def ask(images, prompt, max_tokens=150, timeout=600):
+    """images: list of (bytes, mime). Returns (model, answer)."""
+    return chat(eyes_url(), [image_part(data, mime) for data, mime in images] + [{'type': 'text', 'text': prompt}],
+                max_tokens, timeout)

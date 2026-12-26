@@ -15,6 +15,7 @@
      "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
      "files": ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
                "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"],
+     "mmproj": "mmproj-F16.gguf",
      "draft": {"hf_id": "incoai/Qwen4-35B-A3B-DFlash2", "revision": "c5a9152602aa9af9165e518f1df3aa09688217fe"},
      "jobs": {
        "ask": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5,
