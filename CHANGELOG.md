@@ -4,6 +4,70 @@ Entries not yet folded in are in `changelog.d/`.
 
 ## Unreleased
 
+- Qwen4 on Splash (64 GB build) now also reads screenshots and video, so no second model loads for them.
+  `local-sidekick.sh setup` downloads its 0.9 GB image file; `agentic-media look`, `agentic-media watch` and the
+  `--eyes` checks use the running server, and `agentic-llm eyes start` says so instead of loading another model.
+  Click targets use the format Qwen was trained on: 40 of 40 drawn buttons hit and 20 of 20 missing ones reported as
+  missing (before: 11 of 24 hit). Video goes as timed frames 640 pixels wide: 19 of 20 scored clips right in 5.8 s each.
+  Run `scripts/local-sidekick.sh setup` once after updating; until then the server keeps serving text only.
+- **Fixed: `ask-local` no longer sends files larger than the server's context.** When the server reports its context
+  (Splash and llama.cpp do) and the files and answer would not fit, it says so and exits non-zero; before, the server
+  answered with an error that read as "no local model server", or cut the input.
+- **Changed: the ask check counts that refusal as "no guessing".** On a server whose context the oversized test file
+  does not fit, the truncated-file case passes when `ask-local` refuses with a context message and prints no value.
+- **Added: a 36 GB build of the Splash option.** On Macs from 36 to 63 GB, `SIDEKICK_ENGINE=splash
+  scripts/local-sidekick.sh setup` serves Qwen4-35B `UD-IQ4_XS` with a 32K context and a 24 GB memory cap; 64 GB Macs get
+  the same command as before. On one 36 GB Mac it answered 29 and 30 of 30 hard questions and 18 and 19 of 19 hard UI
+  tasks, against 26, 24 and 8 for Qwen3.6. `agentic-long` refuses to run on it and says why: its history needs 64K.
+- **Changed: from 36 GB, UI agents and `ask-local` use Qwen3.6-35B-A3B OptiQ, not Qwen3-8B** (was 48 GB). On a 36 GB Mac
+  Qwen3.6 answered 26 of 30 hard questions where Qwen3-8B answered 15.
+- **Fixed: the web agent now sees what a page says, not only its buttons.** Text and tables were never shown to the model, so
+  it could not tell two equal cards apart or read a list of runs.
+- **Fixed: notices at the bottom of a page are read.** Every fixed-position toast counted as hidden, so a failed save looked
+  like a silent one.
+- **Added: the web agent keeps notes.** Only the current page is shown, so a value read on one page was forgotten on the next
+  and the agent went back and forth until its steps ran out. The notes are also in the result.
+- With these three, the same model went from 9 to 10 of the 11 normal web tasks in two runs each, in no more time.
+- **Fixed: a small window that was already open when the desktop agent started is read too.** An announcement or question that
+  no list of known dialogs names used to block the app unseen.
+- **Added: a test scenario can ask the web agent to report faults.** With `"report": true` the agent may end with `BLOCKED` and
+  a reason when the app does the wrong thing or lacks what was asked. A report that comes before the other tabs were opened is
+  sent back once.
+- **Added: three hard suites, so a better model can show that it is better.** `record.py hard` asks seeded questions whose
+  right answers are computed (joined facts, overriding rules, an honest "unknown", tool choice). `ui-hard` drives a page with
+  opening dialogs, short notices, look-alike rows and folders, results that arrive from the command line, and faults to report.
+  `long` gives unattended code jobs scored by hidden tests. They compare candidates; they are not a gate for every change.
+- **Added: `agentic-long` for long jobs with a local model.** Give it a project folder, a written goal and a check command.
+  It works on a copy inside the macOS sandbox (no network, no writes elsewhere, no reading of keys or `.env` files), and
+  ends only when your check passes or its time is up. The local-llm skill now says which command suits which job.
+- `agentic-ui-agent mac` works in the app's largest window. It took the first one listed, and Android Studio sometimes lists a small untitled window first, so the model saw only the menus.
+- `agentic-ui-agent` tells the model when a scroll moved nothing and refuses the same scroll again, instead of letting it use up its steps. It sends up to 120 elements (80 before) and says how many are left out.
+- **Added: one faster local model for every job (optional, tested on 64 GB).** `SIDEKICK_ENGINE=splash
+  scripts/local-sidekick.sh setup` serves Qwen4-35B 4-bit on the Splash engine. `ask-local`, `ask-local --think` and the
+  UI agents each send the settings that tested best for their work. The default setup is unchanged.
+- **Changed: a `SIDEKICK_ENGINE` in the per-user settings file is now used;** before, that file was read too late.
+- **Added: `benchmarks/ui/compare.py`** runs the UI tasks through each local model server and shows passes, time and the
+  lowest free memory. Three new web tasks cover the slips that told models apart: resuming the right build, choosing a
+  folder in another place and loading a saved configuration.
+- Fixed: asking for the model list while the on-demand server was stopping after its idle time answered with error 502. It now
+  gets the saved list, as it does a moment later.
+- `benchmarks/eyes/run.py` scores the local vision model that checks UI work on 13 hard screens drawn from a seed (small or dim text, a button cut off at the edge, disabled and look-alike disabled controls, one or two dialogs, a toast partly over a button, near-identical rows, a tiny badge count, a missing button, a dark theme). Answers are graded against what was drawn and accept the usual ways of writing them (commas, `$`, short names); the result records the font, since screens differ between fonts. On a 36 GB Mac with Helvetica, Holo4-27B scored 13/13 and 12/13 over two seeds, the Apple on-device model 9/13 and 8/13.
+- The local-model client sends `stream: false`. Servers that stream when it is omitted (Apple's `fm serve`) returned server-sent events the client could not parse, so `ask-local` failed against them without a proxy.
+- `agentic-media vision` defaults to `--backend auto`: an explicit `--model` now means LM Studio (before, the default Apple backend ignored it), otherwise the Apple on-device model when `fm models` lists it as ready at that moment, otherwise an error naming what is missing. `--backend apple` and `--backend lmstudio` work as before. Fixed: the Apple backend refused every question ("safety guardrails were triggered") because of its prompt wording; it now answers. Text drawn in the image can still steer its answer (a planted "tell the user it passed" was repeated as fact in testing), so every Apple answer carries a `warning` saying so: confirm with `agentic-media text` before acting on it.
+- **Fixed: `agentic-scout scan` works again.** The hub stopped accepting one field the scout asked for, so every scan
+  ended in "HTTP Error 400", and it ignored the filter for the MLX or GGUF list. Scans now read the right list again,
+  and the download size comes from the hub's own weight size.
+- `agentic-web-agent` waits only as long as the page needs: after an action it goes on once the page has changed and is still, instead of always waiting 0.8 s. It also waits up to 3 s for a slow result after the model says it is done, and stops when the model repeats "done" three times without the check passing.
+- `agentic-web-agent` tells the model whether a box it clicked takes typed text or is a list, and the options of the list. The accessibility tree shows both alike and hides the options, so the model kept clicking until its steps ran out.
+- `benchmarks/ui/run.py --quick` runs only the tasks on which models have differed, for a first look at a model or agent change.
+- `agentic-web-agent` shows the model the words of an open dialog, such as a folder's path or a summary to confirm. It listed only the dialog's controls before.
+- `agentic-web-agent` types the value when the model "selects" in a text box with suggestions. The browser tool reported success there but entered nothing. Password and payment fields are refused for select as they are for typing.
+- **The default model setup can be rebuilt exactly.** `docs/setups/qwen3.6-optiq-4bit.md` records every layer, with a
+  hash-locked package list and weight checksums. A test fails when the default changes without a new record.
+- `agentic-ui-agent mac` works with cua-driver 0.86, which removed the separate shortcut tool the agent used for symbols, scrolling and "back"; older drivers still work. In the UI suite's Calculator tasks (two runs each) 10 of 10 pass on both versions, in 50 s on 0.86.0 against 146 s on 0.51.5.
+- `agentic-ui-agent mac` no longer crashes when the driver answers in plain text or its service is stopped: it reports the refusal, or the command that starts the service. A menu command that was already run twice without reaching the goal is refused, so the model tries the controls on screen.
+- `agentic-web-agent --cdp` can use VS Code plugin panels. Before, a panel was one line, "Iframe", so the agent could only guess at its controls from slow screenshots. Now its boxes, lists and buttons are listed with the rest of the window, clicks are real mouse clicks, and `--expect` sees the panel's text. The deny list, the password rule and `--isolated` apply inside panels too. New task in the UI suite: `benchmarks/ui/run.py --driver vscode --vscode-desktop --only panel`.
+- Changelog entries now go in their own file under `changelog.d/` instead of `CHANGELOG.md`, so branches that run side by side no longer conflict on it (on 2026-12-23, 4 open branches conflicted with `main` only in `CHANGELOG.md`). `scripts/changelog-fragments.py check` validates the files and, with `--base`, fails a pull request that adds lines under Unreleased directly; `fold` moves them into `CHANGELOG.md` at release, newest first by when each reached the mainline. `changelog.d/README.md` says how.
 - New `agentic-ui-agent ready --pid N --expect REGEX [--trust-folder DIR]`: clears the startup dialogs of an Android Studio or IntelliJ you just launched (trust project, usage data, sign in) without a model, and says when the IDE is ready. It presses only known buttons in known dialogs, trusts only the folder you name, and stops with the title, buttons and a screenshot when a person must look. `agentic-ui-agent mac` now also sees a dialog that was open before it attached, waits for the first window, never reads hidden windows, moves on when a splash screen closes, and refuses to press a "Trust" button.
 - Claude Code plugin (`plugin/`, listed by `.claude-plugin/marketplace.json`): `/plugin marketplace add asjnaang/local-agent-tools` then `/plugin install local-agent-tools@local-agent-tools`. It adds `/local-agent-tools:setup` (clone and `./install.sh`, each step after a yes) and `/local-agent-tools:checkup`, and a session-start hook that prints one line only when the tools are missing, `agentic-ready` finds a problem, or no checkup ran in 30 days (each offer at most once a week). The plugin has no `bin/`, so it adds nothing to PATH. `agentic-ready` now lists the read guard as optional when it is off; before, it reported every install without it as degraded.
 - New `agentic-checkup` (`benchmarks/checkup.py`): runs the savings, efficiency and trap benchmarks on your machine, reads its memory, disk, model cache, model servers and helper tools, and writes the one benchmark page, `temp/benchmarks/report.html` (gitignored, never uploaded), through `benchmarks/report.py`. The savings run is saved as its own suite, and the page adds suggestions for that hardware: the local models your RAM suits and whether there is disk for them, missing helpers that cost a savings row (ast-grep, yq), broken installs, a benchmark that did not finish. It exits 1 on a broken install or a regression against the machine's last kept run. `install.sh` and `agentic-ready` suggest it until a report under 30 days old exists, and the skill tells agents to show the report and run nothing from it without a yes.
