@@ -137,8 +137,8 @@ upload your files. To remove it, run `./install.sh --uninstall`.
 <details>
 <summary><b>What setup changes, options, updates</b></summary>
 
-You don't need to install Python: uv provides Python 3.12 for the tools (into `~/.local/share/uv`)
-if you don't have it. Setup reports native OCR separately so you can still use the
+You don't need to install Python: uv provides Python 3.13 for the tools (into `~/.local/share/uv`)
+if you don't have it, and the Python that came with macOS is neither used nor changed. Setup reports native OCR separately so you can still use the
 core tools when your macOS version or SDK lacks it.
 
 Prefer to approve each step? `./install.sh --interactive` walks through up to 3 short steps, says

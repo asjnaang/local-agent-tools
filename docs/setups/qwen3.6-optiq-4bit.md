@@ -4,6 +4,9 @@ What the local agents run on a 64 GB Mac as of 2026-12-25, exact enough to rebui
 after trying another default, or to give a new model a fair opponent. The layers are those of the
 [learn guide](../learn/README.md).
 
+This record keeps the exact versions that were measured, so it falls behind on updates by design. Rebuild it to compare,
+not for daily use.
+
 Two files belong to it: [the package lock](qwen3.6-optiq-4bit.lock) (every package of the engine, with hashes) and
 [the weight checksums](qwen3.6-optiq-4bit.sha256).
 

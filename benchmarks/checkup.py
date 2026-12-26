@@ -16,7 +16,7 @@ several download models or install packages.
 Exit 0 when the tools work (suggestions may remain), 1 when a check found something broken or a benchmark
 regressed against this machine's last kept run. Its rows become that reference for later runs.
 """
-from __future__ import annotations  # macOS ships Python 3.9; keep this file importable there
+from __future__ import annotations
 
 import argparse
 import datetime

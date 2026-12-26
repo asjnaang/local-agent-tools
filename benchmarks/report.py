@@ -10,7 +10,7 @@ temp/benchmarks/ (gitignored), then ranks suggestions; each names the measuremen
 command to act on it. The page (benchmarks/report_page/report.html, copied beside report-data.js) also shows
 which model does which job, every model's results side by side, whether a measured model can replace the
 default, each case's history, and a run in progress live (live/live.js). It names no user, host or home folder,
-so it can be shared. Nothing is installed, started or downloaded. Python 3.9 compatible.
+so it can be shared. Nothing is installed, started or downloaded.
 """
 import argparse
 import datetime

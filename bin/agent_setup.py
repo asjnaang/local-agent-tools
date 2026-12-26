@@ -617,4 +617,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import python_floor
+    python_floor.ensure()
     sys.exit(main())

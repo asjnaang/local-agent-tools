@@ -5,9 +5,9 @@ layers capped at their window, the fixed state of linear-attention layers, quant
 biases, mlx-lm's quantized-KV start, and the attention scores of one prefill chunk (chunk x context x query heads
 x 2 bytes, one layer at a time). On the default model with mlx-lm 0.32 and FP16 KV this matched measured peak
 memory within 1% at 32k and 64k context (24.80 and 27.49 GiB). Other activations, about 1.5 GiB there, are not
-counted. Stdlib, Python 3.9.
+counted. Stdlib only.
 """
-from __future__ import annotations  # macOS ships Python 3.9
+from __future__ import annotations
 
 import json
 import os

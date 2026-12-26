@@ -66,13 +66,13 @@ Never silently use a remote model, download weights, accept terms or evict model
   Unit fixtures alone missed false findings from quoted text for two weeks. Test each classifier directly
   on the exact text (a retro total with thresholds hid four wrong calls), with the look-alike it must not
   match: content a tool returned or displayed, a comment naming the guard, calls from one message.
-- Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.12 .venv` and
+- Read `CONTRIBUTING.md` first. Setup: `uv venv --python 3.13 .venv` and
   `uv pip sync --require-hashes --python .venv/bin/python requirements.lock`.
 - Narrowest check while iterating, e.g. `.venv/bin/python -m unittest tests.test_media`.
   Before finishing: the full suite (`.venv/bin/python -m unittest discover -s tests`), the
   `record.py` checks above, and for installer changes `scripts/check-fresh-install.sh --like-new-mac`.
-- Installers and launcher-run tools use the system `python3`, which is 3.9 on a new Mac; keep them
-  3.9-compatible. Everything else runs in the uv-provided Python 3.12.
+- Everything runs on Python 3.13 or newer, provided by uv; macOS's own 3.9 is never relied on. Files that call
+  `python_floor.ensure()` keep syntax that 3.9 can parse (CONTRIBUTING.md).
 - Installers never overwrite user files, never start background services, never download
   model weights and never change agent permissions unless the user asked for that option.
 - No personal paths, names or machine details in tracked files: `tests/test_public_hygiene.py`

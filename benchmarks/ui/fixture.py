@@ -4,7 +4,7 @@
 
 Tasks are scored on that saved state, never on what the page or the model says. The state is written as
 state.json and as state.txt (one key=value per line, sorted) so a single regex can check several keys.
-Loopback only, two paths, no other files served. Stdlib only; Python 3.9 compatible.
+Loopback only, two paths, no other files served. Stdlib only.
 """
 import http.server
 import json

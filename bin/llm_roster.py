@@ -1,6 +1,6 @@
 """RAM recommendations and download-free mlx-lm readiness checks."""
 
-from __future__ import annotations  # macOS ships Python 3.9; keep this module importable there
+from __future__ import annotations
 
 import json
 import os

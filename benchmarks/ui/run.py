@@ -24,7 +24,7 @@ The task pattern (a goal, a setup, a deterministic state check; no screenshot or
 macbench (MIT) and OSWorld (Apache-2.0); the tasks themselves are written for this repo. A group whose tool
 is missing is reported as skipped, never passed. Set AGENTIC_EYES_MAX_SIDE (0 = native size) with --eyes to
 compare screenshot sizes; each verdict needs two runs per side. Exit 1 when any case fails.
-Python 3.9 compatible; starts nothing that outlives the run.
+Starts nothing that outlives the run.
 """
 import argparse
 import json

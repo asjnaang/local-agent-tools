@@ -105,15 +105,13 @@ class MemoryGuardTests(unittest.TestCase):
             self.assertIsNone(llm_common.memory_guard(25, "x"))
 
 
-class SystemPythonTests(unittest.TestCase):
-    @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system python3")
-    def test_install_sh_memory_probe_runs_on_system_python(self):
-        # install.sh's ram_gb() runs this with the system python3 (3.9 on a new Mac) and prints 0
-        # when the import fails, so 3.10-only syntax anywhere in the import chain hides the RAM.
+class MemoryProbeTests(unittest.TestCase):
+    def test_install_sh_memory_probe_runs(self):
+        # install.sh's ram_gb() prints 0 when this fails, which would hide the RAM without a word.
         import subprocess
         line = next(l for l in (ROOT / "install.sh").read_text().splitlines() if l.startswith("ram_gb()"))
-        code = line.split('python3 -c "', 1)[1].split('"', 1)[0]
-        done = subprocess.run(["/usr/bin/python3", "-c", code, str(ROOT / "bin")],
+        code = line.split('"$PY" -c "', 1)[1].split('"', 1)[0]
+        done = subprocess.run([sys.executable, "-c", code, str(ROOT / "bin")],
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr[-400:])
         if sys.platform == "darwin":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One install, repair or uninstall of local-agent-tools at a time.
 
-Runs on the system python3 (3.9 on a new Mac): stdlib only. The lock is an flock on the ~/.local
+Stdlib only. The lock is an flock on the ~/.local
 folder itself, so it leaves no lock file behind after an uninstall, and the kernel releases it
 when the holder exits or is killed.
 

@@ -14,7 +14,7 @@ machine anywhere: the only request is a public model list.
     agentic-scout seen
 """
 
-from __future__ import annotations  # macOS ships Python 3.9
+from __future__ import annotations
 
 import argparse
 import json

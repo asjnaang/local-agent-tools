@@ -10,7 +10,7 @@ The model reads, writes and runs commands turn by turn, with the settings its ro
 - CHECK decides, not the model: when it fails after "done", its output goes back and the work continues.
   Without --check the result says "unchecked".
 Prints one JSON line: status (passed, unchecked, failed, out_of_time, stopped), the copy, changed files and the log.
-Exit 0 only for passed or unchecked. macOS only. Python 3.9 compatible, standard library only.
+Exit 0 only for passed or unchecked. macOS only. Standard library only.
 """
 import argparse
 import filecmp

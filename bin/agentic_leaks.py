@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agentic-leaks: keep personal and machine details out of git, in any repository. Stdlib, Python 3.9+.
+"""agentic-leaks: keep personal and machine details out of git, in any repository. Stdlib only.
 
     agentic-leaks                      # staged changes (paths, added lines, binaries) in the current repo
     agentic-leaks --message FILE       # a commit message (commit-msg hook)
@@ -192,7 +192,9 @@ def hooks(root, install):
             print(f'skip {hook}: {path} exists and is not ours; add this line to it:\n'
                   f'  python3 "{me}"{args} || exit 1')
             continue
-        path.write_text(f'#!/bin/sh\n{MARKER}\nexec python3 "{me}"{args}\n')
+        # The installed command brings its own Python; the script alone restarts itself on 3.13 or newer.
+        path.write_text(f'#!/bin/sh\n{MARKER}\ntool="$HOME/.local/bin/agentic-leaks"\n'
+                        f'[ ! -x "$tool" ] || exec "$tool"{args}\nexec python3 "{me}"{args}\n')
         path.chmod(0o755)
         print(f'installed {hook}')
     return 0
@@ -236,4 +238,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    import python_floor
+    python_floor.ensure()
     sys.exit(main())
