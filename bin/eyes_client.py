@@ -9,6 +9,8 @@ import re
 import urllib.request
 from urllib.parse import urlparse
 
+import llm_client
+
 
 TEXT_URL = 'http://127.0.0.1:8080/v1'  # the text server local-sidekick.sh runs; it reads images too when it lists them
 
@@ -84,9 +86,10 @@ def image_part(data, mime='image/png'):
 def chat(base, content, max_tokens=150, timeout=600):
     """One user message to the vision server at BASE, greedy and without thinking. Returns (model, answer)."""
     name = model(base)
-    body = json.dumps({'model': name, 'messages': [{'role': 'user', 'content': content}], 'max_tokens': max_tokens,
-                       'temperature': 0, 'enable_thinking': False}).encode()
-    request = urllib.request.Request(base + '/chat/completions', body, {'Content-Type': 'application/json'})
+    body = {'model': name, 'messages': [{'role': 'user', 'content': content}], 'max_tokens': max_tokens,
+            'temperature': 0, 'enable_thinking': False}
+    llm_client.log_request(body)
+    request = urllib.request.Request(base + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=timeout) as reply:
         answer = json.load(reply)['choices'][0]['message']['content'] or ''
     return name, re.sub(r'(?s)<think>.*?</think>', '', answer).strip()

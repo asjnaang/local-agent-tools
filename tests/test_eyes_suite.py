@@ -20,14 +20,15 @@ _spec.loader.exec_module(eyes_suite)
 
 class CaseTests(unittest.TestCase):
     def test_each_case_accepts_its_right_answer_and_rejects_the_likely_wrong_one(self):
-        for seed in ('0', '1', '7'):
-            for name, png, question, grade, rights, wrongs in eyes_suite.build(seed):
+        for seed in map(str, range(12)):
+            for name, png, question, grade, rights, wrongs, _ in eyes_suite.build(seed):
                 with self.subTest(seed=seed, case=name):
                     for right in rights:
                         self.assertTrue(grade(right), right)
                     for wrong in wrongs:
                         self.assertFalse(grade(wrong), wrong)
-                    self.assertTrue(png.startswith(b'\x89PNG'))
+                    for one in png if isinstance(png, list) else [png]:
+                        self.assertTrue(one.startswith(b'\x89PNG'))
                     self.assertTrue(question.strip())
 
     def test_same_seed_draws_the_same_screens_and_another_seed_changes_answers(self):

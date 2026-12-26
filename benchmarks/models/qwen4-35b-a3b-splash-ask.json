@@ -21,5 +21,9 @@
    "enable_thinking": false
   }
  },
- "notes": "no thinking: fastest with every document, code and trap question right"
+ "notes": "no thinking: fastest with every document, code and trap question right",
+ "suites": [
+  "ask",
+  "traps-model"
+ ]
 }

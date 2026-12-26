@@ -140,6 +140,8 @@ def web_case(task, work, args):
                     'expect_file': {'path': 'state.txt', 'contains': '(?!)' if task.get('blocked') else task['state']}}
         if task.get('hard'):
             scenario['report'] = True
+        if task.get('steps'):  # the shortest way is long, so 12 steps would leave no room to look around
+            scenario['steps'] = task['steps']
         argv = [WEB_AGENT, '--url', url, '--max-steps', args.max_steps, '--session', f'ui-suite-{os.getpid()}']
         result = agent(argv + (['--eyes'] if args.eyes else []), scenario, folder)
     finally:
@@ -376,7 +378,7 @@ def main():
     args = ap.parse_args()
     args.max_steps = str(args.max_steps)
     # vscode only when asked: it needs a server download
-    tasks = load(args.only, args.driver or (sorted(RUNNERS) if args.quick else ['web', 'mac']))
+    tasks = load(args.only, args.driver or (sorted(RUNNERS) if args.quick and not args.hard else ['web'] if args.hard else ['web', 'mac']))
     tasks = [t for t in tasks if bool(t.get('hard')) == args.hard]
     if args.quick:
         tasks = [t for t in tasks if t.get('quick')]

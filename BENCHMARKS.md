@@ -94,6 +94,23 @@ Every failed answer was read before it was counted.
 - Qwen4 on images (one run each): 40 of 40 buttons found, 20 of 20 missing ones reported as missing, 19 of 20 video clips
   right.
 - One Qwen3.6 answer in `hard` counts as right although a too strict check had refused it.
+- `hard` varies between runs: the same 30 questions on the same setup gave Qwen4 26 to 30 right in eight later runs, so the
+  29 above is one run, not a fixed score.
+
+**The harder cases**, Qwen4 on Splash, two seeds, `hard` run twice on each. "Harder" counts only the newest cases:
+
+| Suite | Right in each run | Harder cases missed, all runs |
+| --- | --- | --- |
+| `hard`: 44 questions with thinking | 40 / 36 / 37 / 40 | 8 of 56 |
+| `ui-hard`: 27 web tasks | 27 / 26 | 1 of 16 |
+| `eyes`: 21 screenshots | 21 / 18 | 2 of 16 |
+| `video`: 10 screen recordings | 9 / 9 | 2 of 12 |
+| `clicks`: 40 targets | 40 / 40 | 0 of 64 |
+
+- That is 13 of 100 harder cases missed without `clicks`, and 13 of 164 (about 8%) with it. `clicks` no longer
+  tells good models apart; it only shows a model that cannot point.
+- The quick set does not turn Qwen3.6 away: it missed 4 and 5 of the 20 text and web cases (limit 5) and took 13 minutes for them.
+  No clearly weak model has been run yet.
 
 ### 36 GB Mac
 
