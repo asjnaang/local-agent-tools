@@ -284,7 +284,7 @@ def apply_setup(plan, state):
             continue
         outcome = apply_steps([step], state)
         results += outcome['results']
-    failed = [r for r in results if r.get('exit_code')]
+    failed = [r for r in results if r.get('exit_code') or r.get('skipped')]  # a missing manager installed nothing
     return {'results': results, 'exit_code': 1 if failed else 0}
 
 

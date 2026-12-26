@@ -47,7 +47,9 @@ class ToolboxCLITests(unittest.TestCase):
         self.assertTrue({'ripgrep', 'ruff', 'duckdb', 'tesseract', 'agent-browser'} <= added)
 
     def test_setup_apply_skips_steps_whose_manager_is_missing(self):
-        result = json.loads(self.run_bare('setup', '--apply').stdout)
+        done = self.run_bare('setup', '--apply')
+        result = json.loads(done.stdout)
+        self.assertEqual(done.returncode, 1)  # nothing was installed, so it is not a success
         self.assertTrue(result['applied'])
         self.assertTrue(result['results'])
         self.assertTrue(all(r.get('skipped') for r in result['results']))

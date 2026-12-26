@@ -21,11 +21,12 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 LINKS="" GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
         --expect-plan=*) APPROVED=(--expect-plan "${ARG#--expect-plan=}") ;;  # internal: the reviewed rules plan
+        --links=[01]) LINKS="${ARG#--links=}" ;;  # internal: the answer about shared rules links
         --plan) MODE=plan ;;
         --interactive) MODE=interactive ;;
         --uninstall) MODE=uninstall ;;
@@ -168,6 +169,7 @@ INTRO
     echo "   Good: nothing is in the way. It installs after the last question."
 fi
 SETUP=("$PY" "$ROOT/bin/agent_setup.py")
+LINKS="${LINKS:-$RULES}"  # apart from RULES: the note can be up to date while links are missing
 
 if [[ "$MODE" == interactive ]]; then
     step 2 "Let your agents know the tools exist"
@@ -179,8 +181,9 @@ if [[ "$MODE" == interactive ]]; then
         echo "   file is saved first, and the rest of the file is untouched."
         LINKS_JSON=$("${SETUP[@]}" links-plan)
         if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
-            echo; echo "   You keep your own rules in one folder. Setup links each agent's rules file to it:"
+            echo; echo "   You keep your own rules in one folder. Setup can link each agent's rules file to it:"
             "${UI[@]}" links <<<"$LINKS_JSON"
+            if ask "Make these links?" y; then LINKS=1; else LINKS=0; fi
         fi
         echo
         PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
@@ -244,6 +247,7 @@ print('   Add --apply to that command when you want to download the weights.')" 
     # land between installing the tools and adding the note.
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
+    CHOSEN+=("--links=$LINKS")
     [[ "$GUARD" == 0 ]] || CHOSEN+=(--guard)
     [[ "$HELPERS" == 0 ]] || CHOSEN+=(--helpers)
     [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft)
@@ -267,7 +271,7 @@ say dim "   Setting up the tools' Python environment (the first run can take a m
 INSTALL_JSON=$("$PY" "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
 "${UI[@]}" installed <<<"$INSTALL_JSON"
 
-if [[ "$RULES" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
+if [[ "$LINKS" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
     echo "Shared rules links:"
     if "${SETUP[@]}" install --skip-conflicts 2>&1 | sed "s|$HOME|~|g; s/^/   /"; then :; else FAILED+=("shared rules links"); fi
 fi

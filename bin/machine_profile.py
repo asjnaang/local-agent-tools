@@ -6,7 +6,7 @@
     machine_profile.py --json      the profile as JSON
 
 install.sh and agentic-ready refresh it; tools read it to pick a backend this machine has.
-Profile: ~/.local/state/agentic-tools/machine.json. Stdlib only; runs on Python 3.9.
+Profile: ~/.local/state/agentic-tools/machine.json. Stdlib only.
 """
 from __future__ import annotations
 
