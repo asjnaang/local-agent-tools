@@ -21,11 +21,12 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 LINKS="" GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
         --expect-plan=*) APPROVED=(--expect-plan "${ARG#--expect-plan=}") ;;  # internal: the reviewed rules plan
+        --links=[01]) LINKS="${ARG#--links=}" ;;  # internal: the answer about shared rules links
         --plan) MODE=plan ;;
         --interactive) MODE=interactive ;;
         --uninstall) MODE=uninstall ;;
@@ -122,6 +123,10 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
         || say note "Setup would stop here. The message above names the file that is in the way."
     [[ "$LLM" == 0 ]] || "$PY" "$ROOT/bin/install_llm.py" --check ${NOARGS[@]+"${NOARGS[@]}"} || true
     [[ "$WEBSEARCH" == 0 ]] || "$PY" "$ROOT/bin/install_websearch.py" --check || true
+    LINKS_JSON=$("$PY" "$ROOT/bin/agent_setup.py" links-plan)
+    if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+        echo; echo "Shared rules links:"; "${UI[@]}" links <<<"$LINKS_JSON"
+    fi
     echo; echo "Agent instructions files:"
     "$PY" "$ROOT/bin/agent_setup.py" rules --json ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
     echo; echo "Read guard for Claude Code (stops whole-PDF, video and huge-file reads; --guard adds it):"
@@ -164,6 +169,7 @@ INTRO
     echo "   Good: nothing is in the way. It installs after the last question."
 fi
 SETUP=("$PY" "$ROOT/bin/agent_setup.py")
+LINKS="${LINKS:-$RULES}"  # apart from RULES: the note can be up to date while links are missing
 
 if [[ "$MODE" == interactive ]]; then
     step 2 "Let your agents know the tools exist"
@@ -173,6 +179,12 @@ if [[ "$MODE" == interactive ]]; then
         echo "   Agents only use tools they are told about. Setup can add a short note (about"
         echo "   20 lines, clearly marked) to each agent's instructions file. A backup of each"
         echo "   file is saved first, and the rest of the file is untouched."
+        LINKS_JSON=$("${SETUP[@]}" links-plan)
+        if [[ $("${UI[@]}" links-count <<<"$LINKS_JSON") != 0 ]]; then
+            echo; echo "   You keep your own rules in one folder. Setup can link each agent's rules file to it:"
+            "${UI[@]}" links <<<"$LINKS_JSON"
+            if ask "Make these links?" y; then LINKS=1; else LINKS=0; fi
+        fi
         echo
         PLAN_JSON=$("${SETUP[@]}" rules --json ${LINKED[@]+"${LINKED[@]}"})
         APPROVED=(--expect-plan "$("$PY" -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <<<"$PLAN_JSON")")
@@ -235,6 +247,7 @@ print('   Add --apply to that command when you want to download the weights.')" 
     # land between installing the tools and adding the note.
     CHOSEN=()
     [[ "$RULES" == 1 ]] || CHOSEN+=(--no-rules)
+    CHOSEN+=("--links=$LINKS")
     [[ "$GUARD" == 0 ]] || CHOSEN+=(--guard)
     [[ "$HELPERS" == 0 ]] || CHOSEN+=(--helpers)
     [[ "$COPYLEFT" == 0 ]] || CHOSEN+=(--copyleft)
@@ -258,6 +271,10 @@ say dim "   Setting up the tools' Python environment (the first run can take a m
 INSTALL_JSON=$("$PY" "$ROOT/bin/install_runtime.py" ${ARGS[@]+"${ARGS[@]}"})
 "${UI[@]}" installed <<<"$INSTALL_JSON"
 
+if [[ "$LINKS" == 1 && $("${UI[@]}" links-count <<<"$("${SETUP[@]}" links-plan)") != 0 ]]; then
+    echo "Shared rules links:"
+    if "${SETUP[@]}" install --skip-conflicts 2>&1 | sed "s|$HOME|~|g; s/^/   /"; then :; else FAILED+=("shared rules links"); fi
+fi
 if [[ "$RULES" == 1 ]]; then
     echo "Agent instructions files:"
     "${SETUP[@]}" rules --apply --json ${APPROVED[@]+"${APPROVED[@]}"} ${LINKED[@]+"${LINKED[@]}"} | "${UI[@]}" rules
@@ -301,6 +318,8 @@ elif ! searxng_set_up; then
 fi
 TILDE="~"
 if ! "${UI[@]}" receipt <<<"$INSTALL_JSON"; then FAILED+=("installed command check"); fi
+say dim "   What this machine can run locally (agentic-ready rechecks it):"
+"$PY" "$ROOT/bin/machine_profile.py" --refresh | sed 's/^/   /' || say note "Machine check did not finish; agentic-ready retries it." >&2
 STATE_JSON=$("$PY" "$ROOT/bin/agentic_usage.py" state --json)
 STATE=$("$PY" -c 'import json,sys; print(json.load(sys.stdin)["state_dir"])' <<<"$STATE_JSON")
 RETROS=$("$PY" -c 'import json,os,sys; print(os.path.dirname(json.load(sys.stdin)["retros"]))' <<<"$STATE_JSON")

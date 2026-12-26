@@ -582,7 +582,9 @@
         "pdf"
       ],
       "recipe": "media.md",
-      "source": "https://mupdf.readthedocs.io/en/latest/tools/"
+      "source": "https://mupdf.readthedocs.io/en/latest/tools/",
+      "formula": "mupdf-tools",
+      "copyleft": "AGPL-3.0-or-later"
     },
     {
       "id": "pdftotext",
@@ -600,7 +602,9 @@
         "pdf"
       ],
       "recipe": "media.md",
-      "source": "https://poppler.freedesktop.org/"
+      "source": "https://poppler.freedesktop.org/",
+      "formula": "poppler",
+      "copyleft": "GPL-2.0-only OR GPL-3.0-only"
     },
     {
       "id": "qpdf",
@@ -618,7 +622,8 @@
         "pdf"
       ],
       "recipe": "media.md",
-      "source": "https://qpdf.readthedocs.io/"
+      "source": "https://qpdf.readthedocs.io/",
+      "formula": "qpdf"
     },
     {
       "id": "ocrmypdf",
@@ -676,7 +681,8 @@
         "image"
       ],
       "recipe": "media.md",
-      "source": "https://imagemagick.org/script/command-line-processing.php"
+      "source": "https://imagemagick.org/script/command-line-processing.php",
+      "formula": "imagemagick"
     },
     {
       "id": "ffmpeg",

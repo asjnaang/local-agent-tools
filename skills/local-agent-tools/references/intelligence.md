@@ -34,6 +34,9 @@ The installed macOS 27.2 CLI deprecates `available` in favor of `models`. Inspec
 on-device inference; `pcc` is Private Cloud Compute and needs separate sharing
 authority. Do not infer readiness from binary presence or accepted terms:
 `modelNotReady` blocks semantic inference independently of native Vision OCR.
+Readiness differs per machine: `install.sh` and every `agentic-ready` run record it
+(`machine_profile.py`, saved in `~/.local/state/agentic-tools/machine.json`); read
+that or rerun the check instead of assuming.
 
 Apple Intelligence settings, supported regions/languages, model asset downloads
 and license acceptance are human-managed. Exact memory/storage, latency, context

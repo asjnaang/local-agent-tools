@@ -7,6 +7,7 @@
     agentic-ready --cached --quiet   for agent session-start hooks: print only problems, from
                                   the last status (rechecks when it is over 6 hours old)
 
+Also refreshes what this machine can run locally (machine_profile.py).
 Never downloads models, installs new tools or edits rules; those are reported with the command
 to run. Status: ~/.local/state/agentic-tools/ready.json. Stdlib only.
 """
@@ -27,6 +28,10 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harnesses  # noqa: E402
 import llm_client  # noqa: E402
+try:
+    import machine_profile  # noqa: E402
+except ImportError:  # an install older than the profile
+    machine_profile = None
 
 HOME = Path.home()
 STATE = HOME / '.local/state/agentic-tools/ready.json'
@@ -120,6 +125,12 @@ def check():
             mine, theirs = src / 'skills' / skill / 'SKILL.md', SKILLS_DIR / skill / 'SKILL.md'
             if mine.exists() and (not theirs.exists() or sha(mine) != sha(theirs)):
                 stale.append(skill)
+    # What this machine can run: refreshed on every full check, so --repair and OS updates are picked up.
+    if machine_profile:
+        profile = machine_profile.load(refresh=True)
+        for item, ok, text in machine_profile.summary(profile)[2:]:
+            rows.append({'item': item, 'ok': True, 'detail': text, 'repair': None,
+                         'status': 'ready' if ok else 'unavailable'})
     add('skills current', not stale, stale and 'repo is newer: ' + ', '.join(stale), 'install')
     # The installer copies these scripts verbatim; a repo update leaves the copies behind until reinstalled.
     tools = []
