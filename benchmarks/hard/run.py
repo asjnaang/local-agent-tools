@@ -14,9 +14,7 @@ note that changes an older one, words that differ between question and text, a n
 Python 3.9 compatible, standard library only.
 """
 import argparse
-import contextlib
 import datetime as dt
-import io
 import json
 import os
 from pathlib import Path
@@ -32,6 +30,9 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'benchmarks'))
 import live  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import more_cases  # noqa: E402
+from more_cases import ran  # noqa: E402
 
 ASK = ROOT / 'scripts/ask-local.py'
 NAMES = ['Mira', 'Tomas', 'Aiko', 'Jonah', 'Priya', 'Lena', 'Omar', 'Ruth', 'Felix', 'Ines', 'Caleb', 'Noor']
@@ -43,14 +44,6 @@ def case(why):
         CASES.append((fn.__name__.replace('_', ' '), why, fn))
         return fn
     return add
-
-
-def ran(source, call):
-    """What CALL prints when SOURCE really runs."""
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        exec(source + '\n' + call, {'__name__': 'case'})  # our own generated code, never the model's
-    return out.getvalue().strip()
 
 
 # Each case returns: question, answer format, files, right answer, likely wrong answers.
@@ -511,11 +504,19 @@ def answer_of(reply):
     return plain(found[-1]) if found else None
 
 
+def same(got, case):
+    """Equal, or the same items when the question allows any order."""
+    if got is None:
+        return False
+    want = plain(case['right'])
+    return sorted(got.split(',')) == sorted(want.split(',')) if 'in any order' in case['question'] else got == want
+
+
 def build(seed):
     """Every case for SEED; the same seed gives the same files on every Mac."""
-    for name, why, fn in CASES:
+    for name, why, fn in CASES + more_cases.NEW:
         question, form, files, right, wrong = fn(random.Random(f'{seed}:{name}'))
-        yield {'name': name, 'trap': why, 'question': f'{question}\nEnd with one line "ANSWER: " followed by {form}.',
+        yield {'name': name, 'trap': why, 'tier': 'harder' if fn.__module__ == 'more_cases' else 'hard', 'question': f'{question}\nEnd with one line "ANSWER: " followed by {form}.',
                'files': files, 'right': right, 'wrong': [w for w in wrong if plain(w) != plain(right)]}
 
 
@@ -523,10 +524,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--only', default='')
+    ap.add_argument('--tier', choices=('hard', 'harder'))
     ap.add_argument('--json-out')
     ap.add_argument('--show', action='store_true', help='print the cases with their answers; asks no model')
     a = ap.parse_args()
-    cases = [c for c in build(a.seed) if a.only in c['name']]
+    cases = [c for c in build(a.seed) if a.only in c['name'] and a.tier in (None, c['tier'])]
     if a.show:
         for c in cases:
             print(f"== {c['name']}\n{c['question']}\n" + '\n'.join(f'[{n}]\n{t}' for n, t in c['files'].items())
@@ -545,8 +547,8 @@ def main():
             run = subprocess.run([sys.executable, str(ASK), '--think', c['question'], *c['files']], cwd=folder,
                                  capture_output=True, text=True, timeout=900, env=os.environ)
             got = answer_of(run.stdout)
-            ok = run.returncode == 0 and got == plain(c['right'])
-            rows.append({'name': c['name'], 'tier': 'hard', 'kind': 'trap', 'trap': c['trap'], 'ok': ok, 'got': got,
+            ok = run.returncode == 0 and same(got, c)
+            rows.append({'name': c['name'], 'tier': c['tier'], 'kind': 'trap', 'trap': c['trap'], 'ok': ok, 'got': got,
                          'right': c['right'], 'fell_for_it': got in [plain(w) for w in c['wrong']], 'exit': run.returncode,
                          'seconds': round(time.time() - t, 1), 'answer': (run.stdout.strip() or run.stderr.strip())[:2000]})
             live.item_end(c['name'], 'pass' if ok else 'fail', rows[-1]['seconds'])
