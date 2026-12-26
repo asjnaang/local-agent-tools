@@ -4,8 +4,10 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('local_challenge', ROOT / 'scripts/local-challenge.py')
@@ -80,6 +82,29 @@ class ChallengeTests(unittest.TestCase):
         parts = [('a', '1| ' + 'x' * 90), ('b', '1| ' + 'y' * 90), ('c', '1| ' + 'z' * 500)]
         report, asked = self.review([], [], [], parts=parts, size=120)
         self.assertEqual((len(asked), report['parts_reviewed'], report['cut_short']), (3, 3, ['c']))
+
+    def test_a_file_name_with_accents_keeps_its_name(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                subprocess.run(['git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], check=True, capture_output=True)
+            git('init', '-q')
+            (Path(repo) / 'café.py').write_text('a = 1\n')
+            git('add', '-A')
+            git('commit', '-qm', 'one')
+            (Path(repo) / 'café.py').write_text('a = 2\n')
+            self.assertEqual([name for name, _ in tool.numbered_diff(tool.git(repo, 'diff'))], ['café.py'])
+
+    def test_a_packet_that_cannot_be_written_does_not_lose_the_report(self):
+        reply = {'text': '[]'}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(tool.llm_client, 'chat', return_value=reply), \
+                mock.patch.object(tool.llm_client, 'context_limit', return_value=32768), \
+                mock.patch.object(sys, 'argv', ['x', '--claim', 'the sky is blue', '--model', 'm', '--packet', '/no/such/folder/p.md']), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = tool.main()
+        self.assertEqual(code, 2)
+        self.assertIn('no findings', out.getvalue())
+        self.assertIn('packet not written', err.getvalue())
 
     def test_the_packet_shows_the_source_around_each_finding(self):
         report, _ = self.review([finding('sum(items) / len(items)')], {'holds': True, 'reason': 'no guard'})

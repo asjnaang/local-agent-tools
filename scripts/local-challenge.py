@@ -40,7 +40,7 @@ something the source does not show. Reply with one JSON object and nothing else:
 
 
 def git(repo, *args):
-    done = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, errors='replace')
+    done = subprocess.run(['git', '-C', str(repo), '-c', 'core.quotepath=false', *args], capture_output=True, text=True, errors='replace')
     if done.returncode:
         raise ValueError(f'git {args[0]}: {done.stderr.strip()[:200]}')
     return done.stdout
@@ -281,12 +281,16 @@ def main():
         print(f'agentic-challenge: {error}', file=sys.stderr)
         return 2
     report['seconds'] = round(time.monotonic() - started)
-    if args.packet:
-        Path(args.packet).write_text(packet(report, parts, request))
     if args.json:
         print(json.dumps(report))
     else:
         show(report)
+    if args.packet:
+        try:
+            Path(args.packet).write_text(packet(report, parts, request))
+        except OSError as error:  # after the report, which took minutes
+            print(f'agentic-challenge: packet not written: {error}', file=sys.stderr)
+            return 2
     return 0 if report['parts_reviewed'] else 2
 
 
