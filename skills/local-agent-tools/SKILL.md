@@ -56,6 +56,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Did an API key reach a cloud model in a past session? | Read [code](references/code.md): `agentic-usage secrets --since YYYY-MM-DD` gives session, file and line, never the key; rotate what it lists. |
 | Will a long context fit in local GPU memory? | `agentic-llm doctor --context N [--model ID]`; see [local-llm](../local-llm/SKILL.md). |
 | Before a commit, push or release; leaked personal or machine details | Read [leak-check](../leak-check/SKILL.md): `agentic-leaks install-hooks` once per repo; `agentic-leaks --history` before a push. |
+| Start of work with several steps | `agentic-usage lessons`: mistakes agents keep making on this machine, a few lines. |
 | Session retro, token review or self-check | Read [token-retro](../token-retro/SKILL.md): `agentic-usage retro --harness H --cwd "$PWD" --save`. |
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
 | A long job for a local model (fix, build or convert something over many steps), or which local model suits which job | Read [local-llm](../local-llm/SKILL.md) › Which model for which job: `agentic-long` works on a copy until your check passes. |

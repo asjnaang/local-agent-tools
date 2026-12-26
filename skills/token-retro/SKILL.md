@@ -6,43 +6,48 @@ user-invocable: true
 
 # Token retro
 
-Review your own session with local tools, learn from it, and report what would
-have been cheaper without losing quality. The analysis runs locally; only counts,
-command names and file basenames reach your context.
+Find everything this session wasted that it did not have to: tokens, time, and the user's patience. Then make sure it
+does not happen again. You are reviewing yourself, so be strict: a list that leaves out your worst mistake has failed,
+and so has one that calls needed work waste. The analysis runs on this machine; only counts, times, command names and
+file basenames reach your context.
 
-1. **Measure.** Name your harness (`claude`, `codex` or `grok`) and run:
+1. **Measure.** Name your harness (`claude`, `codex`, `grok` or `gemini`) and run:
 
    ```sh
-   agentic-usage retro --harness HARNESS --cwd "$PWD" --save
+   agentic-usage retro --harness HARNESS --cwd "$PWD" --save --ask-local
    ```
 
-   `--session ID` picks another session; `--json` gives fields for `jq`. Without
-   the installed CLI, run `python3 bin/agentic_usage.py` from a local-agent-tools checkout.
-   `--save` prints where the history went, or fails loudly if it could not be written.
-   If neither exists (cloud session), or your harness is not one of those three,
-   say so and review your tool calls from context; propose a parser for that
-   harness in `bin/agentic_usage.py` as a tool gap. Do not open the session log yourself: that re-adds the cost being measured.
+   `--session ID` picks another session, `--json` gives fields for `jq`, `--ask-local` lets a local model that is
+   already running look for corrections the fixed phrases miss. Several sessions: `agentic-usage retro --since YYYY-MM-DD`
+   reviews the costliest ones together; then open the worst with `--session`. Any other agent: write its log in the neutral
+   format of `docs/ALL-AGENTS.md` with a local script and use `--log FILE`. Without the installed CLI, run
+   `python3 bin/agentic_usage.py` from a local-agent-tools checkout; with neither, review your tool calls from context
+   and say so. Do not open the session log yourself: that adds the cost being measured.
 
-2. **Explain each finding.** Decide which kind it is:
-   - **Habit:** a fitting local tool existed (`agentic-code`, `agentic-run`,
-     `agentic-media`, `rg` ranges). Switch to it for the rest of this session.
-   - **Tool gap:** nothing local fits. Check `agentic-tools list --query WORD`
-     and `agentic-tools show ID`. If the catalog has it but it is missing, propose
-     `agentic-tools install --profile PROFILE` (preview only; `--apply` needs the
-     user's approval). If the catalog lacks it, propose a catalog entry and recipe
-     (a local-agent-tools issue or PR) with the concrete case.
-   - **Instruction gap:** the tool existed but nothing pointed to it at that moment.
-     Propose a one-line rule naming the exact command for the router skill or
-     the user's global rules file. Rules that name a command change behavior; general advice does not.
+2. **Account for all of it.** Start from `spent`, `sub-agents`, `input` and `costliest user messages`, not
+   from the findings: tool-output findings often cover a tenth of the input. For each of the most expensive messages, say what
+   the work was, whether the user asked for it, and the cheapest route that would have given the same result.
+   Then judge every finding. `check` means it can also have been needed work: keep it only if a cheaper route existed.
 
-   - **Process:** the waste came from misreading intent, skipping verification on
-     the real target, or a careless git step. Name the moment one question or check
-     would have saved it; these often cost more than any tool finding.
-   - **Broken tool:** a local command failed or misled you (wrong syntax, false
-     result, missing output field). Run `agentic-ready` to rule out a broken install.
-   - **False finding:** check each example against what you actually ran. A denial, error or
-     test run that only appeared in text you displayed (a fixture, a diff, a search hit) is a
-     broken retro, not a habit: report it with that example and do not record a lesson from it.
+   | Look for | Question |
+   | --- | --- |
+   | Broken instruction | What did the user or the rules say that I did not do? Quote it. `owner_corrections` and `possible_corrections` give the times: read those messages again. |
+   | Overrun | Which requests came after the goal was met, or after the user asked to stop or close? |
+   | Cloud work a local tool or model could do | `sub_agents`, `many_small_reads`, reviews, summaries, searches, tests |
+   | Wrong turn | Work undone, redone or thrown away because one question or check was skipped |
+   | A session grown too large | `requests over 150,000 sent ... more`: usually the largest cost of all. After which finished piece of work could a fresh session have started? |
+   | Round trips and size | `one_lookup_per_request`, `cache_rebuilds`, a large `fixed start` (tools and skills loaded but never used) |
+   | Lost time | `long_waits`, or the user waiting on something that could run in the background |
+
+   Name the kind, because it decides the fix:
+   - **Habit:** a fitting local tool existed. Use it for the rest of this session.
+   - **Instruction gap:** the tool existed, nothing pointed to it at that moment. Propose one line naming the exact command.
+   - **Tool gap:** nothing local fits. Check `agentic-tools list --query WORD`; if the catalog has it, propose
+     `agentic-tools install --profile PROFILE` (preview; `--apply` needs approval), else report the case.
+   - **Process:** intent misread, the real target not checked, a careless step. Often the most expensive.
+   - **Broken tool:** a local command failed or misled you. Run `agentic-ready` to rule out a broken install.
+   - **False finding:** it does not match what you ran, for example an error that was only in text you displayed.
+     Report it as a retro fault and do not learn from it.
 
    Media and local-model findings name the use case and the command that fits it. Treat each
    as a habit unless the command failed or was missing:
@@ -81,44 +86,37 @@ command names and file basenames reach your context.
    `net_negative` or `mixed` session say which steps the raw route would have done better. A
    wrong local answer is not visible in the logs: if one misled you, report it yourself.
 
-3. **Record.** Do this unprompted; the next agent and the developers learn only from
-   what is written down.
-   - Tooling findings (tool gaps, broken tools, instruction gaps): run
-     `agentic-usage state` and append one entry at the top of the `field_reports`
-     file it prints, using the template in that file. Tell the user the path. Include the concrete case,
-     the measured cost and what would have helped. Skip findings already listed.
-   - Every entry, here and in the tooling `FIX-LOG.md`, starts with the line `agentic-usage where`
-     prints (an improvement repo's name, path and branch; for a working repo only a generic
-     kind, given with `--kind`) and a `Scope:` line: `all-agents`, `<harness>-only` or
-     `<project kind>-only`, with the evidence. A miss seen only in one harness is
-     fixed in that harness's own rules file; it becomes `all-agents` once a second harness
-     shows it. Never write a git remote URL or account name into these records.
-   - Project findings (missing run/test/device scripts, unclear docs that cost a
-     round trip): list them for the user; working repos keep no fix log.
-   - Repeated work: run `agentic-usage repeats --since <30 days ago>`. A job you or other
-     sessions redid by hand in 3+ sessions goes in the field report as a script candidate.
-   - Habits: add each to the `instincts` file `agentic-usage state` prints, as a candidate
-     with trigger, action, date and the retro numbers as evidence. Mark one `accepted` only
-     after it helped in a second session.
-   - Wins: a win that matches an `instincts` candidate is that second session; add the numbers
-     and mark it `accepted`. A win with no instinct yet becomes a candidate.
-   Do not edit instructions, skills or configs, or install anything, without approval.
+3. **Learn, once.** For every mistake you confirmed:
+   - A finding: `agentic-usage retro --session ID --learn NAME,NAME`. Anything the retro cannot name (a broken
+     instruction, an overrun): `agentic-usage lessons --add short-name --do "One sentence with the command or check"
+     --session ID`. Both keep one entry per mistake and say `new`, `known` or `repeated`; never write a second note. `not added`
+     means a lesson has much the same words: read it, then count that one again, or keep both with `--new`.
+   - **`after it was noted` means the note did not work.** Do not reword it. Propose what makes the mistake impossible or visible: a
+     hook, a project script, a test, a default. Build it when it is inside this task's authority, otherwise ask; then
+     `agentic-usage lessons --guard NAME "what stops it"`. If a guard was already there, say why it failed.
+   - Your own memory, if your harness has one: keep a single entry named `token-lessons` with what
+     `agentic-usage lessons` prints. Look for an entry that covers a lesson first and replace it; never append a copy.
+     Without a memory, the shared rules already point to `agentic-usage lessons`. Rules files need approval.
+   - `agentic-usage lessons --drop NAME` removes one that proved wrong.
 
-4. **Report** so the user can scan it, leaving out items with nothing to say:
-   - requests, peak context and re-read per request, compared with the previous retro;
-   - the top three avoidable costs, each with its fix;
-   - what worked well: each win `retro` listed, with the tokens it saved (omit when none);
-   - what the local tools cost: each cost `retro` listed and the `net` line (omit when none);
-   - local tools used versus raw reads;
-   - what you recorded and where; proposed installs or rule updates with expected effect;
-   - the `restart` object and any `context_restart` finding: stay, `/compact`, or write the handoff and start fresh,
-     with the tokens per request each way (`context_now` against `restart_estimate`). Restart when the work changed or the
-     context passed the quality ceiling (60% of the window), not because the session is long. The window comes from the session's model id when the log records it (`window_source: model`), otherwise from
-     the peak (`peak`); `AGENTIC_CONTEXT_WINDOW` (`declared`) overrides both. Quote `context_now`, `restart_estimate` and
-     `saving_per_request`: the trade-off in tokens per request, not a fixed "start fresh". A phase change is a new repo, a new
-     `gitBranch`, or a new folder of files with no overlap with the earlier ones, and only if the earlier work never returns to it.
-   - the `costly` object and any `costly_session` finding: a costly session (peak context above 200,000 tokens, `AGENTIC_COSTLY_PEAK` overrides) that `context_restart` left alone, with its re-read total and the per-request saving of a fresh start.
+4. **Act now.** Before reporting, fix what this session can still fix: stop work nobody asked for, switch to the
+   local route, stop a model or job left running. Then record for the tools' developers, unprompted: `agentic-usage state`
+   prints a `field_reports` file; add one entry at the top for tool gaps, broken tools, instruction gaps and local tool
+   costs, in its template, with the line `agentic-usage where` prints (a working repo only as a generic `--kind`),
+   a `Scope:` line (`all-agents` only when two harnesses show it), the case and the measured cost. Skip what is already
+   there, and never write account names or remote URLs. `agentic-usage repeats --since DATE` lists jobs redone by hand in
+   3+ sessions: script candidates. Do not edit instructions, skills or configs, or install anything, without approval.
 
-For trends across sessions: `agentic-usage tools --since YYYY-MM-DD --harness HARNESS`.
-Numbers are estimates (characters/4, about 1,500 tokens per image), not billing.
-Never trade away required evidence or verification for a smaller number.
+5. **Report** in plain words, everything confirmed, largest first, nothing left out to keep it short:
+   - what the session cost: sent, new, written, sub-agents, time, and how much of it no finding explains;
+   - every avoidable mistake: what happened, tokens or time, what should have been done, and whether it was a repeat;
+   - what looked like waste and was needed, in one line, and what you could not measure;
+   - each win and each cost of the local tools that `retro` listed, and the `net` line;
+   - what you changed, recorded or need a yes for, with paths;
+   - whether to stay, compact or start fresh, with the tokens per request each way. Above 150,000 tokens, the next finished piece of
+     work is the moment to write the handoff and start fresh, however large the window is. Never in the middle of one.
+
+   Never state one total for "wasted": the costs overlap. Never invent a saving.
+
+Numbers are estimates for tool output (characters/4, about 1,500 tokens per image) and logged counts for requests; neither is a
+bill. Never trade away required evidence or verification for a smaller number.
