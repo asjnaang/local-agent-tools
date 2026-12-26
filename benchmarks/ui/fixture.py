@@ -22,7 +22,11 @@ DEFAULT = {'project_name': 'atlas-dev', 'environment': 'development', 'email_ale
 HARD = {'trusted': True, 'app': '', 'minutes': 30, 'platform': 'android', 'folders': [], 'picker_at': 'work/clients/south',
         'loaded': '', 'exported': '', 'archived': [], 'undone': [], 'baseline': '0415-a', 'stopped': [], 'started': '',
         'saved': False, 'tour': False, 'flaky': False, 'cli': False, 'report_bug': False, 'sum_bug': False, 'resets': False}
-PAGES = {'fixture': DEFAULT, 'hard': HARD}
+# harder.html: look-alike names, lists that reorder, a save that drops a field, rules shown only after a refusal.
+HARDER = {'build': 'fresh', 'limit': 30, 'build_saved': False, 'priority': {'backup': 7, 'export': 5, 'index': 6, 'mail': 3, 'sync': 4}, 'basket': [],
+          'name': 'Sam Reed', 'phone': '555-0100', 'city': 'Oslo', 'phone_bug': True, 'profile_saves': 0, 'event': '', 'archived': [], 'moves': 0,
+          'region': 'Asia', 'size': 'medium', 'ordered': '', 'plan': 'Pro', 'reason': ''}
+PAGES = {'fixture': DEFAULT, 'hard': HARD, 'harder': HARDER}
 
 
 def as_text(state):
@@ -33,6 +37,8 @@ def as_text(state):
             lines += [f'labels_{issue}={",".join(sorted(names))}' for issue, names in value.items()]
         elif key == 'webhooks':
             lines += [f'webhook={hook.get("url")} {",".join(hook.get("events", []))}' for hook in value]
+        elif key == 'priority':
+            lines += [f'priority_{job}={n}' for job, n in value.items()]
         elif isinstance(value, bool):
             lines.append(f'{key}={"true" if value else "false"}')
         elif isinstance(value, list):

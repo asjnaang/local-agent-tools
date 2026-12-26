@@ -2,7 +2,7 @@
 """Run a benchmark, compare it case by case with a reference run and fail on any regression.
 
     python3 benchmarks/record.py efficiency|traps|search [--base REF] [--no-save] [--accept REASON]
-    python3 benchmarks/record.py ask|traps-model|hard|ui|ui-hard|ui-eyes|long --model ID [--repeat N] [--against ID]
+    python3 benchmarks/record.py ask|traps-model|hard|ui|ui-hard|ui-eyes|eyes|clicks|video|long --model ID [--repeat N] [--against ID]
                                  [--max-slowdown 1.25] [--notes TEXT] [--no-save] [--accept REASON]
     python3 benchmarks/record.py show [--suite SUITE]
     python3 benchmarks/record.py compare --suite ask|traps-model|ui|ui-eyes MODEL [MODEL ...]
@@ -71,15 +71,20 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
     'ui': ('benchmarks/ui/run.py', [], 'model'),
     'ui-eyes': ('benchmarks/ui/run.py', ['--eyes'], 'model'),
     'ui-hard': ('benchmarks/ui/run.py', ['--hard', '--driver', 'web'], 'model'),
+    'eyes': ('benchmarks/eyes/run.py', [], 'model'),
+    'clicks': ('benchmarks/eyes/clicks.py', [], 'model'),
+    'video': ('benchmarks/eyes/video.py', [], 'model'),
     'long': ('benchmarks/long/run.py', [], 'model'),
     'ui-vscode': ('benchmarks/ui/run.py', ['--driver', 'vscode'], 'model'),
 }
-UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/fixture.py',
+UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/harder.html', 'benchmarks/ui/fixture.py',
             'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
 LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('bugs', 'ledger') for name in ('goal.txt', 'hidden.py')) + (
     'scripts/local-long-agent.py',)
-SUITE_FILES = {'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
+EYES_FILES = ('benchmarks/eyes/run.py', 'benchmarks/eyes/more_screens.py', 'benchmarks/eyes/shared.py')
+SUITE_FILES = {'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,
+               'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
                'ui-hard': UI_FILES, 'long': LONG_FILES,
                'search': SEARCH_FILES}  # task data a suite reads besides its script
 
@@ -247,7 +252,8 @@ def tool_regressions(result, prev, strict):
 
 PROMPT_FILES = ('scripts/ask-local.py', 'bin/llm_client.py')
 AGENT_FILES = ('scripts/local-web-agent.py', 'scripts/local-ui-agent.py', 'bin/eyes_client.py', 'bin/llm_client.py', 'bin/panel_client.py')
-SUITE_PROMPTS = {'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES, 'ui-hard': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
+SEEING = {'eyes': ('bin/eyes_client.py',), 'clicks': ('bin/eyes_client.py', 'bin/media_look.py'), 'video': ('bin/eyes_client.py', 'bin/media_watch.py')}
+SUITE_PROMPTS = {**SEEING, 'ui': AGENT_FILES, 'ui-eyes': AGENT_FILES, 'ui-vscode': AGENT_FILES, 'ui-hard': AGENT_FILES}  # the UI suite's "prompt" is the agents' code
 
 
 def weights_revision(model):
@@ -286,6 +292,8 @@ def model_config(suite, model, url, runtime):
     prompt = hashlib.sha256(b''.join((ROOT / f).read_bytes() for f in files)).hexdigest()[:10]
     config = {'prompt_hash': prompt, 'suite_hash': suite_hash(suite),
               'weights': weights_revision(model), 'runtime': runtime, **server_facts(url)}
+    if suite == 'clicks':
+        config['eyes_max_side'] = os.environ.get('AGENTIC_EYES_MAX_SIDE', '0')
     if suite == 'ui-eyes':  # screenshot size and the vision model are part of what an eyes run measures
         config['eyes_max_side'] = os.environ.get('AGENTIC_EYES_MAX_SIDE', '1280')
         config['eyes_model'] = eyes_model()
@@ -312,8 +320,8 @@ def served(model):
 
 def model_result(suite, model, repeat, url, env=None):
     runs = []
-    for i in range(repeat):
-        data, proc = run_suite(suite, env={'ASK_MODEL': model, **(env or {})}, phase=f'run {i + 1} of {repeat}')
+    for i in range(repeat):  # each run has its own seed: servers answer a repeated question from their cache, which times nothing
+        data, proc = run_suite(suite, env={'ASK_MODEL': model, 'BENCH_SEED': str(i + 1), **(env or {})}, phase=f'run {i + 1} of {repeat}')
         if proc.returncode not in (0, 1):
             print(proc.stderr[-2000:], file=sys.stderr)
             sys.exit(2)

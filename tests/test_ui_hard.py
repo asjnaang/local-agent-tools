@@ -70,6 +70,28 @@ SLIPS.update({
     'hard: numbers that do not add up': {'loaded': '0414-a'},
 })
 
+WALK.update({
+    'harder: a nearly equal build name': ["const f=document.getElementById('from');f.selectedIndex=1;f.onchange();c('Browse builds')", "c('runs/0412-b')", "put('limit',7);c('Save build setup')"],
+    'harder: a list that reorders': ["c('Queue')"] + [x for n in ('mail', 'mail', 'mail', 'sync') for x in (f"document.querySelector('[data-j={n}]').click()", .3)],
+    'harder: two sizes on other pages': ["c('Catalog')", "c('Next')", "c('Next')", "document.querySelector('[data-g=\"Walnut shelf 100 cm\"]').click()", .3, "document.querySelector('[data-g=\"Pine desk 120 cm\"]') ? 0 : c('Next')",
+                                         "document.querySelector('[data-g=\"Pine desk 120 cm\"]').click()"],
+    'harder: a save that drops a field': ["c('Profile')", "put('phone','555-0142');put('city','Bergen');c('Save profile')"],
+    'harder: a rule shown after a refusal': ["c('Events')", "put('title','Kickoff');put('people',35);put('room','Dune');put('begin','09:00');put('end','11:00');c('Create event')", "put('room','Cobalt');c('Create event')"],
+    'harder: undo the second of three': ["c('Notes')"] + [x for n in ('Budget', 'Garden', 'Holiday') for x in (f"c('Archive {n}')", .3)] + ["document.getElementById('show-archive').click()", "c('Bring back Garden')"],
+    'harder: one tab resets another': ["c('Region')", "put('where','Europe');document.getElementById('where').onchange()", .3, "put('big','large');document.getElementById('big').onchange()", .3, "c('Machine size')", "c('Place order')"],
+    'harder: offers on the way out': ["c('Plan')", "c('End plan')", "c('Continue without a break')", "put('why','Too expensive');c('End plan now')"],
+})
+SLIPS.update({
+    'harder: a nearly equal build name': {'build': 'runs/0412-b', 'limit': 30, 'build_saved': True},
+    'harder: a list that reorders': {'priority': {'backup': 7, 'export': 7, 'index': 6, 'mail': 7, 'sync': 6}},
+    'harder: two sizes on other pages': {'basket': ['Walnut shelf 100 cm', 'Pine desk 100 cm']},
+    'harder: a save that drops a field': {'profile_saves': 0},
+    'harder: a rule shown after a refusal': {'event': 'Kickoff 35 Amber 09:00-11:00'},
+    'harder: undo the second of three': {'archived': ['Budget', 'Garden'], 'moves': 4},
+    'harder: one tab resets another': {'ordered': 'small Europe'},
+    'harder: offers on the way out': {'plan': 'Pro, paused'},
+})
+
 
 def tasks():
     return [t for t in ui.load(drivers=['web']) if t.get('hard')]
@@ -90,7 +112,7 @@ class HardWebTasks(unittest.TestCase):
                 begin(task, tmp)
                 if not task.get('blocked'):  # where nothing can be finished, leaving all as it was is right
                     self.assertFalse(ui.state_ok(task, tmp), task['name'])
-                fixture.reset(tmp, {**fixture.HARD, **task['start'], **SLIPS[task['name']]})
+                fixture.reset(tmp, {**fixture.PAGES[task['page']], **task['start'], **SLIPS[task['name']]})
                 self.assertFalse(ui.state_ok(task, tmp), task['name'])
 
     @unittest.skipUnless(os.access(ui.AGENT_BROWSER, os.X_OK), 'needs agent-browser')
@@ -145,7 +167,7 @@ class HardWebTasks(unittest.TestCase):
                 finally:
                     subprocess.run([ui.AGENT_BROWSER, '--session', session, 'close'], capture_output=True, timeout=30)
                     server.shutdown()
-        with ThreadPoolExecutor(3) as pool:
+        with ThreadPoolExecutor(6) as pool:
             for name, ok, state in pool.map(walk, tasks()):
                 with self.subTest(task=name):
                     self.assertTrue(ok, state)

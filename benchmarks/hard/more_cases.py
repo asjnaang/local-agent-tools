@@ -7,6 +7,10 @@ import sqlite3
 NEW = []
 NAMES = ['Mara', 'Tariq', 'Ilse', 'Bruno', 'Yuki', 'Nadia', 'Oscar', 'Priya']
 
+# The quick set leaves out the two slowest to read: the long minutes and the disagreeing sources.
+QUICK = ('only one fault counts', 'layer switched off', 'exception to an exception', 'first in real time', 'job across a clock change', 'empty values in sql',
+         'iterators in your head', 'the caller it breaks', 'ledger with a repeat', 'tests to run', 'needle in many files', 'place in exact form')
+
 
 def case(trap):
     def add(fn):

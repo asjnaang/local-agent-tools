@@ -247,7 +247,7 @@ class ModelConfigs(unittest.TestCase):
         files = sorted(recipe.MODELS.glob('*.json'))
         self.assertGreaterEqual(len(files), 5)
         known = {'temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty', 'max_tokens',
-                 'chat_template_kwargs'}
+                 'enable_thinking', 'chat_template_kwargs'}
         for path in files:
             rec = recipe.load(path)
             self.assertIn(rec['engine'], recipe.ENGINES, path.name)

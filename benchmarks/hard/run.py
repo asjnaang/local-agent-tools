@@ -522,13 +522,15 @@ def build(seed):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--seed', type=int, default=int(os.environ.get('BENCH_SEED', 1)))
     ap.add_argument('--only', default='')
+    ap.add_argument('--quick', action='store_true', help='the 12 cases of the quick set')
+    ap.add_argument('--case-seconds', type=int, default=900, help='a case without an answer by then is a miss')
     ap.add_argument('--tier', choices=('hard', 'harder'))
     ap.add_argument('--json-out')
     ap.add_argument('--show', action='store_true', help='print the cases with their answers; asks no model')
     a = ap.parse_args()
-    cases = [c for c in build(a.seed) if a.only in c['name'] and a.tier in (None, c['tier'])]
+    cases = [c for c in build(a.seed) if a.only in c['name'] and a.tier in (None, c['tier']) and (not a.quick or c['name'] in more_cases.QUICK)]
     if a.show:
         for c in cases:
             print(f"== {c['name']}\n{c['question']}\n" + '\n'.join(f'[{n}]\n{t}' for n, t in c['files'].items())
@@ -544,13 +546,17 @@ def main():
                 (folder / name).write_text(text)
             live.item_start(c['name'])
             t = time.time()
-            run = subprocess.run([sys.executable, str(ASK), '--think', c['question'], *c['files']], cwd=folder,
-                                 capture_output=True, text=True, timeout=900, env=os.environ)
+            argv = [sys.executable, str(ASK), '--think', c['question'], *c['files']]
+            try:
+                run = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=a.case_seconds, env=os.environ)
+            except subprocess.TimeoutExpired:  # an answer nobody would wait for is a miss, not a crash of the whole run
+                run = subprocess.CompletedProcess(argv, 124, '', f'too slow: no answer in {a.case_seconds} s')
             got = answer_of(run.stdout)
             ok = run.returncode == 0 and same(got, c)
             rows.append({'name': c['name'], 'tier': c['tier'], 'kind': 'trap', 'trap': c['trap'], 'ok': ok, 'got': got,
                          'right': c['right'], 'fell_for_it': got in [plain(w) for w in c['wrong']], 'exit': run.returncode,
-                         'seconds': round(time.time() - t, 1), 'answer': (run.stdout.strip() or run.stderr.strip())[:2000]})
+                         'seconds': round(time.time() - t, 1), 'answer': (run.stdout.strip() or run.stderr.strip())[:2000],
+                         **({'error': run.stderr.strip()[-200:]} if run.returncode not in (0, 124) else {})})
             live.item_end(c['name'], 'pass' if ok else 'fail', rows[-1]['seconds'])
             print(f"{'ok  ' if ok else 'FAIL'} {rows[-1]['seconds']:>6} {c['name']}" + ('' if ok else f"  got={got!r} right={c['right']!r}"), flush=True)
     passed, seconds = sum(x['ok'] for x in rows), round(time.time() - start)

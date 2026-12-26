@@ -1,0 +1,19 @@
+{
+ "model": "unsloth/Qwen4-35B-A3B-GGUF",
+ "served_ids": [],
+ "role": "option (SIDEKICK_ENGINE=splash): screenshots, click targets and video frames",
+ "engine": "splash",
+ "engine_min": "1.9.1",
+ "checked": "2026-12-26",
+ "sources": [
+  "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+  "https://github.com/incoai/splash",
+  "https://github.com/paperniuk/splash/releases/tag/1.9.1-m1.1"
+ ],
+ "server_flags": [],
+ "request": {
+  "temperature": 0,
+  "enable_thinking": false
+ },
+ "notes": "what bin/eyes_client.py sends today: greedy and without thinking, for short answers about pictures. The card recommends sampling with thinking on; a change is a candidate like any other"
+}
