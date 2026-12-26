@@ -52,17 +52,11 @@ The agent reads short text results and one small image per check, never the fram
 the next one, because the screencast only sends a frame when the screen changes. `assemble.py` caps the encode
 at the recorded span, because ffmpeg plays the concat list's repeated last entry for its full duration.
 
-## The datasette example, measured
+## The datasette example
 
-| Run | Length | Problems | QA |
-| --- | --- | --- | --- |
-| `home-tour.cjs`, `SPEED=1` | 29.5 s | 0 | 3/3 |
-| `tour.cjs` dry, `SPEED=0.1` | 59 s wall | 0 | n/a |
-| `tour.cjs`, `SPEED=1.3` | 10:54 (3,754 frames) | 0 | 11/11 |
-
-Sample setup: a venv with hash-pinned `datasette==0.65.6` and `datasette-vega==0.7`, plus a `make_data.py` that
-writes 400 synthetic sessions and 8,506 tool calls from a fixed seed. Serve it with
-`datasette serve agent_sessions.db -m metadata.json -p 8001`.
+The tours in `examples/datasette/` expect a venv with hash-pinned `datasette==0.65.6` and `datasette-vega==0.7`, and a
+database of agent sessions that you supply. Serve it with
+`datasette serve agent_sessions.db -m metadata.json -p 8001`, or read the tours as a pattern for your own app.
 
 ## Diagnosing a bad take
 

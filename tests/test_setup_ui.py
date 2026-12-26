@@ -131,9 +131,13 @@ class InstallWrapperTests(unittest.TestCase):
             path = bindir / name
             path.write_text('#!/bin/sh\n' + body + '\n')
             path.chmod(0o755)
-        # System python3 (3.9 on a new Mac), as install.sh uses; version-manager shims would
-        # stop on a trust prompt under this fake home.
-        self.env = {**os.environ, 'HOME': str(self.home), 'NO_COLOR': '1', 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
+        # install.sh asks uv for its Python; version-manager shims would stop on a trust prompt under this fake home.
+        fake = Path(temp.name) / 'fake-uv/uv'
+        fake.parent.mkdir()
+        fake.write_text(f'#!/bin/sh\necho "{sys.executable}"\n')
+        fake.chmod(0o755)
+        self.env = {**os.environ, 'HOME': str(self.home), 'NO_COLOR': '1',
+                    'PATH': f'{fake.parent}:/usr/bin:/bin:/usr/sbin:/sbin'}
 
     def calls(self):
         log = self.home / 'calls.log'

@@ -63,7 +63,7 @@ tools send each job's own tested settings, so never pass sampling or thinking by
 `agentic-long` works on a copy, without network, and ends only when the check passes or its time is up; review the copy,
 then take the changes over. Give it a written goal and a check that covers the goal: a weak check passes weak work.
 On 64 GB, `SIDEKICK_ENGINE=splash scripts/local-sidekick.sh setup` serves one faster model for every row but pixels
-(results and limits: `docs/setups/qwen4-splash.md` in the repo); below that keep the roster's pick.
+(limits: `docs/setups/qwen4-splash.md` in the repo; results: `BENCHMARKS.md`); below that keep the roster's pick.
 Before calling a model too slow, check each engine for this exact chip, unofficial builds included.
 
 `agentic-llm models --id ID` previews a missing download; `--apply` downloads

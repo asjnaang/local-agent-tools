@@ -33,7 +33,7 @@ def runtimes():
 
 
 def plan(include_linked=False):
-    steps = {'delete': [], 'keep_edited': [], 'remove_dirs': [], 'keep_data': [], 'rules': [], 'journals': [],
+    steps = {'delete': [], 'keep_edited': [], 'remove_dirs': [], 'bytecode': [], 'keep_data': [], 'rules': [], 'journals': [],
              'owned': {}}
     owned = {}  # path -> hashes any installer recorded (a skill can be owned by two installers)
     for runtime in runtimes():
@@ -43,8 +43,10 @@ def plan(include_linked=False):
                 steps['journals'].append(str(runtime / journal))
                 for name, digest in json.loads((runtime / journal).read_text()).items():
                     owned.setdefault(name, set()).add(digest)
-        if (runtime / '.venv').is_dir() and not (runtime / '.venv').is_symlink():
-            steps['remove_dirs'].append(str(runtime / '.venv'))
+        for name in ('.venv', '.venv-new', '.venv-old'):  # the last two only after a killed upgrade
+            if (runtime / name).is_dir() and not (runtime / name).is_symlink():
+                steps['remove_dirs'].append(str(runtime / name))
+        steps['bytecode'].append(str(runtime / 'bin/__pycache__'))
         steps['keep_data'] += [str(runtime / c) for c in CACHES if (runtime / c).exists()]
     for name, digests in owned.items():
         path = Path(name)
@@ -104,6 +106,8 @@ def apply(steps):
     agent_setup.apply_rules(steps['rules'], home=HOME)
     if steps['guard']['action'] == 'remove':
         steps['guard'] = agent_setup.apply_guard(HOME, HOME / '.local/bin/agentic-guard', remove=True)
+    for name in steps['bytecode']:  # first: it would keep the emptied bin folder from being tidied
+        shutil.rmtree(name, ignore_errors=True)
     for name in list(steps['delete']):
         path = Path(name)
         # An editor or sync client may have saved over the file since plan(): keep it then.
@@ -158,4 +162,6 @@ def main():
 
 
 if __name__ == '__main__':
+    import python_floor
+    python_floor.ensure()
     sys.exit(main())

@@ -17,12 +17,20 @@ if spec.loader is not None and spec.origin and Path(spec.origin).exists():
     spec.loader.exec_module(installer)
 
 
+def fake_uv(folder, python):
+    """install.sh asks uv for its Python: this uv always answers with `python`, so no real setup runs."""
+    uv = Path(folder) / 'uv'
+    uv.write_text(f'#!/bin/sh\necho "{python}"\n')
+    uv.chmod(0o755)
+
+
 class InstallLlmTests(unittest.TestCase):
     def test_shell_wrapper_accepts_no_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
             fake_python = Path(temp) / 'python3'
             fake_python.write_text('#!/bin/sh\nexit 0\n')
             fake_python.chmod(0o755)
+            fake_uv(temp, fake_python)
             result = subprocess.run(
                 ['bash', str(ROOT / 'install.sh')],
                 env={**os.environ, 'PATH': temp + os.pathsep + os.environ['PATH']},
@@ -197,6 +205,7 @@ class InstallShellTests(unittest.TestCase):
                                    'if sys.argv[1].endswith("install_llm.py") and "--check" in sys.argv:\n'
                                    '    sys.exit(7)\n')
             fake_python.chmod(0o755)
+            fake_uv(temp, fake_python)
             env = dict(os.environ, PATH=f'{temp}:{os.environ["PATH"]}', CALL_LOG=str(log))
             result = subprocess.run(['bash', str(ROOT / 'install.sh'), '--llm',
                                      '--bin-dir', str(temp / 'bin')], env=env,
@@ -226,6 +235,7 @@ class InstallShellTests(unittest.TestCase):
                                    'with open(os.environ["CALL_LOG"], "a") as f:\n'
                                    '    f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
             fake_python.chmod(0o755)
+            fake_uv(temp, fake_python)
             env = dict(os.environ, PATH=f'{temp}:{os.environ["PATH"]}', CALL_LOG=str(log))
             subprocess.run(['bash', str(ROOT / 'install.sh'), '--check'], env=env, check=True)
             self.assertEqual(len(log.read_text().splitlines()), 1)

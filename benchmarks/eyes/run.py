@@ -21,11 +21,14 @@ import os
 import random
 import re
 import sys
-import time
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bin'))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'bin'), str(Path(__file__).resolve().parent)]
+import llm_client  # noqa: E402
+import more_screens  # noqa: E402
+from shared import run_cases  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 W, H = 1280, 800
@@ -38,8 +41,8 @@ def font_path():
     return next((path for path in FONTS if Path(path).is_file()), 'pillow-default')
 
 
-def font(size):
-    path = font_path()
+def font(size, wanted=()):
+    path = next((path for path in wanted if Path(path).is_file()), None) or font_path()
     return ImageFont.load_default(size) if path == 'pillow-default' else ImageFont.truetype(path, size)
 
 
@@ -201,8 +204,8 @@ def toast_over_button(rng):
     im, g = screen('Post editor')
     g.text((48, 120), 'Draft saved 2 minutes ago', fill='black', font=font(22))
     button(g, W - 260, H - 110, label, w=200)
-    g.rounded_rectangle([W - 560, H - 128, W - 180, H - 44], 10, fill='#111827')
-    g.text((W - 540, H - 98), 'Copied link to clipboard', fill='white', font=font(18))
+    g.rounded_rectangle([W - 595, H - 128, W - 215, H - 44], 10, fill='#111827')
+    g.text((W - 575, H - 98), 'Copied link to clipboard', fill='white', font=font(18))
     return (im, f'Is the "{label}" button partly covered by something, or fully clear? '
                 'Answer "covered" or "clear", then say what covers it if anything.',
             lambda a: re.match(r'\W*(partly |partially )?(covered|obscured|overlapped|blocked)\b', a, re.I) is not None,
@@ -262,20 +265,25 @@ CASES = [small_text, cutoff_button, disabled, error_small, checkbox, covering_di
 
 
 def build(seed):
-    """[(name, png_bytes, question, grade, rights, wrongs)], identical for the same seed and font."""
-    out = []
-    for case in CASES:
-        image, question, grade, right, wrong = case(random.Random(f'{seed}:{case.__name__}'))
+    """[(name, png_bytes or a list of them, question, grade, rights, wrongs, tier)], identical for the same seed and font."""
+    def png(image):
         buf = io.BytesIO()
         image.save(buf, 'PNG')
-        out.append((case.__name__, buf.getvalue(), question, grade, right, wrong))
+        return buf.getvalue()
+    out = []
+    harder = more_screens.cases(SimpleNamespace(screen=screen, button=button, font=font))
+    for tier, case in [('hard', c) for c in CASES] + [('harder', c) for c in harder]:
+        image, question, grade, right, wrong = case(random.Random(f'{seed}:{case.__name__}'))
+        out.append((case.__name__, [png(i) for i in image] if isinstance(image, list) else png(image), question, grade, right, wrong, tier))
     return out
 
 
 def ask(url, model, png, question):
-    body = {'model': model, 'temperature': 0, 'max_tokens': 1500, 'stream': False, 'messages': [{'role': 'user', 'content': [
-        {'type': 'text', 'text': question},
-        {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(png).decode()}}]}]}
+    images = [{'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(p).decode()}}
+              for p in (png if isinstance(png, list) else [png])]
+    body = {'model': model, 'temperature': 0, 'max_tokens': 1500, 'stream': False, 'enable_thinking': False,
+            'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': question}, *images]}]}
+    llm_client.log_request(body)
     req = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=300) as reply:
         text = json.load(reply)['choices'][0]['message'].get('content') or ''
@@ -284,45 +292,30 @@ def ask(url, model, png, question):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--seed', default='0')
+    ap.add_argument('--seed', default=os.environ.get('BENCH_SEED', '0'))
     ap.add_argument('--json-out')
     ap.add_argument('--save-images', metavar='DIR')
     ap.add_argument('--only', help='comma-separated case names')
+    ap.add_argument('--tier', choices=('hard', 'harder'))
     args = ap.parse_args(argv)
     cases = build(args.seed)
     if args.only:
         wanted = set(args.only.split(','))
         cases = [c for c in cases if c[0] in wanted]
+    cases = [c for c in cases if args.tier in (None, c[6])]
     if args.save_images:
         folder = Path(args.save_images)
         folder.mkdir(parents=True, exist_ok=True)
-        for name, png, question, *_ in cases:
-            (folder / f'{name}.png').write_bytes(png)
+        for name, png, *_ in cases:
+            for i, data in enumerate(png if isinstance(png, list) else [png]):
+                (folder / f"{name}{f'-{i + 1}' if i else ''}.png").write_bytes(data)
         print(f'{len(cases)} screens in {folder}')
         return 0
     import eyes_client
     url = eyes_client.eyes_url()
     model = os.environ.get('ASK_MODEL') or eyes_client.model(url)
-    rows, start = [], time.time()
-    for name, png, question, grade, rights, _ in cases:
-        t0 = time.time()
-        try:
-            answer = ask(url, model, png, question)
-            error = None
-        except Exception as exc:  # a server error fails the case and the run goes on
-            answer, error = '', f'{type(exc).__name__}: {exc}'[:200]
-        ok = bool(answer) and grade(answer)
-        rows.append({'name': name, 'ok': ok, 'answer': answer[:300], 'expected': rights[0],
-                     'seconds': round(time.time() - t0, 1), **({'error': error} if error else {})})
-        print(f"{'pass' if ok else 'FAIL'}  {name}: {(error or answer)[:100]!r}")
-    passed = sum(r['ok'] for r in rows)
-    seconds = round(time.time() - start, 1)
-    print(f'{passed}/{len(rows)} passed in {seconds} s ({model})')
-    if args.json_out:
-        Path(args.json_out).write_text(json.dumps({'passed': passed, 'total': len(rows), 'seconds': seconds,
-                                                   'model': model, 'seed': args.seed, 'font': font_path(),
-                                                   'cases': rows}))
-    return 0 if passed == len(rows) else 1
+    rows = [{'name': c[0], 'png': c[1], 'question': c[2], 'grade': c[3], 'right': c[4][0], 'tier': c[6]} for c in cases]
+    return run_cases('eyes', rows, lambda c: ask(url, model, c['png'], c['question']), args.json_out, args.seed, model=model, font=font_path())
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # Improvement loop
 
-The program any agent (Claude, Codex, Grok, Gemini, …) follows to make these tools better,
+The program any agent follows to make these tools better,
 after Karpathy's autoresearch: a human-owned program (this file), one read-only evaluator,
 a keep-or-revert loop, and a log of every attempt. Humans edit this file; agents edit the tools.
 

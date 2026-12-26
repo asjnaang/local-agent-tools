@@ -238,7 +238,7 @@ class Verify(unittest.TestCase):
     def test_splash_configs_send_what_the_tools_send(self):
         models = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models']
         jobs = next(m for m in models if m.get('served_id') == 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL')['jobs']
-        for job in ('ask', 'ui', 'long'):
+        for job in ('ask', 'think', 'ui', 'long'):
             self.assertEqual(recipe.load(ROOT / f'benchmarks/models/qwen4-35b-a3b-splash-{job}.json')['request'], jobs[job])
 
 
@@ -247,12 +247,17 @@ class ModelConfigs(unittest.TestCase):
         files = sorted(recipe.MODELS.glob('*.json'))
         self.assertGreaterEqual(len(files), 5)
         known = {'temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty', 'max_tokens',
-                 'chat_template_kwargs'}
+                 'enable_thinking', 'chat_template_kwargs'}
         for path in files:
             rec = recipe.load(path)
             self.assertIn(rec['engine'], recipe.ENGINES, path.name)
             self.assertTrue(all(s.startswith('https://') for s in rec['sources']), path.name)
             self.assertLessEqual(set(rec['request']), known, path.name)
+
+    def test_no_two_configs_of_one_setup_claim_the_same_suite(self):
+        claimed = [s for p in recipe.MODELS.glob('*splash*.json') for s in recipe.load(p)['suites']]
+        self.assertEqual(len(claimed), len(set(claimed)))
+        self.assertIn('hard', recipe.load(recipe.MODELS / 'qwen4-35b-a3b-splash-think.json')['suites'])  # it asks with --think
 
     def test_served_ids_point_to_one_config_each(self):
         for model, name in (('mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit:no-think', 'qwen3.6-35b-a3b-optiq-4bit.json'),

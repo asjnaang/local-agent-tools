@@ -31,6 +31,12 @@ MEDIA_PY = next((p for p in (Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.h
                              / '.venv/bin/python', ROOT / '.venv/bin/python') if p.exists()), None)
 
 
+def media_has(*modules):
+    """The media Python can import these. By exit code: Python 3.13 repeats the -c source, "ok" included, in its error."""
+    return MEDIA_PY is not None and subprocess.run([str(MEDIA_PY), '-c', 'import ' + ', '.join(modules)],
+                                                   capture_output=True).returncode == 0
+
+
 def run(argv, cwd=None, env=None):
     r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=300, env={**os.environ, **(env or {})})
     return r.stdout + r.stderr
@@ -172,7 +178,7 @@ def cases(tmp):
 
     # A real docs page (uv, MIT OR Apache-2.0): 171 KB of HTML, most of it navigation and markup.
     page = FIXTURES / 'docs-page.html'
-    if 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")']):
+    if media_has('trafilatura'):
         read, offset = [], 0
         while offset is not None and len(read) < 10:  # the whole page, in the tool's largest chunks
             out = run(media + ['web', str(page), '--chars', '12000', '--offset', str(offset)], env=menv)
@@ -183,7 +189,7 @@ def cases(tmp):
     else:
         print('trafilatura not in the agentic-media runtime: web page row skipped', file=sys.stderr)
 
-    if 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")']):
+    if media_has('markitdown', 'pptx', 'openpyxl'):
         # Without the tools an agent unzips the package and reads its XML parts.
         make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
                 'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')
@@ -265,7 +271,7 @@ def baselines(tmp):
 def web_baselines(tmp, env, media):
     """Web page against rg on the HTML."""
     page = FIXTURES / 'docs-page.html'
-    if not (shutil.which('rg') and 'ok' in run([str(MEDIA_PY), '-c', 'import trafilatura; print("ok")'])):
+    if not (shutil.which('rg') and media_has('trafilatura')):
         return
     for term, lack in (('httpx', 'code split across tags: rg finds no "uv add httpx", only fragments'),
                        ('importlib-metadata', 'no ranking, no URL citation; markup in every hit')):
@@ -277,7 +283,7 @@ def web_baselines(tmp, env, media):
 def office_baselines(tmp, env, media):
     """Office files against unzip plus rg on their XML."""
     if not (shutil.which('rg') and shutil.which('unzip')
-            and 'ok' in run([str(MEDIA_PY), '-c', 'import markitdown, pptx, openpyxl; print("ok")'])):
+            and media_has('markitdown', 'pptx', 'openpyxl')):
         return
     make = ('import sys; sys.path.insert(0, sys.argv[1]); from office_fixture import write_deck, write_workbook; '
             'write_deck(sys.argv[2]); write_workbook(sys.argv[3])')

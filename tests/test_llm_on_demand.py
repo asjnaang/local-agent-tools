@@ -206,6 +206,44 @@ class Start(unittest.TestCase):
             self.assertEqual((Path(tmp) / 'calls').read_text().split(), ['bootout', 'bootstrap'])
 
 
+class Bridge(unittest.TestCase):
+    """local-sidekick.sh bridge, with stand-ins that write down how they were called."""
+    def bridge(self, listed='{"data":[{"id":"org/m"}]}', tools=('claude',)):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fake = Path(tmp.name) / 'bin'
+        fake.mkdir()
+        for tool in ('uv', 'mlx-mcp-server', *tools):
+            (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> {tmp.name}/calls\n')
+        (fake / 'curl').write_text(f"#!/bin/sh\nprintf '%s' '{listed}'\n")
+        for tool in fake.iterdir():
+            tool.chmod(0o755)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('SIDEKICK_')}
+        run = subprocess.run(['bash', str(ROOT / 'scripts/local-sidekick.sh'), 'bridge'], capture_output=True, text=True,
+                             timeout=30, env={**clean, 'HOME': tmp.name, 'PATH': f'{fake}:/usr/bin:/bin',
+                                              'SIDEKICK_MODEL': 'org/m', 'SIDEKICK_ENGINE': 'mlx_lm',
+                                              'LOCAL_AGENT_TOOLS_ENV': str(fake / 'none')})
+        return run, (Path(tmp.name) / 'calls').read_text()
+
+    def test_the_entry_goes_where_claude_code_reads_it(self):
+        run, calls = self.bridge()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('claude mcp add --scope user local-llm -e MLX_BASE_URL=http://127.0.0.1:8080 '
+                      '-e MLX_DEFAULT_MODEL=org/m', calls)
+        self.assertNotIn('mlx-mcp-server install', calls)  # it writes settings.json, which holds no MCP servers
+
+    def test_a_running_server_without_that_model_is_an_error(self):
+        run, _ = self.bridge('{"data":[{"id":"org/m-old"}]}')
+        self.assertEqual(run.returncode, 1)
+        self.assertIn('does not serve org/m', run.stderr)
+
+    def test_a_stopped_server_or_no_claude_code_is_not_an_error(self):
+        self.assertEqual(self.bridge(listed='')[0].returncode, 0)
+        run, _ = self.bridge(tools=())
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('MLX_DEFAULT_MODEL=org/m', run.stdout)
+
+
 class SplashEngine(unittest.TestCase):
     """SIDEKICK_ENGINE=splash scripts/local-sidekick.sh start, with stand-ins for launchctl, curl and splash."""
     def start(self, tools=('splash',), downloaded=True, settings='', **env):

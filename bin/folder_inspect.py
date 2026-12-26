@@ -3,7 +3,7 @@
 Git hooks and command-valued git config in a copied or zipped .git, agent settings hooks and MCP servers, a
 devcontainer initializeCommand, hidden Unicode in agent instruction files, and code that runs a decoded payload.
 Reads files only: nothing in DIR is run, imported or sourced, and links out of DIR are not followed. Stdlib,
-Python 3.9. Kept out of agentic_guard.py so the read hook, which runs before every file read, loads no more code.
+Kept out of agentic_guard.py so the read hook, which runs before every file read, loads no more code.
 """
 import json
 import os

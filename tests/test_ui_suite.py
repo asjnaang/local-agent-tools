@@ -104,7 +104,7 @@ class UISuiteTests(unittest.TestCase):
         for task in ui.load():
             with self.subTest(task=task['name']):
                 self.assertIn(task['driver'], ui.RUNNERS)
-                self.assertIn(task['tier'], ('simple', 'medium', 'hard'))
+                self.assertIn(task['tier'], ('simple', 'medium', 'hard', 'harder'))
                 need = {'web': ('state',) if task.get('hard') else ('state', 'solution'), 'mac': ('expect', 'bundle_id'), 'vscode': ('file', 'contains')}
                 for key in need[task['driver']]:
                     self.assertIn(key, task)

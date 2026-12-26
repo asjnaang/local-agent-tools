@@ -8,7 +8,6 @@
 Every local model server that answers is tested (scripts/local-sidekick.sh, LM Studio, Ollama). To compare two
 sidekick engines, run it once with each. Shows passes, time and the lowest free memory seen. Downloads nothing,
 starts no service of its own and changes no setting. A gap of one or two tasks between two runs is noise.
-Python 3.9 compatible.
 """
 import argparse
 import json

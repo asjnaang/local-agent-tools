@@ -1,8 +1,8 @@
 # computer-use
 
-Visible local Codex Computer Use stand-in for this repo. Native GUI goes
-through **Cua Driver**. This package is the CLI, trials folder, tests, and
-connect helper. It does not vendor a second MCP next to `cua-driver`.
+Lets any agent use native Mac apps: read a window, click its controls, check
+the result, through **Cua Driver**. This package is the CLI, trials folder,
+tests, and connect helper. It does not vendor a second MCP next to `cua-driver`.
 
 | Piece | Path |
 | --- | --- |
@@ -16,18 +16,18 @@ connect helper. It does not vendor a second MCP next to `cua-driver`.
 ```sh
 python3 computer-use/cli.py doctor
 python3 computer-use/cli.py status
-python3 computer-use/cli.py connect            # plan only
-python3 computer-use/cli.py connect --apply --client grok
+python3 computer-use/cli.py connect            # plan only, for the agents found here
+python3 computer-use/cli.py connect --apply --client NAME   # claude, codex or grok
 python3 computer-use/cli.py call list_windows '{"app":"Code"}'
 python3 computer-use/cli.py wait-unlock --timeout 120 --pid PID --window-id WID
 python3 computer-use/cli.py trial-dir
 ```
 
-Grok MCP: omit named `session` labels (`start_session` is unavailable on that
-transport). `wait-unlock` polls until AX is not `screen_locked`; screenshots
+If your agent's MCP client has no `start_session`, omit named `session` labels. `wait-unlock` polls until AX is not `screen_locked`; screenshots
 still work while locked. Keep the display awake with `caffeinate -d` during a
 playthrough. Do not type the lock-screen password.
 
-`connect --apply --client grok` writes `[mcp_servers.cua-driver]` into
-`~/.grok/config.toml` when that block is missing. Claude and Codex still use
-`cua-driver connect --client …`.
+`connect --apply` runs `cua-driver connect --client NAME` where the driver supports
+the agent (Claude, Codex); for Grok it adds `[mcp_servers.cua-driver]` to
+`~/.grok/config.toml` when that block is missing. Any other agent: register the stdio
+server `cua-driver mcp` in its MCP settings.

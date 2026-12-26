@@ -1,6 +1,6 @@
 """Plain-language output for install.sh. Reads installer JSON on stdin; prints a short summary.
 
-Runs on the system python3 (3.9 on a new Mac), so keep it 3.9-compatible and stdlib-only.
+Stdlib only, so setup can use it before any package is installed.
 
     setup_ui.py style KIND TEXT        print TEXT as a header/ok/note/dim line
     setup_ui.py installed|preflight    summarize bin/install_runtime.py JSON

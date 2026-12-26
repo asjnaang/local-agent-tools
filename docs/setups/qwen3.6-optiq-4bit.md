@@ -1,8 +1,12 @@
 # The reference setup: Qwen3.6-35B-A3B OptiQ 4-bit
 
-What the local agents run on a 64 GB Mac as of 2026-12-25, exact enough to rebuild it years later. Use it to go back
+What the local agents run by default, exact enough to rebuild it later. Use it to go back
 after trying another default, or to give a new model a fair opponent. The layers are those of the
 [learn guide](../learn/README.md).
+
+This record keeps the exact versions that were measured, so it falls behind on updates by design. Rebuild it to compare,
+not for daily use. Three of its packages have published security advisories: filelock 4.2.12 (fixed in 4.3.0),
+pypdf 7.1.1 (7.2.0) and transformers 5.12.1 (5.25.0).
 
 Two files belong to it: [the package lock](qwen3.6-optiq-4bit.lock) (every package of the engine, with hashes) and
 [the weight checksums](qwen3.6-optiq-4bit.sha256).
@@ -40,7 +44,7 @@ What the engine chooses when no flag is given, read from its log:
 | --- | --- |
 | Draft depth (MTP) | 2 |
 | Conversation cache (KV) | 16-bit floats. The `kv_config.json` in the weights is **not** used |
-| Context | a cap that follows free memory (178,176 and 260,096 tokens were seen) |
+| Context | a cap that follows free memory |
 | Parallel requests | 8 decoding, 2 reading prompts; fewer when memory is short |
 | Saved prompts | 4 GB, from the flag. The log prints the engine's own default (9.60 GB); ignore that line |
 
@@ -119,7 +123,7 @@ A package index or a model page can disappear. Before you make another model the
   ```
 
 Use `pip wheel`, not `pip download`: `pygame` has no ready-made package for Python 3.14, and its source cannot be built
-without a network. This offline install was tried on 2026-12-25 and gave the same 72 packages.
+without a network.
 
 A later macOS can still break an old MLX. If the engine no longer starts, use the oldest newer MLX that does, and run the
 suites before trusting it: that is a new setup, not this one.

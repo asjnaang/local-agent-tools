@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402
+import python_floor  # noqa: E402
 MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py', 'llm_context.py')
 SKILLS = ('local-llm', 'local-compact', 'local-compact-test')
 
@@ -67,9 +68,7 @@ def check_prerequisites():
 def build_llm_runtime(runtime):
     venv = runtime / '.venv'
     python = venv / 'bin/python'
-    subprocess.run(['uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(venv)], check=True)  # uv fetches 3.12 if needed
-    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python),
-                    str(ROOT / 'requirements-llm.lock')], check=True)
+    python_floor.build_env(venv, [ROOT / 'requirements-llm.lock'])  # uv fetches 3.13 if needed
 
 
 def main():
@@ -110,12 +109,8 @@ def main():
     harnesses.mirror(assets, skillsdir, Path.home())
     python = runtime / '.venv/bin/python'
     launcher = bindir / 'agentic-llm'
-    # The launcher always selects its managed runtime to match the exec'd venv.
-    body = ('#!/usr/bin/env python3\nimport os, sys\n'
-            + 'os.environ["AGENTIC_LLM_HOME"] = ' + repr(str(runtime)) + '\n'
-            + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
-            + repr(str(runtime / 'bin/llm.py')) + '] + sys.argv[1:])\n').encode()
-    assets[launcher] = body
+    # The launcher always selects its managed runtime to match its Python environment.
+    assets[launcher] = python_floor.launcher(python, [runtime / 'bin/llm.py'], env=[('AGENTIC_LLM_HOME', runtime, False)])
     media_runtime_dir = Path(os.environ.get('AGENTIC_MEDIA_HOME') or Path.home() / '.local/share/agentic-media').expanduser()
     sibling = manifest(media_runtime_dir) if (media_runtime_dir / 'installed-files.json').is_file() else {}
     current, identical_unowned = {}, []
@@ -167,5 +162,6 @@ def main():
 
 
 if __name__ == '__main__':
+    python_floor.ensure()
     import install_lock  # one install, repair or uninstall at a time
     install_lock.run_locked(main, sys.argv[1:])

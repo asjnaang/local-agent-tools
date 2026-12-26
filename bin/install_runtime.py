@@ -14,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
+import python_floor  # noqa: E402  (Python 3.13: launchers and environments)
 import harnesses  # noqa: E402  (one table of where each agent reads rules and skills)
 import toolbox  # noqa: E402  (catalog of optional Python packages and their locks)
 SKILLS = harnesses.SKILLS
@@ -30,7 +31,7 @@ def command_line_tools():
 def check_prerequisites():
     """Hard requirements only, each with its fix. Apple Silicon Mac: Apple's Command Line Tools and
     uv. Linux: uv; the core tools are plain Python, and the Mac-only parts (on-device OCR, the MLX
-    model runtime) are skipped. Python 3.12 is not a prerequisite: uv provides it if it is missing."""
+    model runtime) are skipped. Python 3.13 is not a prerequisite: uv provides it if it is missing."""
     system = platform.system()
     mac = system == 'Darwin' and platform.machine() == 'arm64'
     if not mac and system != 'Linux':
@@ -67,7 +68,7 @@ def installed_extra_locks(python):
 
 
 def build_runtime(runtime):
-    """Python environment (uv fetches Python 3.12 if needed) plus the OCR adapter when supported.
+    """Python environment (uv fetches Python 3.13 if needed) plus the OCR adapter when supported.
     Returns (native bytes or None, OCR note)."""
     native, note = None, ''
     supported, note = ocr_support()
@@ -81,9 +82,10 @@ def build_runtime(runtime):
             else:
                 native = built.read_bytes()
     python = runtime / '.venv/bin/python'
-    subprocess.run(['uv', 'venv', '--quiet', '--allow-existing', '--python', '3.12', str(runtime / '.venv')], check=True)
+    python_floor.recover_env(runtime / '.venv')
+    # Ask the environment as it is now: after a move to another Python version its extras no longer show.
     locks = [ROOT / 'requirements.lock', *installed_extra_locks(python)]
-    subprocess.run(['uv', 'pip', 'sync', '--quiet', '--require-hashes', '--python', str(python), *map(str, locks)], check=True)
+    python_floor.build_env(runtime / '.venv', locks)
     return native, note
 
 
@@ -175,28 +177,15 @@ def main():
     native = runtime / 'bin/native-vision'
     launcher = bindir / 'agentic-media'
     python = runtime / '.venv/bin/python'
-    # Use Python literals and argv arrays: paths never become shell commands.
-    body = ('#!/usr/bin/env python3\nimport os, sys\n'
-            + 'if not os.environ.get("AGENTIC_MEDIA_HOME"):\n'
-            + '    os.environ["AGENTIC_MEDIA_HOME"] = ' + repr(str(runtime)) + '\n'
-            + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
-            + repr(str(runtime / 'bin/media.py')) + '] + sys.argv[1:])\n').encode()
-    assets[launcher] = body
+    media_home = ('AGENTIC_MEDIA_HOME', runtime, True)
+    assets[launcher] = python_floor.launcher(python, [runtime / 'bin/media.py'], env=[media_home])
     tools_launcher = bindir / 'agentic-tools'
-    tools_body = ('#!/usr/bin/env python3\nimport os, sys\n'
-                  + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
-                  + repr(str(runtime / 'bin/toolbox.py')) + ', "--data-dir", '
-                  + repr(str(skillsdir / 'local-agent-tools/references'))
-                  + '] + sys.argv[1:])\n').encode()
-    assets[tools_launcher] = tools_body
+    assets[tools_launcher] = python_floor.launcher(
+        python, [runtime / 'bin/toolbox.py', '--data-dir', skillsdir / 'local-agent-tools/references'])
     changelog_launcher = bindir / 'agentic-changelog'
     changelog_script = skillsdir / 'changelog' / 'changelog.py'
-    # Stdlib only. Do not route this through the media virtual environment.
-    changelog_body = ('#!/usr/bin/env python3\nimport os, sys\n'
-                      + 'os.execv(sys.executable, [sys.executable, '
-                      + repr(str(changelog_script)) + '] + sys.argv[1:])\n').encode()
-    assets[changelog_launcher] = changelog_body
-    # Stdlib context tools: system Python, so they work without the media venv.
+    assets[changelog_launcher] = python_floor.launcher(python, [changelog_script], stdlib=True)
+    # Stdlib context tools: they still start, on another Python, when the media environment is gone.
     context_launchers = []
     for command, module in (('agentic-run', 'agentic_run.py'), ('agentic-code', 'agentic_code.py'),
                             ('agentic-usage', 'agentic_usage.py'), ('agent-usage', 'agentic_usage.py'),
@@ -206,25 +195,21 @@ def main():
                             ('agentic-scout', 'model_scout.py')):
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
         context_launcher = bindir / command
-        readiness_paths = (
-            'os.environ.setdefault("AGENTIC_MEDIA_HOME", ' + repr(str(runtime)) + ')\n'
-            'os.environ["AGENTIC_READY_BIN_DIR"] = ' + repr(str(bindir)) + '\n'
-            'os.environ["AGENTIC_READY_SKILLS_DIR"] = ' + repr(str(skillsdir)) + '\n'
-        ) if command == 'agentic-ready' else ''
-        assets[context_launcher] = ('#!/usr/bin/env python3\nimport os, sys\n'
-                                    + readiness_paths
-                                    + 'os.execv(sys.executable, [sys.executable, '
-                                    + repr(str(runtime / 'bin' / module)) + '] + sys.argv[1:])\n').encode()
+        env = [media_home, ('AGENTIC_READY_BIN_DIR', bindir, False),
+               ('AGENTIC_READY_SKILLS_DIR', skillsdir, False)] if command == 'agentic-ready' else ()
+        assets[context_launcher] = python_floor.launcher(python, [runtime / 'bin' / module], env=env, stdlib=True,
+                                                                 # Runs before every file read: skip the package folders it never uses.
+                                                                 options=('-S',) if command == 'agentic-guard' else ())
         context_launchers.append(context_launcher)
     # The checkup runs the benchmarks, which live in this checkout (fixtures included), and writes its
     # report to the checkout's gitignored temp/benchmarks/: the launcher points back here.
     checkup = bindir / 'agentic-checkup'
-    assets[checkup] = ('#!/usr/bin/env python3\nimport os, sys\n'
-                       + 'script = ' + repr(str(ROOT / 'benchmarks/checkup.py')) + '\n'
-                       + 'if not os.path.isfile(script):\n'
-                       + '    sys.exit("agentic-checkup: the local-agent-tools checkout moved; run ./install.sh from it again")\n'
-                       + 'os.execv(sys.executable, [sys.executable, script] + sys.argv[1:])\n').encode()
+    script = ROOT / 'benchmarks/checkup.py'
+    assets[checkup] = python_floor.launcher(python, [script], stdlib=True).replace(
+        b'exec ', b'[ -f ' + shlex.quote(str(script)).encode() + b' ] || { echo "agentic-checkup: the local-agent-tools '
+        b'checkout moved; run ./install.sh from it again" >&2; exit 1; }\nexec ')
     context_launchers.append(checkup)
+    assets[runtime / 'bin/python_floor.py'] = (ROOT / 'bin/python_floor.py').read_bytes()  # agentic-leaks, agentic-ready
     assets[runtime / 'bin/harnesses.py'] = (ROOT / 'bin/harnesses.py').read_bytes()  # agent-setup check
     assets[runtime / 'bin/folder_inspect.py'] = (ROOT / 'bin/folder_inspect.py').read_bytes()  # agentic-guard inspect
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
@@ -235,10 +220,7 @@ def main():
     assets[runtime / 'rules/local-agent-tools.md'] = (ROOT / 'rules/local-agent-tools.md').read_bytes()  # agent-setup rules
     assets[runtime / 'bin/computer_use.py'] = (ROOT / 'computer-use/cli.py').read_bytes()
     cu_launcher = bindir / 'computer-use'
-    cu_body = ('#!/usr/bin/env python3\nimport os, sys\n'
-               + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
-               + repr(str(runtime / 'bin/computer_use.py')) + '] + sys.argv[1:])\n').encode()
-    assets[cu_launcher] = cu_body
+    assets[cu_launcher] = python_floor.launcher(python, [runtime / 'bin/computer_use.py'])
     # UI agents and the option sweep: recipes call these by command name from any project. They run
     # in the media Python with the loopback-only local-model client they import (bin/ next to scripts/).
     for module in ('llm_client.py', 'llm_roster.py', 'llm_common.py', 'install_lock.py', 'eyes_client.py', 'panel_client.py'):
@@ -251,9 +233,7 @@ def main():
                             ('agentic-ui-agent', 'local-ui-agent.py'), ('agentic-long', 'local-long-agent.py'),
                             ('agentic-challenge', 'local-challenge.py')):
         assets[runtime / 'scripts' / script] = (ROOT / 'scripts' / script).read_bytes()
-        assets[bindir / command] = ('#!/usr/bin/env python3\nimport os, sys\n'
-                                    + 'os.execv(' + repr(str(python)) + ', [' + repr(str(python)) + ', '
-                                    + repr(str(runtime / 'scripts' / script)) + '] + sys.argv[1:])\n').encode()
+        assets[bindir / command] = python_floor.launcher(python, [runtime / 'scripts' / script])
         executables.append(bindir / command)
     for name in SKILLS:
         workflow = (ROOT / 'skills' / name / 'SKILL.md').read_text()
@@ -361,5 +341,6 @@ def main():
 
 
 if __name__ == '__main__':
+    python_floor.ensure()
     import install_lock  # one install, repair or uninstall at a time
     install_lock.run_locked(main, sys.argv[1:])

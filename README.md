@@ -39,55 +39,23 @@ You keep asking your agent the same questions. Behind the scenes, it reads far l
 
 ## Measured, not promised
 
-**96.1% fewer tokens across nine everyday tasks, with every required fact kept.**
+**96.1% fewer tokens across nine everyday tasks, with every required fact kept.** Four of them:
 
 | Task | Without the tools | With the tools | Saved |
 | --- | ---: | ---: | ---: |
 | Failing test run, 1,500 tests | 18,413 | 143 | 99.2% |
 | Find one function in a 1,694-line file | 22,360 | 154 | 99.3% |
-| Map a large file before editing | 22,360 | 551 | 97.5% |
-| Find every caller of a function across a 42-file repo | 2,011 | 813 | 59.5% |
-| Find one function's change in a 40-file diff | 10,262 | 3,547 | 65.4% |
-| Check one dashboard card visually: card, not viewport (estimate) | 1,228 | 64 | 94.7% |
-| Read one job's matrix from a 635-line CI workflow | 124 | 23 | 81.4% |
 | Answer one question from a 120-page PDF | 68,989 | 127 | 99.8% |
 | Read one panel of a Retina screenshot (estimate) | 2,045 | 320 | 84.3% |
-| **All tasks** | **147,792** | **5,742** | **96.1%** |
+| **All nine tasks** | **147,792** | **5,742** | **96.1%** |
+
+[BENCHMARKS.md](BENCHMARKS.md) has every task, how it is counted, and how the local models did on a 64 GB and a
+36 GB Mac. Your own savings depend on your tasks and your agent.
 
 **Where does your setup stand?** After installing, run `agentic-checkup` (about a minute). It runs these
 benchmarks on your machine, reads its memory, disk, models and helper tools, and opens a report with
 suggestions for that hardware, such as which local model your RAM suits or which helper would turn a
 lost row into a saving. The report stays in the checkout's gitignored `temp/benchmarks/`; nothing is uploaded.
-
-Run the table alone in under a minute: `python3 benchmarks/savings.py`. "Without" is what the agent
-would read otherwise: the whole log, file, PDF text or screenshot, or for callers the cheaper of two
-text routes: every hit of a call regex (`rg -n '\bNAME\s*\('`) plus the lines read to tell a call from
-the same text in a string or comment, or the regex with three lines of context (`rg -n -B3`). Text tokens are characters/4;
-the screenshot rows use Anthropic's published image-token estimate (the dashboard row needs agent-browser and Chrome and is
-left out without them). A task that drops a required
-fact counts as no saving. Your own savings depend on your tasks and your agent.
-
-In dollars: `python3 benchmarks/cost.py estimate` prices the same tasks at Anthropic's published API
-prices (the date read is in the script), taking each tool output as written to the prompt cache once and
-re-read on 10 later requests (`--turns-after N`, `--model sonnet-5.5`). `cost.py sessions` prices your
-own recorded Claude Code sessions, and `cost.py live --budget 5` runs the tasks with and without the
-tools for pass rate, turns and dollars per task (it spends money and needs an API key; `--dry-run` first).
-
-Optional profiles add rows, not to the total above (the script counts them in its own total once they are installed) (`agentic-tools install --profile web --apply`,
-`--profile office`). For the office files the gain is correctness, not tokens:
-
-| Task | Whole file | Narrowest manual route | With the tools |
-| --- | ---: | ---: | ---: |
-| Read a whole docs page (171 KB of HTML) | 42,733 | 42,733 (the whole page is the task) | 7,067 |
-| Answer one question from a 40-slide deck | 31,248 | 14 | 72 + slide cited |
-| Find one row in a 3-sheet, 800-row workbook | 43,443 | 65 | 239 + sheet cited |
-
-"Whole file" is the page's HTML or the package's XML. The narrowest manual route already knows the term
-and the file: `unzip -p` then `rg -o` for the office files. It reads fewer tokens there, but returns both
-SKU-7 prices (10.5 and a hidden sheet's 99.25) with nothing to tell them apart; the tools cite the slide or
-sheet and mark the hidden one. On the web page, `rg -n -C2` on the HTML reads 5,599 tokens against the
-tool's 262 for a common term and 147 against 256 for a rare one, and finds no `uv add httpx` where the
-HTML splits that code across tags.
 
 **No silent regressions.** Every change runs a benchmark that fails if a tool drops a single
 fact or returns more tokens than before; a trade-off passes only with a recorded, reviewed reason.
@@ -137,8 +105,8 @@ upload your files. To remove it, run `./install.sh --uninstall`.
 <details>
 <summary><b>What setup changes, options, updates</b></summary>
 
-You don't need to install Python: uv provides Python 3.12 for the tools (into `~/.local/share/uv`)
-if you don't have it. Setup reports native OCR separately so you can still use the
+You don't need to install Python: uv provides Python 3.13 for the tools (into `~/.local/share/uv`)
+if you don't have it, and the Python that came with macOS is neither used nor changed. Setup reports native OCR separately so you can still use the
 core tools when your macOS version or SDK lacks it.
 
 Prefer to approve each step? `./install.sh --interactive` walks through up to 3 short steps, says
@@ -307,7 +275,7 @@ loopback. Some tools support explicit remote opt-in via `LOCAL_LLM_ALLOW_REMOTE=
   `agentic-ask "question" FILE...` answers from files with `file:line` citations.
 - **One faster model for everything (optional, 64 GB):** `SIDEKICK_ENGINE=splash scripts/local-sidekick.sh setup` serves
   Qwen4-35B 4-bit on the [Splash](https://github.com/incoai/splash) engine with separate, tested settings for `ask-local`,
-  the UI agents and long tasks ([setup and results](docs/setups/qwen4-splash.md)). You install Splash yourself; the
+  the UI agents and long tasks ([setup](docs/setups/qwen4-splash.md), [results](BENCHMARKS.md#local-models)). You install Splash yourself; the
   model is a 37 GB download. `scripts/local-sidekick.sh start` goes back to the default.
 - **Which model suits the UI agents on your Mac?** `python3 benchmarks/ui/compare.py` runs the same UI tasks through each
   local model server that answers and shows passes, time and the lowest free memory.

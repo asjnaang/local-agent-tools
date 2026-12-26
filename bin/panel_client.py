@@ -4,7 +4,7 @@
 A VS Code extension's panel is a cross-origin frame with its own debugging target. agent-browser lists it only as
 "Iframe" and always attaches to the window, so this talks to the target directly: controls come from its
 accessibility tree, clicks are real mouse events in the window at the control's place, text and keys go to the panel.
-Loopback only, standard library only, Python 3.9."""
+Loopback only, standard library only."""
 from __future__ import annotations
 
 import base64

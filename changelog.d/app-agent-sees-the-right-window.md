@@ -1,2 +1,0 @@
-- `agentic-ui-agent mac` works in the app's largest window. It took the first one listed, and Android Studio sometimes lists a small untitled window first, so the model saw only the menus.
-- `agentic-ui-agent` tells the model when a scroll moved nothing and refuses the same scroll again, instead of letting it use up its steps. It sends up to 120 elements (80 before) and says how many are left out.
