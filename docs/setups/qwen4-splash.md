@@ -73,7 +73,7 @@ From 36 GB up to 63 GB, `scripts/local-sidekick.sh` serves a smaller build (`bin
 | Weights | `UD-Q4_K_XL`, 36.2 GB | `UD-IQ4_XS`, 32.0 GB, same revision |
 | Context | 64K | 32K |
 | Memory cap | none | `--max-memory 24G` |
-| Jobs | ask, think, UI, long | ask, think, UI; `agentic-long` refuses with the reason |
+| Jobs | ask, think, UI, long | the same; long jobs keep a shorter history and send 8000-token replies |
 
 ```text
 9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832  Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
@@ -81,6 +81,8 @@ From 36 GB up to 63 GB, `scripts/local-sidekick.sh` serves a smaller build (`bin
 ```
 
 It uses about 33 GB at its peak, so close other model apps (LM Studio, oMLX) first.
+Long jobs use the most memory: quit Android emulators and virtual machines too. Give `agentic-long` a check command, because the
+model does not always say when it is done.
 
 ## Limits
 
