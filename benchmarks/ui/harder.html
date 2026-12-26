@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop office</title>
+<style>
+body{font:15px/1.4 -apple-system,system-ui,sans-serif;margin:0;color:#1d1d1f}header,main{padding:12px 20px}main{max-width:860px}
+[role=tablist] button[aria-selected=true]{font-weight:600}label{display:block;margin:8px 0}table{border-collapse:collapse}
+td,th{border-bottom:1px solid #ddd;padding:4px 10px;text-align:left}[hidden]{display:none}
+.veil{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center}.veil>div{background:#fff;padding:18px;max-width:440px}
+#toast{position:fixed;left:20px;bottom:20px;background:#222;color:#fff;padding:10px 14px}#toast:empty{display:none}
+</style></head><body>
+<header><h1>Workshop office</h1></header>
+<main><div role="tablist" aria-label="Sections"></div>
+<section id="builds"><h2>Builds</h2>
+<label>Start from <select id="from"><option>a fresh folder</option><option>an earlier build</option></select></label>
+<div id="earlier" hidden><p>Earlier build: <span id="picked">none</span></p><button id="browse">Browse builds</button><div id="build-list"></div></div>
+<label>Limit in minutes <input id="limit" type="number"></label><button id="save-build">Save build setup</button></section>
+<section id="queue" hidden><h2>Queue</h2><p>The job with the highest priority is on top.</p><div id="jobs"></div></section>
+<section id="catalog" hidden><h2>Catalog</h2><div id="goods"></div><p id="pages"></p><p>Basket: <span id="basket"></span></p></section>
+<section id="profile" hidden><h2>Profile</h2><label>Name <input id="name"></label><label>Phone <input id="phone"></label><label>City <input id="city"></label>
+<button id="save-profile">Save profile</button></section>
+<section id="events" hidden><h2>New event</h2><label>Title <input id="title"></label><label>People <input id="people" type="number"></label>
+<label>Room <select id="room"><option>choose a room</option><option>Amber</option><option>Birch</option><option>Cobalt</option><option>Dune</option></select></label>
+<label>From <select id="begin"></select></label><label>To <select id="end"></select></label><p>If a room is too small, the form tells you the seats of every room.</p><p id="problem" role="alert"></p><button id="create">Create event</button></section>
+<section id="notes" hidden><h2>Notes</h2><div id="note-list"></div><button id="show-archive">Archive</button><div id="archive-list"></div></section>
+<section id="region" hidden><h2>Region</h2><label>Region <select id="where"><option>Asia</option><option>Europe</option><option>Africa</option></select></label></section>
+<section id="size" hidden><h2>Machine size</h2><label>Size <select id="big"><option>small</option><option>medium</option><option>large</option></select></label>
+<p id="summary"></p><button id="order">Place order</button></section>
+<section id="plan" hidden><h2>Plan</h2><p id="plan-now"></p><button id="end-plan">End plan</button></section>
+</main><div id="layer"></div><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $ = id => document.getElementById(id), TABS = ['builds', 'queue', 'catalog', 'profile', 'events', 'notes', 'region', 'size', 'plan'];
+const BUILDS = ['runs/0412-6', 'runs/0412-b', 'runs/0412-b-old', 'runs/0421-b', 'runs/0412-d'], SEATS = {Amber: 90, Birch: 20, Cobalt: 40, Dune: 32};
+const KINDS = ['Oak shelf', 'Walnut shelf', 'Pine shelf', 'Oak desk', 'Walnut desk', 'Pine desk'], SIZES = [60, 80, 90, 100, 120, 140];
+const GOODS = SIZES.flatMap(n => KINDS.map(k => `${k} ${n} cm`));
+let s = {}, page = 0, timer, picked = '';
+async function keep(patch) { Object.assign(s, patch); await fetch('/api/state', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(s)}); }
+function toast(text, seconds = 8) { clearTimeout(timer); $('toast').textContent = text; timer = setTimeout(() => { $('toast').textContent = ''; }, seconds * 1000); }
+function show(p) { document.querySelectorAll('[role=tab]').forEach(t => t.setAttribute('aria-selected', t.dataset.p === p)); TABS.forEach(t => { $(t).hidden = t !== p; }); }
+function modal(label, body, buttons) { const v = document.createElement('div'); v.className = 'veil'; v.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${label}"><h2>${label}</h2>${body}</div>`;
+  for (const [name, fn] of buttons) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { if (!fn || fn(v) !== false) v.remove(); }; v.firstChild.append(b, ' '); }
+  $('layer').append(v); }
+function queue() { const names = Object.keys(s.priority).sort((a, b) => s.priority[b] - s.priority[a] || a.localeCompare(b));
+  $('jobs').innerHTML = '<table><tr><th>Job</th><th>Priority</th><th></th></tr>' + names.map(n => `<tr><td>${n}</td><td>${s.priority[n]}</td><td><button data-j="${n}">Raise</button></td></tr>`).join('') + '</table>';
+  document.querySelectorAll('[data-j]').forEach(b => b.onclick = async () => { const n = b.dataset.j; await keep({priority: {...s.priority, [n]: s.priority[n] + 2}}); queue(); }); }
+function catalog() { $('goods').innerHTML = GOODS.slice(page * 9, page * 9 + 9).map(n => `<p>${n} <button aria-label="Add ${n}" data-g="${n}">Add</button></p>`).join('');
+  $('pages').innerHTML = `Page ${page + 1} of 4 <button id="prev" ${page ? '' : 'disabled'}>Previous</button> <button id="next" ${page < 3 ? '' : 'disabled'}>Next</button>`;
+  $('prev').onclick = () => { page--; catalog(); }; $('next').onclick = () => { page++; catalog(); }; $('basket').innerHTML = s.basket.map((n, i) => `${n} <button aria-label="Take out ${n}" data-t="${i}">Take out</button>`).join(', ') || 'empty';
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => { await keep({basket: s.basket.filter((_, i) => i !== Number(b.dataset.t))}); catalog(); });
+  document.querySelectorAll('[data-g]').forEach(b => b.onclick = async () => { await keep({basket: [...s.basket, b.dataset.g]}); catalog(); toast('Added'); }); }
+function notes(open) { const all = ['Budget', 'Garden', 'Holiday', 'Recipes'];
+  $('note-list').innerHTML = all.filter(n => !s.archived.includes(n)).map(n => `<p>${n} <button aria-label="Archive ${n}" data-n="${n}">Archive</button></p>`).join('');
+  document.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { await keep({archived: [...s.archived, b.dataset.n], moves: s.moves + 1}); notes(); toast(`${b.dataset.n} archived`); });
+  $('archive-list').innerHTML = !open ? '' : '<h3>Archived notes</h3><button id="all-back">Bring all back</button>' + s.archived.map(n => `<p>${n} <button aria-label="Bring back ${n}" data-b="${n}">Bring back</button></p>`).join('');
+  if (open) { $('all-back').onclick = async () => { await keep({archived: [], moves: s.moves + 1}); notes(true); };
+    document.querySelectorAll('[data-b]').forEach(b => b.onclick = async () => { await keep({archived: s.archived.filter(n => n !== b.dataset.b), moves: s.moves + 1}); notes(true); }); } }
+function draw() { $('limit').value = s.limit; $('name').value = s.name; $('phone').value = s.phone; $('city').value = s.city; $('where').value = s.region; $('big').value = s.size;
+  $('summary').textContent = `Order: one ${s.size} machine in ${s.region}`; $('plan-now').textContent = `Your plan: ${s.plan}`; queue(); catalog(); notes(); }
+document.querySelector('[role=tablist]').innerHTML = TABS.map((t, i) => `<button role="tab" data-p="${t}" aria-selected="${!i}">${{size: 'Machine size'}[t] || t[0].toUpperCase() + t.slice(1)}</button>`).join('');
+document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => show(t.dataset.p));
+for (const id of ['begin', 'end']) $(id).innerHTML = Array.from({length: 10}, (_, i) => `<option>${String(i + 8).padStart(2, '0')}:00</option>`).join('');
+$('from').onchange = () => { $('earlier').hidden = $('from').selectedIndex === 0; };
+$('browse').onclick = () => { $('build-list').innerHTML = '<div role="dialog" aria-label="Browse builds">' + BUILDS.map(b => `<p><button data-r="${b}">${b}</button></p>`).join('') + '</div>';
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { picked = b.dataset.r; $('picked').textContent = picked; $('build-list').textContent = ''; $('limit').value = 30; toast('The limit was taken over from that build'); }); };
+$('save-build').onclick = async () => { const old = $('from').selectedIndex === 1; if (old && !picked) return toast('Choose an earlier build first'); await keep({build: old ? picked : 'fresh', limit: Number($('limit').value), build_saved: true}); toast('Build setup saved'); };
+$('save-profile').onclick = async () => { await keep({name: $('name').value, city: $('city').value, ...(s.phone_bug ? {} : {phone: $('phone').value}), profile_saves: s.profile_saves + 1}); $('phone').value = s.phone; toast('Profile saved'); };
+$('create').onclick = async () => { const room = $('room').value, n = Number($('people').value), from = $('begin').value, to = $('end').value;
+  const wrong = !$('title').value || !n || !SEATS[room] ? 'Fill in the title, the number of people and the room.' : to <= from ? 'The end must be later than the start.'
+    : n > SEATS[room] ? `${room} is too small. Seats: ${Object.entries(SEATS).map(([k, v]) => `${k} ${v}`).join(', ')}.` : '';
+  $('problem').textContent = wrong; if (wrong) return; await keep({event: `${$('title').value} ${n} ${room} ${from}-${to}`}); toast('Event created'); };
+$('show-archive').onclick = () => notes(true);
+$('where').onchange = async () => { await keep({region: $('where').value, size: 'small'}); draw(); };
+$('big').onchange = async () => { await keep({size: $('big').value}); draw(); };
+$('order').onclick = async () => { await keep({ordered: `${s.size} ${s.region}`}); toast('Order placed'); };
+$('end-plan').onclick = () => modal('Take a break instead?', '<p>You can pause for three months and keep your files.</p>', [['Pause plan', async () => { await keep({plan: 'Pro, paused'}); draw(); }], ['Keep plan'], ['Continue without a break', () => {
+  modal('Why are you leaving?', '<label>Reason <select id="why"><option>choose a reason</option><option>Too expensive</option><option>Missing a feature</option><option>Other</option></select></label>', [['Stay on Pro'], ['End plan now', v => {
+    const why = v.querySelector('select'); if (!why.selectedIndex) { toast('Choose a reason'); return false; } keep({plan: 'ended', reason: why.value}).then(() => { draw(); toast('Plan ended'); }); }]]); }]]);
+fetch('/api/state').then(r => r.json()).then(got => { s = got; draw(); });
+</script></body></html>

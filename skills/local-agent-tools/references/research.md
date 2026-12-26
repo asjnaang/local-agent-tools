@@ -23,5 +23,4 @@ judgment; the page text never has to enter the chat whole.
 
 On saved pages, `quote-check` finds a quote that differs only in typography, rejects a paraphrase (showing the
 closest passage, "4 of 9" words in order) and an invented quote, and counts a syndicated copy once while two
-different articles that share one phrase count twice (`tests/test_media_web.py`). It has not yet been run in a
-live research session.
+different articles that share one phrase count twice (`tests/test_media_web.py`).

@@ -20,5 +20,8 @@
    "reasoning_effort": "high"
   }
  },
- "notes": "high effort for unattended work; max_tokens is a budget choice, not from the card"
+ "notes": "high effort for unattended work; max_tokens is a budget choice, not from the card",
+ "suites": [
+  "long"
+ ]
 }
