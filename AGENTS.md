@@ -38,7 +38,7 @@ Never silently use a remote model, download weights, accept terms or evict model
   runtime) is added only when it wins.** Find the best earlier config for the suite with `record.py show`,
   then rerun the candidate, the current default and that config side by side: same suites, machine and
   session. An old row only says what to rerun; it is never the baseline. The candidate must beat both by more
-  than the larger spread (more cases passed, fewer tokens or less time) and lose no case. A tie, or a model
+  than the larger spread, each side's best to worst (more cases passed, fewer tokens or less time), and lose no case. A tie, or a model
   that is not ready, is not added; note the losing result in the machine-local notes. Name an earlier config
   that no longer runs as not rerun.
 - **Every model is benchmarked on its own setup, never a plain default.** Before a model runs, read its card and

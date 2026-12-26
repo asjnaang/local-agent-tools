@@ -19,6 +19,7 @@ Entries not yet folded in are in `changelog.d/`.
 - `agentic-media vision` picks its backend by itself (`--backend auto`); an explicit `--model` means LM Studio.
 - `ask-local` refuses input larger than the server's context, instead of sending it.
 - `SIDEKICK_ENGINE` in the per-user settings file is now used.
+- Splash on 64 GB: run `scripts/local-sidekick.sh setup` once to add screenshots and video. Until then it serves text only.
 - `computer-use connect --apply` needs `--client NAME`. Without a name it used to change Grok's settings.
 
 ### Added

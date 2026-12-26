@@ -77,7 +77,7 @@ Every failed answer was read before it was counted.
 
 | Test | Qwen4 on Splash | Qwen3.6 on OptiQ |
 | --- | --- | --- |
-| `ask`: 8 questions over code, logs and documents | 8 of 8, twice | 7 of 8, about 164 s |
+| `ask`: 8 questions over code, logs and documents | 8 of 8 without thinking, twice, 100-119 s | 7 of 8, about 164 s |
 | `traps-model`: 14 traps in text, images and video | 14 of 14, 35-39 s | 14 of 14, 46-50 s |
 | 20 UI tasks in web pages, VS Code, Android Studio, Android and a test tool | 20 in 386 s (one run) | 17 to 18 in 504-540 s |
 | 24 more UI tasks | 24 in 215 s (one run) | 24 |
@@ -89,6 +89,10 @@ Every failed answer was read before it was counted.
 - The lead in UI tasks rests on a few long tasks, and the agents were improved on some of the same tasks.
 - Qwen4 wrote 88-98 tokens a second with low thinking. The same weights on llama.cpp scored the same and took about 1.8
   times as long.
+- One more `traps-model` run of Qwen3.6 got 9 of 14: it missed all five image and video questions and nothing else. The
+  separate vision model was probably not running; that was not confirmed.
+- Qwen4 on images (one run each): 40 of 40 buttons found, 20 of 20 missing ones reported as missing, 19 of 20 video clips
+  right.
 - One Qwen3.6 answer in `hard` counts as right although a too strict check had refused it.
 
 ### 36 GB Mac
