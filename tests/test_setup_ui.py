@@ -99,6 +99,10 @@ STUBS = {
                           "install_lock.run_locked(main, sys.argv[1:])\n",
     'install_llm.py': "import sys\nif '--check' not in sys.argv:\n    sys.exit('stub: dependency sync failed')\n",
     'agent_setup.py': PROBE + "import json, sys\nopen(os.environ['HOME'] + '/calls.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                      "if 'links-plan' in sys.argv:\n    h = os.environ['HOME']\n"
+                      "    print(json.dumps({'source': h + '/rules', 'error': None, 'missing': [h + '/AGENTS.md'] if os.environ.get('STUB_LINKS') else [],"
+                      " 'conflicts': [], 'linked': 0}))\n    sys.exit(0)\n"
+                      "if 'install' in sys.argv:\n    sys.exit(0)\n"
                       "if '--apply' in sys.argv:\n    probe('rules')\n"
                       "print(json.dumps({'applied': '--apply' in sys.argv, 'plan_id': 'p', 'files': [{'file': "
                       "os.environ['HOME'] + '/.claude/CLAUDE.md', 'harnesses': ['claude'], 'action': 'append'}]}))\n",
