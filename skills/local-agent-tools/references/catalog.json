@@ -103,6 +103,31 @@
       "source": "https://git-scm.com/docs/githooks"
     },
     {
+      "id": "agentic-media-privacy",
+      "purpose": "Redact or anonymize a name in PDFs, scans, images, text and git history, and prove it is gone (find-all, redact, forget)",
+      "profiles": [
+        "media"
+      ],
+      "executables": [
+        "agentic-media"
+      ],
+      "requires": [
+        "agentic-media"
+      ],
+      "aliases": [
+        "redact",
+        "anonymize",
+        "anonymise",
+        "privacy",
+        "pii",
+        "remove name",
+        "sanitize",
+        "metadata"
+      ],
+      "recipe": "../../privacy-cleanup/SKILL.md",
+      "source": "https://github.com/pypdfium2-team/pypdfium2"
+    },
+    {
       "id": "agentic-guard",
       "purpose": "Before git or an agent runs in a folder you were sent: list what it would execute with no install step (inspect DIR); also the large-read hook",
       "profiles": [

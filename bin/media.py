@@ -15,6 +15,7 @@ from media_watch import watch
 from media_look import look
 from media_web import index_web, is_web, quote_check, search_web, web_page, web_search
 from media_office import index_office, is_office, search_office
+from media_privacy import find_all, forget, redact
 
 
 def is_video(name):
@@ -47,10 +48,25 @@ def main():
     p = sub.add_parser('web', help='main text of a URL or saved .html page, cached, indexed for search'); p.add_argument('target'); p.add_argument('--chars', type=int, default=4000); p.add_argument('--offset', type=int, default=0); p.add_argument('--force', action='store_true')
     p = sub.add_parser('websearch', help='a local SearXNG\'s results, short and de-duplicated; then web URL reads one'); p.add_argument('query'); p.add_argument('--limit', type=int, default=8); p.add_argument('--chars', type=int, default=240, help='snippet length'); p.add_argument('--time-range', choices=['day', 'month', 'year']); p.add_argument('--language')
     p = sub.add_parser('quote-check', help='is this quote word for word in each source? copies of one text count once'); p.add_argument('quote'); p.add_argument('sources', nargs='+', help='URLs or saved .html files'); p.add_argument('--chars', type=int, default=300)
+    private = argparse.ArgumentParser(add_help=False)
+    private.add_argument('--terms-file', help='one `term` or `term => replacement` per line; keep it outside the repo')
+    private.add_argument('--term', action='append', help='a term on the command line (it stays in shell history)')
+    kept = argparse.ArgumentParser(add_help=False)
+    kept.add_argument('--allow', action='append', metavar='PHRASE', help='reviewed wording that is not the private term; repeatable')
+    p = sub.add_parser('find-all', parents=[private, kept], help='is a private term left anywhere in these files, scans, metadata or git history? exit 0 only when clean')
+    p.add_argument('targets', nargs='+'); p.add_argument('--no-history', action='store_true'); p.add_argument('--limit', type=int, default=40)
+    p = sub.add_parser('redact', parents=[private, kept], help='write a copy of a PDF, image or text file without the terms, then check it')
+    p.add_argument('file'); p.add_argument('output'); p.add_argument('--box', action='append', metavar='PAGE:X,Y,W,H', help='also cover this area (fractions from the top left)')
+    p.add_argument('--all-pages', action='store_true', help='turn every PDF page into an image'); p.add_argument('--dpi', type=int, default=200, choices=[150, 200, 300])
+    p = sub.add_parser('forget', parents=[private], help="remove this tool's own cached text and renders that hold a term")
+    p.add_argument('--apply', action='store_true')
     sub.add_parser('doctor')
     x = parser.parse_args()
     try:
         if x.command == 'doctor': out = doctor()
+        elif x.command == 'find-all': out = find_all(x.targets, x.term, x.terms_file, x.allow, not x.no_history, x.limit)
+        elif x.command == 'redact': out = redact(x.file, x.output, x.term, x.terms_file, x.allow, x.box, x.all_pages, x.dpi)
+        elif x.command == 'forget': out = forget(x.term, x.terms_file, x.apply)
         elif x.command == 'text': out = native_text(x.file, x.mode, x.page, x.chars, x.offset, x.cell)
         elif x.command == 'vision': out = image_analyze(x.file, x.question, x.backend, x.model, x.url, x.chars)
         elif x.command == 'web': out = web_page(x.target, x.chars, x.offset, x.force)
@@ -79,7 +95,8 @@ def main():
     except Exception as e:
         print(json.dumps({'error': str(e)}, ensure_ascii=False), file=sys.stderr)
         return 1
-    return 0
+    status = out.get('verified') or out.get('status') if x.command in ('find-all', 'redact') else 'clean'
+    return {'clean': 0, 'incomplete': 4}.get(status, 3)
 
 
 if __name__ == '__main__':

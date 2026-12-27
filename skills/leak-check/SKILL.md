@@ -49,6 +49,9 @@ Replace the detail, do not hide it: `~/...` for home paths, "the owner" for a pe
 Benchmark rows, logs and answers belong in a gitignored folder. Bypass with `--no-verify` only for
 a confirmed false positive, and fix the pattern or the term list, never the rule.
 
+`agentic-leaks` does not read inside PDFs, images or Office files. For those, and to remove a person's details from a folder, use
+[privacy-cleanup](../privacy-cleanup/SKILL.md).
+
 ## Already pushed
 Removing it needs a history rewrite and a force-push: the owner decides. Report commit, file and
 line; bundle a backup (`git bundle create BACKUP --all`); rewrite with `git filter-repo
