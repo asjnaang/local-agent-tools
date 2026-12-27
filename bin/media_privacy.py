@@ -27,7 +27,7 @@ from media_local import native_binary
 from media_pdf import connect, open_pdf
 
 IMAGE_MAGIC = (b'\x89PNG', b'\xff\xd8\xff', b'GIF8', b'II*\0', b'MM\0*', b'BM')
-MIN_IMAGE = 24  # pixels; smaller embedded images are rules, bullets and masks
+MIN_IMAGE = 8  # pixels; no letter is readable below this: rules, bullets and masks
 MAX_UNPACKED = 500 * 1024 * 1024
 OCR_FOLD = str.maketrans({'0': 'o', '1': 'l', 'i': 'l', '|': 'l', '!': 'l', '5': 's', '8': 'b'})
 LETTER = r'[^\W\d_]'
@@ -88,8 +88,8 @@ class Matcher:
                 if len(chars) > 3:
                     pattern = f"(?:{pattern}|{r'[ ._-]'.join(chars)})"  # also spaced out: N A M E
                 pattern = rf'(?<!{LETTER}){pattern}(?!{LETTER})'
-                if len(parts) == 1 and len(chars) > 3:
-                    self.words.append((number, plain))
+                if len(chars) > 3:
+                    self.words.append((number, ''.join(parts), len(parts)))
             self.exact.append((number, re.compile(pattern)))
         self.allow = []
         for phrase in allow or ():
@@ -106,9 +106,14 @@ class Matcher:
         return folded, index
 
     def spans(self, text):
-        """Original (start, end, term number) of each exact match."""
+        """Original (start, end, term number) of each exact match; where terms overlap, the longest one only."""
         folded, index = self._text(text)
-        return [(index[m.start()], index[m.end() - 1] + 1, n) for n, rx in self.exact for m in rx.finditer(folded)]
+        found = [(index[m.start()], index[m.end() - 1] + 1, n) for n, rx in self.exact for m in rx.finditer(folded)]
+        kept = []
+        for span in sorted(found, key=lambda s: (s[0] - s[1], s[0], s[2])):
+            if all(span[1] <= other[0] or span[0] >= other[1] for other in kept):
+                kept.append(span)
+        return sorted(kept)
 
     def hits(self, text, near=True):
         """[(kind, term number, word or None)]; the word is given only when it is not the term itself."""
@@ -117,8 +122,10 @@ class Matcher:
         for number, rx in self.exact:
             found += [('exact', number, None)] * len(rx.findall(folded))
         if near and self.words:
-            for word in set(re.findall(r'[^\W_]+', folded)):
-                for number, term in self.words:
+            tokens = re.findall(r'[^\W_]+', folded)
+            sets = {n: {''.join(tokens[i:i + n]) for i in range(len(tokens) - n + 1)} for n in {1, *(n for *_, n in self.words)}}
+            for number, term, size in self.words:  # a full name is compared with as many words in a row, and with one joined word
+                for word in sets[1] | sets[size]:
                     if word == term:
                         continue
                     if term in word:
@@ -132,7 +139,7 @@ class Matcher:
     def mask(self, text):
         for start, end, number in sorted(self.spans(text), reverse=True):
             text = f'{text[:start]}[term {number}]{text[end:]}'
-        for number, term in self.words:
+        for number, term, _ in self.words:
             text = re.sub(re.escape(term), f'[term {number}]', text, flags=re.I)
         return text
 
@@ -151,8 +158,12 @@ def pdf_strings(data):
         return b' ' + bytes.fromhex((digits + b'0' * (len(digits) % 2)).decode()) + b' '
     data = re.sub(rb'<([0-9A-Fa-f\s]{6,})>', hexed, data)
     data = re.sub(rb'\\([0-3][0-7]{2})', lambda m: bytes([int(m.group(1), 8)]), data)
-    plain = data.replace(b'\0', b'')
-    return plain.decode('utf-8', 'replace')
+    plain = data.replace(b'\0', b'').decode('utf-8', 'replace')
+    if data.isascii():
+        return plain
+    # Names in other scripts are UTF-16, which starts at an even or an odd byte here.
+    wide = [data[at:].decode('utf-16-be', 'ignore') for at in (0, 1)] if b'\xfe\xff' in data or b'\0' in data else []
+    return '\n'.join([plain, *wide])
 
 
 class Checker:
@@ -160,6 +171,7 @@ class Checker:
         self.m, self.dpi, self.workers = matcher, dpi, workers
         self.findings, self.unchecked, self.seen, self.jobs = {}, [], {}, []
         self.first, self.copies = {}, {}  # content digest -> first name; first name -> other names
+        self.unpacked = 0  # bytes from archives in the file being read, nested ones included
         self.counts = {'files': 0, 'pages': 0, 'images_read': 0, 'git_objects': 0}
         self.temp = tempfile.TemporaryDirectory(prefix='privacy-')  # private (0700) and gone at the end
 
@@ -182,6 +194,8 @@ class Checker:
             return
         self.seen[key] = [(name, where)]
         path = Path(self.temp.name) / f'{key}.png'
+        if min(picture.size) < 64:  # OCR needs some height around a low strip
+            picture = ImageOps.expand(picture, 32, 'white')
         picture.save(path)
         self.jobs.append((key, path))
         if len(self.jobs) >= 64:
@@ -294,7 +308,8 @@ class Checker:
     def package(self, name, where, data, depth):
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED or depth > 3:
+                self.unpacked += sum(i.file_size for i in z.infolist())
+                if self.unpacked > MAX_UNPACKED or depth > 3:
                     return self.miss(name, f'{where}archive', 'too large or nested too deep')
                 self.note(name, f'{where}archive names', '\n'.join(z.namelist()) + '\n' + z.comment.decode('utf-8', 'replace'))
                 for info in z.infolist():
@@ -309,6 +324,7 @@ class Checker:
         if first != name:
             self.copies.setdefault(first, []).append(name)
         else:
+            self.unpacked = 0
             self.content(name, where, data)
 
     def content(self, name, where, data, depth=0):
@@ -334,7 +350,8 @@ class Checker:
 
     def folder(self, root, history):
         stores = []
-        for folder, names, files in os.walk(root):
+        closed = lambda error: self.miss(str(Path(error.filename).relative_to(root)), 'folder', 'cannot open')
+        for folder, names, files in os.walk(root, onerror=closed):
             if '.git' in names or '.git' in files:
                 if '.git' in names:
                     names.remove('.git')
@@ -345,6 +362,8 @@ class Checker:
                 self.note(shown, 'file name', entry)
                 if path.is_symlink():
                     self.note(shown, 'link target', os.readlink(path))
+                    if path.exists() and not path.resolve().is_relative_to(root):
+                        self.miss(shown, 'link target', 'leads outside this folder: check that place too')
                 elif entry in files and entry != '.git':
                     self.file(path, shown)
         for store in stores if history else ():  # after the files, so a copy is reported under its file name
@@ -391,7 +410,7 @@ class Checker:
         rows = []
         for (name, where, kind, term, word), count in self.findings.items():
             also = self.copies.get(name, []) if where not in ('file name', 'link target') else []
-            rows.append({'file': self.m.mask(name), 'where': where, 'kind': kind, 'term': term, **({'word': word} if word else {}),
+            rows.append({'file': self.m.mask(name), 'where': where, 'kind': kind, 'term': term, **({'word': self.m.mask(word)} if word else {}),
                          'count': count, **({'same_content_in': [self.m.mask(n) for n in also[:5]], 'copies': len(also)} if also else {})})
         rows.sort(key=lambda r: (r['kind'] != 'exact', r['file'], r['where']))
         exact = sum(r['kind'] == 'exact' for r in rows)
@@ -407,10 +426,13 @@ def find_all(targets, terms=(), terms_file=None, allow=(), history=True, limit=4
         path = Path(target).expanduser().resolve(strict=True)
         if path.is_dir():
             checker.folder(path, history)
+            top = subprocess.run(['git', '-C', str(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
+            if history and top and Path(top).resolve() != path:
+                checker.miss(path.name, 'git history', 'this folder is part of a repository: run on its top folder')
         else:
             checker.note(path.name, 'file name', path.name)
             checker.file(path, path.name)
-    out = checker.result()
+    out = {**checker.result(), **({} if history else {'history': 'not checked, as asked'})}
     report = BASE / 'privacy' / f'{time.time_ns()}.json'
     cache_json(report, out)  # terms are masked in it too
     more = {key: len(out[key]) - limit for key in ('findings', 'not_checked') if len(out[key]) > limit}

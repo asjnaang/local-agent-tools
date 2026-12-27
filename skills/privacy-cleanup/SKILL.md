@@ -29,8 +29,8 @@ Replace private details everywhere, then prove they are gone. `M` is `~/.local/b
 | --- | --- | --- |
 | `clean` (0) | Nothing left in the places above | Step 5 |
 | `found` (3) | A term is there | Fix each `where` |
-| `review` (3) | A longer or similar `word` | Open that place. Unrelated word: add `--allow "WORD"` with the reason in your report. OCR misreading of the term: add the word to the terms file |
-| `incomplete` (4) | `not_checked` lists what could not be read | Unlock, convert or remove that file, or give it to the owner. Never call it clean |
+| `review` (3) | A longer or similar `word` (`[term 1]` stands for the term in it) | Open that place. Unrelated word: add `--allow "WHOLE WORD"` with the reason in your report. OCR misreading of the term: add the word to the terms file |
+| `incomplete` (4) | `not_checked` lists what could not be read | Unlock, convert or remove that file, check where a link leads, run on the repository's top folder, or give it to the owner. Never call it clean |
 
 `--allow` is for wording you looked at, never to silence a hit. A doctor who shares the surname: `--allow "Dr Ann Public"`.
 

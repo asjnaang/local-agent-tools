@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 import zlib
 
@@ -17,7 +18,7 @@ from test_media import ensure_native
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
-from media_privacy import Matcher, find_all  # noqa: E402
+from media_privacy import Checker, Matcher  # noqa: E402
 
 NAME = 'Quillon'
 
@@ -154,7 +155,7 @@ class Privacy(unittest.TestCase):
     def test_words_that_only_contain_the_term_need_review(self):
         (self.folder / 'a.txt').write_text('Quillonite is a mineral. Marsh Lane clinic.')
         out = self.find(self.folder, '--allow', 'Marsh Lane', code=3)
-        self.assertEqual((out['status'], [f['word'] for f in out['findings']]), ('review', ['quillonite']))
+        self.assertEqual((out['status'], [f['word'] for f in out['findings']]), ('review', ['[term 1]ite']))  # the name is not printed, even inside a longer word
         self.assertEqual(self.find(self.folder, '--allow', 'Marsh Lane', '--allow', 'Quillonite')['status'], 'clean')
         self.run_cli('find-all', self.folder, '--terms-file', self.terms, '--allow', 'quillon', code=1)
 
@@ -185,6 +186,10 @@ class Privacy(unittest.TestCase):
         blobs = {f['file'] for f in self.find(self.folder, code=3)['findings'] if f['file'].startswith('git blob')}
         self.assertEqual(len(blobs), 2, blobs)  # both versions, one of them only in the reflog
         self.assertEqual(self.find(self.folder, '--no-history')['status'], 'clean')
+        self.assertEqual(self.find(self.folder, '--no-history')['history'], 'not checked, as asked')
+        (self.folder / 'sub').mkdir()
+        (self.folder / 'sub/a.txt').write_text('nothing')
+        self.assertIn('top folder', self.find(self.folder / 'sub', code=4)['not_checked'][0]['reason'])
         shutil.rmtree(self.folder / '.git')
         git('init', '-q')
         git('add', '.')
@@ -203,6 +208,54 @@ class Privacy(unittest.TestCase):
         self.assertFalse(any(cache.glob('rendered/*')))
         self.assertTrue(original.exists())
 
+    def test_overlapping_terms_replace_the_longest_once(self):
+        self.terms.write_text('Quillon B Marsh => Al Doe\nMarsh => Doe\nQuillon => Al\n')
+        note = self.folder / 'note.txt'
+        note.write_text('Seen: Quillon B Marsh, stable. Marsh left.')
+        self.run_cli('redact', note, self.home / 'new.txt', '--terms-file', self.terms)
+        self.assertEqual((self.home / 'new.txt').read_text(), 'Seen: Al Doe, stable. Doe left.')
+
+    def test_a_folder_it_cannot_open_is_not_clean(self):
+        closed = self.folder / 'closed'
+        closed.mkdir()
+        (closed / 'a.txt').write_text(NAME)
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        self.assertEqual(self.find(self.folder, code=4)['status'], 'incomplete')
+
+    def test_a_link_that_leaves_the_folder_is_not_clean(self):
+        (self.home / 'other').mkdir()
+        (self.folder / 'link').symlink_to(self.home / 'other')
+        self.assertEqual(self.find(self.folder, code=4)['status'], 'incomplete')
+
+    def test_a_low_strip_with_a_name_is_read(self):
+        strip = Image.new('RGB', (300, 20), 'white')
+        ImageDraw.Draw(strip).text((4, 1), f'Signed {NAME}', font=ImageFont.load_default(15), fill='black')
+        strip.save(self.folder / 'strip.png')
+        self.assertEqual(self.find(self.folder, code=3)['status'], 'found')
+
+    def test_a_name_in_another_script_in_a_pdf_note(self):
+        self.terms.write_text('\u0905\u0928\u093f\u0915\u093e => X\n')
+        path = hiding_pdf(self.folder / 'note.pdf', ())
+        old, new = 'Nobody'.encode('utf-16-be').hex().encode(), '\u0905\u0928\u093f\u0915\u093e '.encode('utf-16-be').hex().encode()
+        self.assertEqual(len(old), len(new))
+        path.write_bytes(path.read_bytes().replace(old, new))
+        self.assertEqual(self.find(self.folder, code=3)['status'], 'found')
+
+    def test_nested_archives_share_one_size_limit(self):
+        def packed(files):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+                for name, data in files.items():
+                    z.writestr(name, data)
+            return out.getvalue()
+        inner = packed({'a.txt': b'a' * 600})
+        checker = Checker(Matcher([NAME]))
+        self.addCleanup(checker.temp.cleanup)
+        with unittest.mock.patch('media_privacy.MAX_UNPACKED', 1500):
+            checker.content('x.zip', '', packed({f'{n}.zip': inner for n in range(4)}))
+        self.assertTrue(checker.unchecked)
+
 
 class Matching(unittest.TestCase):
     def kinds(self, term, text):
@@ -216,6 +269,9 @@ class Matching(unittest.TestCase):
         self.assertEqual(self.kinds('Eli', 'believe Eli'), ['exact'])
         self.assertEqual(self.kinds('Jo Ann Lee', 'jo-ann  LEE'), ['exact'])
         self.assertEqual(self.kinds('0866-2439', '(0866) 2439'), ['exact'])
+        self.assertEqual(self.kinds('Jo Ann Lee', 'joannleeson'), ['inside'])
+        self.assertEqual(self.kinds('Anika Marsh', 'An1ka Marsh'), ['similar'])
+        self.assertEqual(self.kinds('Anika Marsh', 'the marsh and Annika'), [])
         self.assertEqual(self.kinds('0866-2439', '10866 2439'), [])
 
 
