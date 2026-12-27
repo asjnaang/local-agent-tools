@@ -208,7 +208,7 @@ class RetroTests(unittest.TestCase):
         write_jsonl(self.claude / f"proj/{name}.jsonl", items)
 
     def retro(self, *extra):
-        env = {**os.environ, "AGENTIC_USAGE_DIR": str(self.store)}
+        env = {**os.environ, "AGENTIC_USAGE_DIR": str(self.store), "AGENTIC_STATE_DIR": str(self.store)}
         result = subprocess.run([sys.executable, str(SCRIPT), "retro", "--harness", "claude",
                                  "--claude-dir", str(self.claude), "--codex-dir", str(self.base / "x"),
                                  "--grok-dir", str(self.base / "y"), *extra],
@@ -758,7 +758,8 @@ class WhereTests(unittest.TestCase):
             runtime = home / ".local/share/runtime"
             (runtime / "bin").mkdir(parents=True)
             copy = runtime / "bin/agentic_usage.py"
-            copy.write_bytes(SCRIPT.read_bytes())
+            for name in ("agentic_usage.py", "retro_ledger.py", "retro_lessons.py"):
+                (runtime / "bin" / name).write_bytes((SCRIPT.parent / name).read_bytes())
             (runtime / "source-repo").write_text(f"{repo}\n")
             base = {k: v for k, v in os.environ.items()
                     if k not in ("AGENTIC_IMPROVEMENT_REPOS", "LOCAL_AGENT_TOOLS_ENV", "CLAUDECODE")}

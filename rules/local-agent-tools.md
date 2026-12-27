@@ -15,6 +15,7 @@ open only the recipe the task needs. Follow the harness's tool and permission ru
 | Local browser, desktop and device verification | Discover the local UI recipe with `agentic-tools list --query browser` or `--query desktop`; state (snapshot, page text) first; a screenshot only for a visual question, of one element (`agent-browser screenshot CSS FILE`) |
 | A folder or repo you were sent | `agentic-guard inspect DIR` before running git or an agent in it |
 | Anything else | `agentic-tools list --query WORD`, then `agentic-tools show ID` |
+| Start of a task of several steps | `agentic-usage lessons`: the few mistakes agents keep making here, and what to do instead |
 | Session cost review | the token-retro skill (`agentic-usage retro`) |
 
 - Use deterministic inspection first. For bounded extraction that needs inference, reuse a ready local

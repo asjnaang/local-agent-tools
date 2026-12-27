@@ -202,7 +202,9 @@ agentic-media quote-check "QUOTE" URL1 URL2    # word for word in each page? cop
 agentic-media text screenshot.png --chars 3000   # on-device OCR
 agentic-media crop screenshot.png /tmp/crop.png --box 0,0,800,400
 agentic-tools list --query pdf               # what local tools exist for a task
-agentic-usage retro --harness claude --cwd "$PWD"   # this session's avoidable token cost
+agentic-usage retro --harness claude --cwd "$PWD"   # what this session cost, and what was avoidable
+agentic-usage retro --since 2026-12-01        # the costliest sessions since a day, together
+agentic-usage lessons                         # the mistakes agents here keep making, each once
 agentic-usage secrets --since 2026-12-01      # keys sessions sent to a model: where, never the key
 agentic-guard inspect ~/Downloads/take-home   # what a sent folder runs before any install step
 agentic-llm doctor --context 65536            # will this context fit in GPU memory?

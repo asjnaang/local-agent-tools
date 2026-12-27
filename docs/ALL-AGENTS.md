@@ -68,12 +68,31 @@ container cannot reach your Mac; it needs its own installation.
   [Register and check the read guard](#register-and-check-the-read-guard).
 - The token-retro skill (`agentic-usage retro`) lets any agent measure its own avoidable
   cost after a session and record what would have helped (`agentic-usage state` shows where).
+- `agentic-usage lessons` prints the few mistakes agents on this machine keep making. All agents share the list.
 - `agentic-ready --core` checks the installed commands and runtime. `agentic-ready` also
   checks agent connections. Re-run `./install.sh` to update.
 
 Restart or refresh agent sessions after setup and check that the skills and block are
 loaded. A file existing on disk does not prove the model reads it; ask the agent which local
 tools it has, or watch whether it uses `agentic-media` on the next PDF.
+
+### Review a session of an agent the retro cannot read
+
+`agentic-usage retro` reads the logs of Claude Code, Codex, Grok and Gemini CLI. The Gemini reader follows that CLI's published
+log format and was tested on made-up sessions only. For any other agent, turn its log into JSON lines,
+in the order things happened, and run `agentic-usage retro --log FILE`:
+
+```json
+{"type": "session", "id": "a1", "cwd": "/path", "start": "2026-01-02T10:00:00Z"}
+{"type": "user", "text": "what the person typed", "time": "2026-01-02T10:00:00Z"}
+{"type": "request", "sent": 41000, "cached": 38000, "written": 350, "model": "name", "time": "2026-01-02T10:00:05Z"}
+{"type": "tool", "name": "shell", "args": {"command": "ls"}, "output": "...", "seconds": 2, "time": "2026-01-02T10:00:06Z"}
+{"type": "sub_agent", "id": "b2", "model": "name", "requests": 4, "sent": 90000, "cached": 60000, "written": 900}
+{"type": "compacted"}
+```
+
+`sent` is the whole input of a request, `cached` the part of it read from the provider's cache. Leave out what the log does not
+have: the retro says which figures are missing. The file stays on your machine, and message text is never printed.
 
 ### Register and check the read guard
 
