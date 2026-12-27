@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
@@ -94,10 +95,32 @@ class LedgerTests(Case):
         self.assertEqual(self.retro()["sub_agent_findings"], {"whole_file_reads": 1})
         self.assertIn("inside sub-agents: whole_file_reads 1x", self.run_usage("retro").stdout)
 
+    def test_without_a_local_model_the_user_is_asked_before_a_cloud_model_reads_anything(self):
+        call = (1000, 0, 1, "Bash", {"command": "python3 a.py"}, "x", 1)
+        self.claude("s", [("user", "first task"), call, ("user", "the header is blue again"), call])
+        self.env["LOCAL_LLM_URL"] = "http://127.0.0.1:9/v1"
+        first = self.run_usage("retro", "--ask-local")
+        self.assertIn("Ask the user", first.stderr)
+        self.assertIn("spent", first.stdout)  # the rest of the report does not need a model
+        packet = self.base / "packet.txt"
+        self.assertNotIn("blue", self.run_usage("retro", "--packet", str(packet)).stdout)
+        self.assertIn("header is blue", packet.read_text())
+        self.assertNotIn("first task", packet.read_text())
+        report = self.retro("--corrections", "2,9")
+        self.assertEqual(self.finding(report, "possible_corrections")["count"], 1)
+
+    def test_lessons_are_saved_where_there_is_no_file_lock(self):
+        with mock.patch.dict(sys.modules, fcntl=None):  # Windows
+            with lessons.changing(self.base / "notes" / "lessons.json") as kept:
+                kept["a"] = {"do": "b"}
+        self.assertEqual(lessons.load(self.base / "notes" / "lessons.json"), {"a": {"do": "b"}})
+
     def test_the_cost_of_a_large_context(self):
         call = lambda context: (context, 0, 1, "Bash", {"command": "python3 a.py"}, "x", 1)
         self.claude("s", [("user", "go"), call(40_000), call(140_000), call(200_000), call(300_000)])
-        self.assertEqual(self.retro()["above_fresh_start"], 500_000 - 2 * 44_000)  # the fresh start carries a hand-off
+        for window, over in (("200k", (140_000, 200_000, 300_000)), ("400k", (300_000,)), ("1m", ())):  # past 60% of each
+            self.env["AGENTIC_CONTEXT_WINDOW"] = window
+            self.assertEqual(self.retro()["above_fresh_start"], sum(sent - 44_000 for sent in over))  # 4,000 for a hand-off
 
     def test_work_is_charged_to_the_message_that_started_it(self):
         step = (1000, 900, 10, "Bash", {"command": "python3 a.py"}, "x", 1)

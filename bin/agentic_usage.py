@@ -1473,7 +1473,8 @@ def retro(session, top=3, helpers=(), possible=()):
     return {"session": {k: session[k] for k in ("harness", "id", "start", "cwd", "requests", "peak")},
             "tool_calls": len(events), "reread_total": total, "reread_per_request":
             round(total / max(session["requests"], 1)), "findings": rows,
-            "sub_agent_findings": inside, "above_fresh_start": retro_ledger.above_fresh_start(session, restart["restart_estimate"]),
+            "sub_agent_findings": inside, "above_fresh_start": retro_ledger.above_fresh_start(
+                session, restart["restart_estimate"], restart["ceiling"]),
             "ledger": retro_ledger.ledger(session, helpers, turns, flagged),
             "restart": restart, "costly": costly, "local_tools": local, "raw_reads": raw_reads, "wins": wins(totals, top), "costs": cost_rows,
             "net": net(totals, cost_rows, sum(local.values()))}
@@ -1755,7 +1756,7 @@ def print_retro(report, previous):
         print(f"context {r['context_now']:,} now, about {r['restart_estimate']:,} after a fresh start; "
               f"quality ceiling {r['ceiling']:,} ({r['window']:,} window): {r['move']}")
         if report["above_fresh_start"]:
-            print(f"requests over {retro_ledger.LARGE_CONTEXT:,} sent {retro_ledger.short(report['above_fresh_start'])} more than "
+            print(f"requests past that ceiling sent {retro_ledger.short(report['above_fresh_start'])} more than "
                   "from a fresh start (upper bound, mostly cached)")
     if previous:
         print(f"previous retro {previous['date'][:10]}: {previous['reread_per_request']:,}/request, "
@@ -2072,6 +2073,9 @@ def main(argv=None):
     review.add_argument("--top", type=int, default=8, help="with --since: how many sessions (default 8)")
     review.add_argument("--ask-local", action="store_true",
                         help="let the running local model look for corrections the fixed phrases miss (never starts one)")
+    review.add_argument("--packet", metavar="FILE", help="without a local model: write the same question to FILE for a "
+                        "cheaper cloud model, only after the user said yes; nothing is sent")
+    review.add_argument("--corrections", metavar="N,...", help="the message numbers that model answered with")
     review.add_argument("--learn", metavar="FINDING,...",
                         help="record these findings of this session as lessons, after you checked them")
     taught = commands.add_parser("lessons", help="the mistakes to avoid on this machine, each once; read at the start of work")
@@ -2134,8 +2138,8 @@ def main(argv=None):
         return lessons_command(args, parser)
 
     if args.command == "retro" and args.since and args.session == "latest" and not args.log:
-        if args.learn or args.save or args.ask_local:
-            parser.error("--learn, --save and --ask-local work on one session: name it with --session")
+        if args.learn or args.save or args.ask_local or args.packet or args.corrections:
+            parser.error("--learn, --save, --ask-local, --packet and --corrections work on one session: name it with --session")
         since, args.since = args.since, None  # a session that started earlier and is still in use counts
         known = list(tool_sessions(args, helpers=True))
         chosen = [s for s in known if s["events"] and not s["parent"] and in_folder(s, cwd)
@@ -2163,11 +2167,27 @@ def main(argv=None):
             return 1
         chosen = max(sessions, key=lambda s: os.path.getmtime(s["path"]))
         possible = ()
-        if args.ask_local:
+        later = retro_ledger.later_messages(chosen)
+        if args.packet:
+            target = Path(args.packet).expanduser()
+            with open(target, "x", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as out:
+                out.write(retro_ledger.judge_prompt(later) + "\n")
+            print(f"{len(later)} messages written to {target}. Next: --corrections N,... with the numbers it answers")
+            return 0
+        if args.corrections:
+            try:
+                possible = {int(n) for n in args.corrections.split(",") if n.strip()} & {n for n, _ in later}
+            except ValueError:
+                parser.error("--corrections takes message numbers, like 3,7")
+        elif args.ask_local:
             try:
                 possible = retro_ledger.possible_corrections(chosen, local_model())
             except (OSError, ValueError, KeyError, ImportError) as error:
                 print(f"local model not used: {error}", file=sys.stderr)
+                if later:
+                    size = len(retro_ledger.judge_prompt(later)) // 4
+                    print(f"Ask the user: may a cheaper model of the same provider read their {len(later)} later messages "
+                          f"(about {size:,} tokens) for corrections? Only on yes: --packet FILE", file=sys.stderr)
         report = retro(chosen, helpers=helpers if args.log else helpers_of(chosen, known), possible=possible)
         names = [n.strip() for n in (args.learn or "").split(",") if n.strip()]
         wrong = [n for n in names if n not in {f["finding"] for f in report["findings"]} or n in NOT_LESSONS]

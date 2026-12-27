@@ -39,10 +39,11 @@ def changing(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # The folder itself is locked: every agent sees the same one, whatever its temporary folder is, and no file is left.
-    held = os.open(path.parent, os.O_RDONLY)
+    held = None
     try:
         try:
-            import fcntl
+            import fcntl  # not on Windows, where a folder cannot be opened either: saved without the lock there
+            held = os.open(path.parent, os.O_RDONLY)
             fcntl.flock(held, fcntl.LOCK_EX)
         except (ImportError, OSError):
             pass
@@ -55,7 +56,8 @@ def changing(path):
             new.write(json.dumps(lessons, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
         os.replace(new.name, path)
     finally:
-        os.close(held)
+        if held is not None:
+            os.close(held)
 
 
 def words(text):

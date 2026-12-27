@@ -5,3 +5,6 @@
   `--since DATE` reviews the costliest sessions together. A sub-agent's log is no longer taken for the latest session.
 - New `agentic-usage lessons`: the mistakes agents make on this machine, each kept once for all agents. `retro --learn` records a
   confirmed finding; the same mistake in another session raises its count, and one that comes back after it was noted asks for a guard instead of another note.
+- `agentic-usage retro --ask-local` without a local model now says so and tells the agent to ask you first whether a cheaper cloud model
+  may read your messages (`--packet`, `--corrections`). The tool sends nothing itself. What a large context cost is counted past 60% of
+  the window of the model in use, whichever model that is.

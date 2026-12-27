@@ -26,7 +26,6 @@ SINGLE_RUN = 4                # look-ups in a row, one per request, before it co
 HELPER_TOKENS = 100_000
 CACHE_REBUILD = 30_000
 CACHE_PAUSE = 300              # providers keep a cache at least this long; a sooner loss has another cause
-LARGE_CONTEXT = 150_000
 LONG_WAIT = 180
 
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", re.S | re.M)
@@ -63,15 +62,23 @@ JUDGE = ("Below are numbered messages a person sent to an AI coding agent while 
 JUDGE_BATCH = 15
 
 
+def later_messages(session):
+    """(number, text) of every message the user typed after the first, shortened."""
+    typed = [t for t in session.get("turns") or [] if not t["auto"]]
+    return [(n, " ".join(re.sub(r"<[^>]+>", " ", owner_text(t["text"])).split())[:500])
+            for n, t in enumerate(typed, 1) if n > 1]
+
+
+def judge_prompt(messages):
+    return JUDGE + "\n".join(f"[{n}] {json.dumps(text, ensure_ascii=False)}" for n, text in messages)
+
+
 def possible_corrections(session, ask):
     """Numbers of the user's messages that ASK (a local model: prompt -> text) reads as corrections."""
-    typed = [t for t in session.get("turns") or [] if not t["auto"]]
-    asked = [(n, " ".join(re.sub(r"<[^>]+>", " ", owner_text(t["text"])).split())[:500])
-             for n, t in enumerate(typed, 1) if n > 1]
-    found = set()
+    asked, found = later_messages(session), set()
     for start in range(0, len(asked), JUDGE_BATCH):
         batch = asked[start:start + JUDGE_BATCH]
-        reply = ask(JUDGE + "\n".join(f"[{n}] {json.dumps(text, ensure_ascii=False)}" for n, text in batch))
+        reply = ask(judge_prompt(batch))
         body = re.search(r"\{.*\}", reply, re.S)
         picked = json.loads(body.group(0)).get("corrections") if body else None
         if not isinstance(picked, list):
@@ -265,7 +272,7 @@ def session_findings(session, helpers, turns, top=3, possible=()):
 ADVICE = {
     "owner_corrections": "Read these messages again: which instruction was broken, and what check would have caught it? "
                          "Record it with `agentic-usage lessons --add`.",
-    "possible_corrections": "The local model's guess, wrong about half the time. Read each one; drop those that are not.",
+    "possible_corrections": "A model's guess, wrong about half the time. Read each one; drop those that are not.",
     "sub_agents": "Use `agentic-challenge` for a review and `agentic-ask` or `agentic-code search` for questions first; a "
                   "sub-agent starts cold.",
     "many_small_reads": "Ask for the answer, not the text: `agentic-code outline|symbol|search`, `agentic-ask \"question\" FILE`.",
@@ -287,10 +294,10 @@ def unseen_findings(session):
     return hidden
 
 
-def above_fresh_start(session, fresh):
-    """Tokens that requests with a large context sent beyond what a fresh session would have. An upper bound: part of
-    that context was needed, and most of it is billed as cached input."""
-    return sum(c["sent"] - fresh for c in session.get("calls") or [] if c["sent"] > LARGE_CONTEXT) if fresh else 0
+def above_fresh_start(session, fresh, ceiling):
+    """Tokens that requests past `ceiling` (a share of this model's own window) sent beyond what a fresh session would
+    have. An upper bound: part of that context was needed, and most of it is billed as cached input."""
+    return sum(c["sent"] - fresh for c in session.get("calls") or [] if c["sent"] > ceiling) if fresh else 0
 
 
 def short(tokens):

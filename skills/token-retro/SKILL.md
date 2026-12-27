@@ -18,7 +18,10 @@ file basenames reach your context.
    ```
 
    `--session ID` picks another session, `--json` gives fields for `jq`, `--ask-local` lets a local model that is
-   already running look for corrections the fixed phrases miss. Several sessions: `agentic-usage retro --since YYYY-MM-DD`
+   already running look for corrections the fixed phrases miss. No local model (any computer, any reason)? Everything else in the
+   report still works. The command says how many messages are left to read: ask the user whether a cloud model may read them, and
+   suggest the next cheaper one of the provider you already run on (on Claude Opus, a Sonnet sub-agent). On yes, `--packet FILE`,
+   have that model answer the file, then rerun with `--corrections 3,7` in place of `--ask-local`. On no, or no answer, go on without. Several sessions: `agentic-usage retro --since YYYY-MM-DD`
    reviews the costliest ones together; then open the worst with `--session`. Any other agent: write its log in the neutral
    format of `docs/ALL-AGENTS.md` with a local script and use `--log FILE`. Without the installed CLI, run
    `python3 bin/agentic_usage.py` from a local-agent-tools checkout; with neither, review your tool calls from context
@@ -35,7 +38,7 @@ file basenames reach your context.
    | Overrun | Which requests came after the goal was met, or after the user asked to stop or close? |
    | Cloud work a local tool or model could do | `sub_agents`, `many_small_reads`, reviews, summaries, searches, tests |
    | Wrong turn | Work undone, redone or thrown away because one question or check was skipped |
-   | A session grown too large | `requests over 150,000 sent ... more`: usually the largest cost of all. After which finished piece of work could a fresh session have started? |
+   | A session grown too large | `requests past that ceiling sent ... more`: usually the largest cost of all. After which finished piece of work could a fresh session have started? |
    | Round trips and size | `one_lookup_per_request`, `cache_rebuilds`, a large `fixed start` (tools and skills loaded but never used) |
    | Lost time | `long_waits`, or the user waiting on something that could run in the background |
 
@@ -113,8 +116,9 @@ file basenames reach your context.
    - what looked like waste and was needed, in one line, and what you could not measure;
    - each win and each cost of the local tools that `retro` listed, and the `net` line;
    - what you changed, recorded or need a yes for, with paths;
-   - whether to stay, compact or start fresh, with the tokens per request each way. Above 150,000 tokens, the next finished piece of
-     work is the moment to write the handoff and start fresh, however large the window is. Never in the middle of one.
+   - whether to stay, compact or start fresh, with the tokens per request each way. Past 60% of the window of the
+     model in use (the `quality ceiling` line: 120,000 of 200,000, 600,000 of 1,000,000), write the handoff and start fresh at the
+     next finished piece of work. Never in the middle of one.
 
    Never state one total for "wasted": the costs overlap. Never invent a saving.
 
