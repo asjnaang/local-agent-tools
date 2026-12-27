@@ -214,6 +214,7 @@ def main():
     for module in ('retro_ledger.py', 'retro_lessons.py'):  # agentic-usage retro, lessons
         assets[runtime / 'bin' / module] = (ROOT / 'bin' / module).read_bytes()
     assets[runtime / 'bin/folder_inspect.py'] = (ROOT / 'bin/folder_inspect.py').read_bytes()  # agentic-guard inspect
+    assets[runtime / 'bin/machine_profile.py'] = (ROOT / 'bin/machine_profile.py').read_bytes()  # agentic-ready
     assets[runtime / 'source-repo'] = (str(ROOT) + '\n').encode()  # agentic-ready repairs from here
     # agent-setup init reads templates relative to its runtime copy (runtime/templates/project).
     for item in sorted((ROOT / 'templates/project').glob('*.md')):
