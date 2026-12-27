@@ -49,6 +49,12 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.module.apply_guard(self.home, guard, remove=True, stamp="u")["action"], "removed")
         self.assertEqual(json.loads(settings.read_text()), {"model": "m", "hooks": {"Stop": [{"hooks": []}]}})
 
+    def test_the_guard_command_ends_after_its_own_result(self):
+        result = subprocess.run([sys.executable, str(ROOT / "bin/agent_setup.py"), "guard", "--json"], cwd=self.base,
+                                capture_output=True, text=True, env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("action", json.loads(result.stdout))
+
     def test_guard_leaves_linked_or_broken_settings_alone(self):
         (self.home / ".claude").mkdir()
         settings = self.home / ".claude/settings.json"

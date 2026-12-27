@@ -628,6 +628,7 @@ def main():
             result = (apply_guard if args.apply else guard_plan)(home, command, args.remove)
             print(json.dumps(result) if args.json else f"{result['action']}: {result['file']}"
                   + (f" ({result['reason']})" if result.get("reason") else ""))
+            return 0
         if args.command == "links-plan":
             print(json.dumps(links_plan(home, codex_home, grok_home)))
             return 0
