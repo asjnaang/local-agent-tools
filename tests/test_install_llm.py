@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -249,6 +250,28 @@ class InstallShellTests(unittest.TestCase):
             self.assertTrue(calls[0][0].endswith('install_runtime.py'))
             self.assertTrue(calls[1][0].endswith('install_llm.py'))
             self.assertEqual(calls[0][1:], calls[1][1:])
+
+    def test_a_plain_install_says_when_the_model_runtime_is_behind(self):
+        text = (ROOT / 'install.sh').read_text()
+        start = text.index('elif [[ -x "${AGENTIC_LLM_HOME')
+        step = 'say() { shift; echo "$@"; }\nif false; then :\n' + text[start:text.index('\nfi\n', start) + 4]
+        with tempfile.TemporaryDirectory() as name:
+            root, llm = Path(name) / 'repo', Path(name) / 'llm'
+            (root / 'bin').mkdir(parents=True)
+            shutil.copy(ROOT / 'bin/python_floor.py', root / 'bin')
+            (root / 'requirements-llm.lock').write_text('mlx-lm==2.0 \\\n    --hash=sha256:0\n')
+            package = llm / '.venv/lib/python3.13/site-packages/mlx_lm-1.9.dist-info'
+            run = lambda: subprocess.run(['bash', '-euc', step], capture_output=True, text=True, check=True,
+                                         env={**os.environ, 'PY': sys.executable, 'ROOT': str(root),
+                                              'AGENTIC_LLM_HOME': str(llm)}).stdout
+            self.assertEqual(run(), '')  # not installed
+            package.mkdir(parents=True)
+            (llm / '.venv/bin').mkdir()
+            (llm / '.venv/bin/python').symlink_to(sys.executable)
+            self.assertIn('packages missing or different: 1)', run())
+            self.assertIn('./install.sh --llm', run())
+            package.rename(package.with_name('mlx_lm-2.0.dist-info'))
+            self.assertEqual(run(), '')
 
 
 if __name__ == '__main__':
