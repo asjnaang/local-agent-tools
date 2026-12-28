@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -115,10 +116,176 @@ class TransportTests(unittest.TestCase):
                                 text=True, capture_output=True, env=env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('context', result.stderr)
+        self.assertIn('--split', result.stderr)
         self.assertFalse([s for s in Server.seen if 'body' in s], 'nothing may be sent to the model')
         result = subprocess.run([str(ask), 'Which marker?', '-'], input='marker line\n', text=True,
                                 capture_output=True, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def split(self, files, answer, context=3000, split=True, **env):
+        """(result, prompts) of ask-local on FILES with a model whose replies are ANSWER(prompt): the text, (text, finish
+        reason), or the HTTP status of a failure."""
+        class Model(Server):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                prompts.append(body['messages'][-1]['content'])
+                text = ''.join(m['content'] for m in body['messages'])
+                wide = sum(c.isdigit() or not c.isascii() for c in text)  # one token each
+                sizes.append((len(text) - wide) // 3 + wide + body['max_tokens'])
+                got = answer(prompts[-1])
+                if isinstance(got, int):
+                    return self.reply(got, {})
+                if got == 'breaks off':
+                    self.send_response(200); self.send_header('Content-Length', '500'); self.end_headers()
+                    return self.wfile.write(b'{"choices": [')
+                if got == 'no choices':
+                    return self.reply(200, {'error': 'out of memory'})
+                text, reason = got if isinstance(got, tuple) else (got, 'stop')
+                self.reply(200, {'choices': [{'message': {'content': text}, 'finish_reason': reason}]})
+        prompts, sizes = [], []
+        Model.context = context
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Model)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                Path(tmp, name).write_text(text)
+            result = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'scripts/ask-local.py'),
+                                     *(['--split'] if split else []), 'Which marker?', *files], cwd=tmp, text=True,
+                                    capture_output=True, timeout=60,
+                                    env={**os.environ, 'ASK_MODEL': 'm-small', **env,
+                                         'LOCAL_LLM_URL': f'http://127.0.0.1:{server.server_port}/v1'})
+        if context:
+            self.assertLessEqual(max(sizes, default=0), context)
+        return result, prompts
+
+    @staticmethod
+    def find_marker(prompt):
+        if 'Join them' in prompt:
+            return 'both: ' + ' '.join(re.findall(r'\S+ at \S+:\d+', prompt))
+        found = []
+        for name, text in re.findall(r'<file-\w+ name="([^"]+)">\n(.*?)\n</file-', prompt, re.S):
+            found += [f'{m[1]} at {name}:{m[0]}' for m in re.findall(r'^(\d+)\| .*?(marker-\w+)', text, re.M)]
+        return ' '.join(found) or 'Unknown.'
+
+    @staticmethod
+    def lines_of(prompts):
+        return [(name, int(number), line) for prompt in prompts
+                for name, text in re.findall(r'<file-\w+ name="([^"]+)">\n(.*?)\n</file-', prompt, re.S)
+                for number, line in re.findall(r'^(\d+)\| (.*)$', text, re.M)]
+
+    def test_split_reads_every_line_once_and_keeps_its_number(self):
+        lines = [f'line {n} of the log' for n in range(1, 2001)]
+        result, prompts = self.split({'a.log': '\n'.join(lines), 'empty.log': '', 'b.log': 'tail\n'}, lambda prompt: 'unknown')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'unknown: no part of the files answers this')
+        self.assertEqual(self.lines_of(prompts), [*(('a.log', n, line) for n, line in enumerate(lines, 1)), ('b.log', 1, 'tail')])
+        self.assertIn('empty.log is empty', result.stderr)
+
+    def test_split_keeps_every_value_of_a_long_line_whole_in_one_part(self):
+        for wide in ('', '\u4e2d'):  # with Chinese text a part holds fewer characters
+            values = [f'key{n}={wide}{n * 7919:09d};' for n in range(1500)]
+            result, prompts = self.split({'min.js': 'first\n' + ''.join(values)}, lambda prompt: 'unknown')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            seen = set()
+            for _, number, line in self.lines_of(prompts):
+                if line != 'first':
+                    self.assertEqual(number, 2)
+                    whole = line.removeprefix('[...]').removesuffix('[...]')
+                    seen.update(re.findall(r'(?<!\w)key\d+=[^;]*;', whole))
+            self.assertEqual(seen, set(values))
+            self.assertTrue(all('marks where a long line was cut' in p for p in prompts if '[...]' in p.split('This is part')[0]))
+
+    def test_split_fits_text_with_more_than_one_token_for_three_characters(self):
+        result, prompts = self.split({'a.log': '\u4e2d\u6587\u8a18\u9304\n' * 1500}, lambda prompt: 'unknown')  # the size check is in split()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.lines_of(prompts)), 1500)
+        rows = [f'{n},{n * 7919},{n * 104729}' for n in range(3000)]
+        result, prompts = self.split({'a.csv': '\n'.join(rows)}, lambda prompt: 'unknown')
+        self.assertEqual([line for _, _, line in self.lines_of(prompts)], rows)
+
+    def test_split_takes_unknown_with_its_reason_as_no_answer(self):
+        lines = ['nothing here'] * 3000
+        lines[2499] = 'marker-one'
+        reply = lambda p: self.find_marker(p).replace('Unknown.', '**Unknown**: this part names no marker')
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, reply)
+        self.assertEqual(result.stdout.strip(), 'marker-one at a.log:2500')
+        self.assertFalse([p for p in prompts if 'Join them' in p])
+        about = lambda p: 'Unknown users are rejected.' if 'marker-one' in p else 'unknown'
+        self.assertEqual(self.split({'a.log': '\n'.join(lines)}, about)[0].stdout.strip(), 'Unknown users are rejected.')
+
+    def test_split_shows_the_separate_answers_when_the_joined_one_is_not_whole(self):
+        lines = ['nothing here'] * 3000
+        lines[9], lines[2499] = 'marker-one', 'marker-two'
+        for joined in (('both: marker-one at a.log:10 and', 'length'), 'unknown', '', 500, 'breaks off', 'marker-one at a.log:11', 'only marker-one at a.log:10',
+                       'in two places'):
+            result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: joined if 'Join them' in p else self.find_marker(p))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, r'(?s)^\[a.log:1-\d+\]\nmarker-one at a.log:10\n\n\[a.log:\d+-\d+\]\nmarker-two at a.log:2500\n$')
+
+    def test_split_keeps_its_answers_when_the_server_fails(self):
+        lines = ['nothing here'] * 3000
+        lines[9] = 'marker-one'
+        third = lambda codes, how=500: lambda p: how if re.search(f'This is part {codes} of', p) else self.find_marker(p)
+        for how in (500, 'breaks off', 'no choices'):
+            result, prompts = self.split({'a.log': '\n'.join(lines)}, third('3', how))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, r'^marker-one at a.log:10\n\nNot answered for: a.log:\d+-\d+\n$')
+        total = len(prompts)
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, third(r'\d*[3-9]'))  # the server is gone: stop asking
+        self.assertLess(len(prompts), total)
+        self.assertRegex(result.stdout, r'^marker-one at a.log:10\n\nNot answered for: a.log:.*-3000\n$')
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, lambda p: 500)
+        self.assertEqual((result.returncode, result.stdout, len(prompts)), (1, '', 1))
+        self.assertIn('the model server failed (HTTPError: HTTP Error 500', result.stderr)
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, third('[12]', 400))  # refused as too long: ask about the others
+        self.assertEqual(len(prompts), total)
+        self.assertRegex(result.stdout, r'^unknown: nothing in the parts that were answered\n\nNot answered for: a.log:1-\d+, a.log:')
+
+    def test_split_says_when_an_answer_was_cut_short(self):
+        lines = ['nothing here'] * 3000
+        lines[9] = 'marker-one'
+        reply = lambda p: (self.find_marker(p), 'length') if 'marker-one' in p else 'unknown'
+        result, _ = self.split({'a.log': '\n'.join(lines)}, reply)
+        self.assertRegex(result.stdout, r'marker-one at a.log:10\n\nCut short \(raise ASK_MAX_TOKENS\): a.log:1-\d+')
+
+    def test_split_joins_the_answers_of_the_parts_that_have_one(self):
+        lines = ['nothing here'] * 3000
+        lines[2499] = 'marker-one'
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, self.find_marker)
+        self.assertEqual(result.stdout.strip(), 'marker-one at a.log:2500')
+        self.assertFalse([p for p in prompts if 'Join them' in p], 'one answer needs no joining')
+        lines[9] = 'marker-two'
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, self.find_marker)
+        self.assertEqual(result.stdout.strip(), 'both: marker-two at a.log:10 marker-one at a.log:2500')
+        self.assertIn(f'part 1 of {len(prompts) - 1}: a.log:1-', result.stderr)
+
+    def test_split_names_a_part_without_an_answer(self):
+        lines = ['nothing here'] * 3000
+        lines[2499] = 'marker-one'
+        result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: '' if '\n1| ' in p else self.find_marker(p))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r'marker-one at a.log:2500\n\nNot answered for: a.log:1-\d+')
+        result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: '' if '\n1| ' in p else 'unknown')
+        self.assertRegex(result.stdout, r'^unknown: nothing in the parts that were answered\n\nNot answered for: a.log:1-\d+\n$')
+        result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: '')
+        self.assertNotEqual((result.returncode, result.stdout), (0, ''))
+        self.assertIn('no answer for any part', result.stderr)
+
+    def test_split_changes_nothing_for_files_that_fit(self):
+        tagless = lambda prompt: re.sub(r'file-\w+', 'TAG', prompt)
+        for context in (3000, None):
+            _, plain = self.split({'a.log': 'marker-one\n'}, self.find_marker, context=context, split=False)
+            _, split = self.split({'a.log': 'marker-one\n'}, self.find_marker, context=context)
+            self.assertEqual([tagless(p) for p in split], [tagless(p) for p in plain])
+        result, prompts = self.split({'a.log': 'nothing here\n' * 6000 + 'marker-one'}, self.find_marker, context=None)
+        self.assertEqual(result.stdout.strip(), 'marker-one at a.log:6001')  # a server that names no context: by ASK_MAX_BYTES
+        self.assertGreater(len(prompts), 1)
+        _, prompts = self.split({f'{n}.log': 'nothing here\n' * 3000 for n in range(5)}, self.find_marker, context=None)
+        self.assertLessEqual(max(map(len, prompts)), 60000 + 1000)  # five files that each fit, but not together
+        result, _ = self.split({'a.log': 'nothing here\n' * 3000}, self.find_marker, context=None, ASK_MAX_BYTES='1000')
+        self.assertIn('needs ASK_MAX_BYTES to be at least 1500', result.stderr)
 
     def test_ask_accepts_flag_questions(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'

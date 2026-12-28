@@ -54,7 +54,7 @@ tools send each job's own tested settings, so never pass sampling or thinking by
 
 | Job | Command | Who decides it is right |
 | --- | --- | --- |
-| Quick question over files or logs | `agentic-ask "question" FILE` (`--think` when facts must be combined) | the cited lines |
+| Quick question over files or logs | `agentic-ask "question" FILE` (`--think` when facts must be combined, `--split` to find facts in files too long for one request) | the cited lines |
 | Test or drive an app as a user would | `agentic-web-agent`, `agentic-ui-agent mac\|android` | the script's check, never the model |
 | See pixels: layout, icons, screenshots, video | OCR first, then `agentic-media look` or `watch`, `agentic-web-agent --eyes` | the text and state beside the picture |
 | Try to break a branch, plan or claim | `agentic-challenge --range BASE..HEAD`, `--plan FILE` or `--claim TEXT --source FILE` | you, at each cited line |
