@@ -197,11 +197,10 @@ def main(argv=None):
     status = "TIMEOUT" if timed_out else ("ok" if code == 0 else "FAILED")
     print(f"{status} exit={code} {duration:.1f}s lines={len(lines)} log={log}")
     if digest:
-        print("-- failure digest:")
         for line in digest:
             print(f"         {clip(line, args.width)}")
     if errors:
-        print(f"-- error-like lines before the tail ({sum(1 for n, _ in errors if n)} shown):")
+        print(f"-- error-like lines ({sum(1 for n, _ in errors if n)} shown):")
         for number, line in errors:
             print(f"{number:>7}: {clip(line, args.width)}" if number else f"         {line}")
     shown = len(lines) - tail[0][0] + 1 if tail else 0
@@ -209,6 +208,9 @@ def main(argv=None):
         print(f"-- last {shown} lines:")
     for number, line in tail:
         print(f"{number:>7}: {clip(line, args.width)}" if number else f"         {line}")
+    if code:  # last and on stderr: still seen after `| tail`, `| head`, `| grep` and `2>&1 | tail`
+        sys.stdout.flush()
+        print(f"{status} exit={code}", file=sys.stderr)
     return code
 
 
