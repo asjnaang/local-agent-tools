@@ -53,6 +53,26 @@ class SetupUiTests(unittest.TestCase):
         self.assertIn('Tools installed: commands in ~/.local/bin, 2 skills in ~/.agents/skills.', out)
         self.assertIn('OCR): not available on this Mac', out)
 
+    def test_one_line_says_which_agents_see_the_skills(self):
+        data = {'installed': str(self.home / '.local/bin/agentic-media'), 'skills_dir': str(self.home / '.agents/skills')}
+        self.assertIn('Skills visible to: no agent yet. Run setup again after you add one.', self.run_ui('installed', data=data))
+        for folder in ('.codex', '.claude', '.cursor'):
+            (self.home / folder).mkdir()
+        line = '   Skills visible to: Codex, Claude Code (not confirmed for Cursor).\n'
+        for command in ('preflight', 'installed'):
+            self.assertIn(line, self.run_ui(command, data=data))
+            # A folder of your own: setup copies the skills to where each agent looks.
+            self.assertIn(line, self.run_ui(command, data={**data, 'skills_dir': str(self.home / 'mine')}))
+
+    def test_memory_is_explained_with_the_models_it_runs(self):
+        for gb, words in ((64, 'text tasks use Qwen3-14B, the UI agents Qwen3.6-35B.'),
+                          (36, 'text tasks use Qwen3-8B, the UI agents Qwen3.6-35B.'),
+                          (16, 'text tasks and the UI agents use Qwen3-4B.')):
+            self.assertEqual(self.run_ui('memory', str(gb), data={}),
+                             f'{gb} GB of memory: {words} Weights download only when you ask.\n')
+        self.assertIn('8 GB of memory: too little for the on-device models (they start at 16 GB)', self.run_ui('memory', '8', data={}))
+        self.assertIn('could not be read', self.run_ui('memory', '0', data={}))
+
     def test_unknown_output_is_shown_unchanged(self):
         env = {**os.environ, 'NO_COLOR': '1'}
         result = subprocess.run([sys.executable, str(UI), 'installed'], input='plain error text\n',
@@ -122,6 +142,7 @@ class InstallWrapperTests(unittest.TestCase):
         self.home.mkdir()
         (self.root / 'install.sh').write_bytes((ROOT / 'install.sh').read_bytes())
         (self.root / 'bin/setup_ui.py').write_bytes(UI.read_bytes())
+        (self.root / 'bin/harnesses.py').write_bytes((ROOT / 'bin/harnesses.py').read_bytes())
         (self.root / 'bin/install_lock.py').write_bytes((ROOT / 'bin/install_lock.py').read_bytes())
         for name, body in STUBS.items():
             (self.root / 'bin' / name).write_text(body)
@@ -195,6 +216,32 @@ class InstallWrapperTests(unittest.TestCase):
         (fake / 'uname').write_text('#!/bin/sh\necho Darwin\n')
         (fake / 'uname').chmod(0o755)
         self.env['PATH'] = f"{fake}:{self.env['PATH']}"
+
+    def test_plan_names_the_chosen_folders_and_the_models_for_this_memory(self):
+        self.mac()
+        self.root, self.home = self.root.resolve(), self.home.resolve()  # a Mac's temp folder is a link
+        for name in ('install_runtime.py', 'install_lock.py', 'agent_setup.py', 'llm_roster.py'):
+            (self.root / 'bin' / name).unlink()
+        env = {**{k: v for k, v in self.env.items() if not k.startswith('AGENTIC_')}, 'HOME': str(self.home),
+               'CODEX_HOME': str(self.home / '.codex')}
+        (self.home / '.codex').mkdir()
+        roster = (ROOT / 'bin/llm_roster.py').read_text() + '\n\ndef detect_ram_gb():\n    return 64\n'
+        for path in [*(ROOT / 'bin').iterdir()]:
+            if path.name not in ('llm_roster.py', 'setup_ui.py') and path.is_file():
+                (self.root / 'bin' / path.name).write_bytes(path.read_bytes())
+        (self.root / 'bin/llm_roster.py').write_text(roster)
+        for item in ROOT.iterdir():
+            if not (self.root / item.name).exists() and item.name != '.git':
+                (self.root / item.name).symlink_to(item)
+        out = subprocess.run(['bash', str(self.root / 'install.sh'), '--plan', '--bin-dir', str(self.home / 'tools'),
+                              '--skills-dir', str(self.home / 'sk'), '--runtime', str(self.home / 'rt')],
+                             env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('Commands go to ~/tools, skills to ~/sk.\n', out.stdout)
+        self.assertIn('Their Python environment goes to ~/rt.\n', out.stdout)
+        self.assertIn('Skills visible to: Codex.\n', out.stdout)
+        self.assertIn('64 GB of memory: text tasks use Qwen3-14B, the UI agents Qwen3.6-35B. Weights download only when you ask.\n',
+                      out.stdout)
 
     def test_public_setup_does_not_offer_or_enable_autorepair(self):
         self.mac()

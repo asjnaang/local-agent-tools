@@ -5,7 +5,7 @@
 #                                rules file (backup first; symlinked/git-tracked files preview only)
 #   ./install.sh --plan          show everything it would do; change nothing
 #   ./install.sh --interactive   ask before each step and show each rules change first
-#   ./install.sh --uninstall     remove what setup installed (add --dry-run to preview)
+#   ./install.sh --uninstall     remove what setup installed (add --dry-run to preview, --json for details)
 #   ./install.sh --check         read-only prerequisite and conflict check
 #
 # Optional, never on by default:
@@ -21,7 +21,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 LINKS="" GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() ARGS=() APPROVED=() FAILED=() LOCKED=0
+MODE=install LLM=0 MODELS=0 WEBSEARCH=0 RULES=1 LINKS="" GUARD=0 HELPERS=0 COPYLEFT=0 LINKED=() DRY=() JSON=() ARGS=() APPROVED=() FAILED=() LOCKED=0
 for ARG in "$@"; do
     case "$ARG" in
         --locked) LOCKED=1 ;;  # internal: this run already holds the install lock
@@ -31,6 +31,7 @@ for ARG in "$@"; do
         --interactive) MODE=interactive ;;
         --uninstall) MODE=uninstall ;;
         --dry-run) DRY=(--dry-run) ;;
+        --json) JSON=(--json); ARGS+=("$ARG") ;;  # only uninstall has it; the installers refuse it
         --llm) LLM=1 ;;
         --models) LLM=1; MODELS=1 ;;
         --with-autorepair)
@@ -89,7 +90,7 @@ if ! find_python; then
 fi
 
 if [[ "$MODE" == uninstall ]]; then
-    exec "$PY" "$ROOT/bin/uninstall.py" ${DRY[@]+"${DRY[@]}"} ${LINKED[@]+"${LINKED[@]}"}
+    exec "$PY" "$ROOT/bin/uninstall.py" ${DRY[@]+"${DRY[@]}"} ${JSON[@]+"${JSON[@]}"} ${LINKED[@]+"${LINKED[@]}"}
 fi
 
 UI=("$PY" "$ROOT/bin/setup_ui.py")
@@ -133,7 +134,8 @@ if [[ "$MODE" == check || "$MODE" == plan ]]; then
     echo "   $("$PY" "$ROOT/bin/agent_setup.py" guard)"
     if [[ "$(uname -s)" == Darwin ]]; then
         echo; echo "Optional, only if you ask for them:"
-        echo "   --llm               on-device model runtime (this Mac has $(ram_gb) GB memory; see README RAM tiers)"
+        echo "   --llm               on-device model runtime, without weights"
+        echo "                       $("${UI[@]}" memory "$(ram_gb)")"
         echo "   --models            with the runtime, download the models this Mac's memory suits"
         echo "   --with-websearch    local web search (SearXNG, ~120 MB, started only when a search needs it)"
     else
@@ -232,7 +234,7 @@ if [[ "$MODE" == interactive ]]; then
     if [[ "$RAM" -ge 16 && "$(uname -s)" == Darwin ]]; then  # the MLX runtime is Mac-only
         step 3 "Optional on-device text"
         echo "   The core tools work without models. If you want local summaries or structured extraction,"
-        echo "   start with one text model for this Mac's $RAM GB of memory:"
+        echo "   start with the text model. $("${UI[@]}" memory "$RAM")"
         "$PY" -c "import sys; sys.path.insert(0, sys.argv[1]); from llm_roster import load_roster, recommend
 roster = load_roster()
 pick = recommend(int(sys.argv[2]), 'compact', roster)['recommended']

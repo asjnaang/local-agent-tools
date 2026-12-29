@@ -100,7 +100,8 @@ don't have to learn any new commands.
 
 **Safe by design.** It never overwrites a file you changed, and it backs up anything it edits.
 It doesn't download models, start background services, change your agent's permissions or
-upload your files. To remove it, run `./install.sh --uninstall`.
+upload your files. To remove it, run `./install.sh --uninstall`;
+it says in a sentence what it removed and lists what it kept (`--json` prints every detail).
 
 <details>
 <summary><b>What setup changes, options, updates</b></summary>
