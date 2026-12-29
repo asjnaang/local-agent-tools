@@ -102,7 +102,9 @@ model does not always say when it is done.
   text, instead of sending every frame larger.
 - **A 4K screenshot of a dense table at the default size.** `look` shrinks it to 1280 pixels and the model picks the wrong row. Crop
   first, or set `AGENTIC_EYES_MAX_SIDE=0`.
-- **Asking `watch` about a drift slower than about one board width per 118 seconds.** It samples two frames a
-  second and measures movement against the last still picture, so a card dragged across the board over a minute is covered from
-  before it starts; slower than that the picture changes by too little between samples and reads as still.
+- **Asking `watch` about small, pale or very slow movement.** It needs enough pixels to change between two samples a second. Measured on
+  1280x800 recordings: a dark 40-pixel square crossing the board in up to 80 seconds is covered from before it starts, a 30-pixel one
+  is never seen as movement, and a pale 80-pixel one only when it crosses in about 3 seconds.
   `agentic-media frames FILE DIR --even 6` always shows first to last.
+- **Expecting `watch` to skip something large that never repeats**, such as a fast 72-pixel counter or a webcam picture. It counts as
+  movement, so the whole recording goes to the model. Limit it with `--start` and `--end`. A small loading spinner is skipped.

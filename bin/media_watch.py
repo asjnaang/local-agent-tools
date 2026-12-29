@@ -73,10 +73,7 @@ def clips(events, begin, stop, length):
             spans.append([first, min(stop, t + 3, first + length)])
     # A span shorter than a second is only kept when it is the last one: it carries the final
     # event's movement up to the end of the video, and dropping it would lose that movement.
-    kept = [(round(a, 2), round(b, 2)) for a, b in spans[:-1] if b - a >= 1]
-    if spans and spans[-1][1] - spans[-1][0] > 0:
-        kept.append((round(spans[-1][0], 2), round(spans[-1][1], 2)))
-    return kept
+    return [(round(a, 2), round(b, 2)) for i, (a, b) in enumerate(spans) if b - a >= 1 or i == len(spans) - 1]
 
 
 def clip_prompt(question, start, end):
@@ -153,7 +150,9 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     # is longer than one clip. Instant changes are one sample long and keep their short clip.
     changes = [begin + n / 2.0 for a, b in motion for n in range(a, b + 1)]
     changes += [begin + n / 2.0 for n, _ in found[1:]] + [begin + n / 2.0 for n, _ in repeats]
-    spans = clips(changes, begin, stop, length) or [(begin, min(stop, begin + length))]
+    # A clip shorter than half a sampling step holds no frame, and ffmpeg refuses an empty one.
+    spans = [(a, b) for a, b in clips(changes, begin, stop, length) if b - a >= 0.5 / fps] \
+        or [(begin, min(stop, begin + length))]
     answers, failed, quiet = [], [], 0
     with tempfile.TemporaryDirectory(prefix='agentic-watch-') as temp:
         jobs = []

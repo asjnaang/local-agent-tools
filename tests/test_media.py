@@ -304,7 +304,7 @@ class MediaCLI(unittest.TestCase):
         self.assertTrue(all(spans[i][1] <= spans[i + 1][0] for i in range(len(spans) - 1)),
                         f'clips overlap: {spans}')
 
-    def moving_card(self, a, b, seconds=10, name='drag.mp4'):
+    def moving_card(self, a, b, seconds=10, name='drag.mp4', caret=False):
         """A card sliding linearly from x=60 to x=975 between seconds a and b, over a board of
         four light columns. The columns sit close to the card's own grey level, so a slow drag
         changes fewer pixels per sample than a drag over plain white — the case that used to read
@@ -325,6 +325,8 @@ class MediaCLI(unittest.TestCase):
             for c in range(4):
                 g.rectangle([40 + c * 305, 90, 325 + c * 305, 690], fill='#f3f4f6')
             g.rectangle([x, 200, x + 240, 280], fill='#fde68a', outline='black')
+            if caret and int(t * 2) % 2:
+                g.rectangle([500, 400, 502, 424], fill='black')
             proc.stdin.write(im.tobytes())
         proc.stdin.close()
         self.assertEqual(proc.wait(), 0)
@@ -360,6 +362,35 @@ class MediaCLI(unittest.TestCase):
                      if not any(x <= t <= y for x, y in spans)]
         self.assertEqual(uncovered, [], f'movement not covered by {spans}')
         self.assertLessEqual(spans[0][0], 2.5)  # the first clip starts before the drag begins
+
+    def watch_spans(self, video, *options):
+        url, _ = self.vision_server('Something moved.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What moved?', *options, env=env)
+        self.assertNotIn('failed_clips', result)
+        return [(a['start'], a['end']) for a in result['answers']]
+
+    def test_watch_does_not_take_a_blinking_caret_for_movement(self):
+        video = self.moving_card(98, 99, seconds=30, caret=True)  # the card never moves
+        self.assertEqual(self.watch_spans(video), [(0, 20)])  # the one clip every still video gets
+
+    def test_watch_survives_an_end_just_after_a_full_clip(self):
+        # Movement to the very end fills one 20 s clip and leaves a last one too short to hold a
+        # frame: 0.003 s rounded to an empty clip and stopped the whole command, 0.1 s failed alone.
+        video = self.moving_card(-1, 24, seconds=24)
+        for end in ('20.003', '20.1'):
+            with self.subTest(end=end):
+                self.assertEqual(self.watch_spans(video, '--end', end), [(0, 20)])
+
+    def test_watch_stays_inside_a_window_and_continues_a_long_drag_in_short_clips(self):
+        video = self.moving_card(3, 12, seconds=16)
+        for options, begin, stop, longest in ((('--start', '2', '--end', '14'), 2, 14, 20), (('--clip', '5'), 0, 16, 5)):
+            with self.subTest(options=options):
+                spans = self.watch_spans(video, *options)
+                self.assertTrue(all(begin <= a < b <= stop and b - a <= longest for a, b in spans), spans)
+                self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), f'clips overlap: {spans}')
+                missed = [3 + i / 2 for i in range(19) if not any(a <= 3 + i / 2 <= b for a, b in spans)]
+                self.assertEqual(missed, [], f'movement not covered by {spans}')
 
     def spinner_board(self, at, seconds=30, name='spinner.mp4'):
         """A board with a click at second `at` and a 50 px spinner turning in the corner for the
