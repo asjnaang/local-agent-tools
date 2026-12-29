@@ -34,6 +34,12 @@ class InstallTests(unittest.TestCase):
                 patch.object(installer, 'build_runtime', side_effect=self.build):
             installer.main()
 
+    def test_a_skill_that_uses_the_media_shorthand_defines_it(self):
+        users = {path: text for path in (ROOT / 'skills').glob('*/SKILL.md') if re.search(r'`M [a-z]', text := path.read_text())}
+        self.assertIn(ROOT / 'skills/local-agent-tools/SKILL.md', users)
+        self.assertEqual([path.parent.name for path, text in users.items()
+                          if not re.search(r'agentic-media` \(`M`\)|`M` is `~/\.local/bin/agentic-media`', text)], [])
+
     def test_every_skill_is_mirrored_only_into_present_harnesses(self):
         (self.home / '.claude').mkdir()
         self.run_install()
