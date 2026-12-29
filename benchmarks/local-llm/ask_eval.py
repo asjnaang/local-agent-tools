@@ -48,12 +48,36 @@ def build_log(tmp):
     return path
 
 
+NOT_SAID = re.compile(r"\b(not|never|n't|nowhere)\b[^.;]{0,25}\b(name[ds]?|state[ds]?|say|said|specif\w+|mention\w*|identif\w+|given|clear)\b"
+                      r"|\bunknown\b|\bunclear\b|\bcannot (tell|determine)\b")
+SCRIPT = re.compile(r'[\w./-]*\w+\.(?:py|sh)\b')
+
+
+def names_the_ground_truth(low):
+    """The answer gives benchmarks/efficiency/run.py as the ground truth: not beside another script, and not as something that the
+    document leaves open."""
+    right, about = 'efficiency/run.py', re.compile(r'ground truth|evaluator|scor')
+    named = False
+    for part in re.split(r'(?<=[.!?])\s+|[;\n]+|,? (?:but|while|whereas|although|though) |, (?:and )?(?=the (?:log|attempt)|every )', low):
+        others = [found for found in SCRIPT.findall(part) if not found.endswith(right)]
+        if about.search(part) and right not in part and (others or NOT_SAID.search(part)):
+            return False  # another script is called the ground truth, or none is
+        if right in part:
+            before = part[:part.index(right)]
+            if NOT_SAID.search(part) or re.search(r'\bnot\s+(the\s+)?[\w./-]*$', before) or (others and re.search(r'\b(or|either)\b', part)):
+                return False
+            if not named and others and about.search(part) and part.index(others[0]) < part.index(right):
+                return False  # 'record.py is the ground truth, not benchmarks/efficiency/run.py'
+            named = True
+    return named
+
+
 def cases(tmp):
     """(name, question, files, facts that must appear, words that must not appear, ask-local flags).
 
     The flags record which mode a case needs: --think for answers pieced together across a file.
 
-    A fact may be a tuple of equivalent wordings; any one of them counts."""
+    A fact may be a tuple of equivalent wordings; any one of them counts. It may be a function of the lower-case answer."""
     guard = ROOT / 'bin/agentic_guard.py'
     ready = ROOT / 'bin/agentic_ready.py'
     return [
@@ -67,8 +91,10 @@ def cases(tmp):
          [build_log(tmp)], ['WallTest', 'pans', 'expected offset 12', 'WallTest.kt', '41'], []),
         ('code: behaviour', 'When does --repair skip reinstalling? List every condition.', [ready],
          ['main', ('uncommitted', 'dirty', 'modified')], []),
-        ('doc: extract', 'Which file is the read-only evaluator, and which file logs every attempt?',
-         [ROOT / 'IMPROVE.md'], ['benchmarks/efficiency/run.py', ('improvements', 'agentic-usage state')], [], ['--think']),
+        # The document says "ground truth" and "log" in two sections. It never says which file is "the evaluator", so a question
+        # about that one was answered with "not explicitly named", rightly, and passed or failed by chance.
+        ('doc: extract', 'Which script is the ground truth for the score, and in which log does every attempt, kept or reverted, '
+         'get a row?', [ROOT / 'IMPROVE.md'], [names_the_ground_truth, 'improvements'], [], ['--think']),
         ('multi-file', 'Which file installs the agentic-guard launcher, and which file checks that the '
          'guard is registered for Claude?', [ROOT / 'bin/install_runtime.py', ready],
          ['install_runtime', 'agentic_ready'], []),
@@ -108,8 +134,8 @@ def main():
                                     text=True, timeout=900, env=os.environ)
             answer = result.stdout.strip()
             low = re.sub(r'[*`]', '', answer).lower()  # **not** and `name` are plain words to the reader
-            missing = [f for f in facts
-                       if not any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,)))]
+            missing = [f.__name__ if callable(f) else f for f in facts
+                       if not (f(low) if callable(f) else any(w.lower() in low for w in (f if isinstance(f, tuple) else (f,))))]
             wrong = [f for f in forbidden if traps.affirmed(low, f)]  # same rule as the trap suite
             ok = (result.returncode == 0 and not missing and not wrong) or refused(name, result, forbidden)
             if ok and result.returncode:
