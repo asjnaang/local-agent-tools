@@ -50,9 +50,11 @@ before allowing it. A doctor who shares the surname: `--allow "Dr Ann Public"`.
 Changing it needs the owner's yes. With a remote, also a force-push and a fresh clone everywhere; hosts and forks can keep old commits.
 - **History not needed (the usual case for private documents):** note `git config user.name` and `user.email`, move `.git` to the backup place, `git init`, set
   them again, restore hooks, make one commit. Nothing old remains.
-- **History needed:** drop old versions of PDFs and images with `git filter-repo --invert-paths --path OLD.pdf`, use `--replace-text` (`old==>new` lines) for
+- **History needed:** first copy the clean files to a private place outside the folder: `git filter-repo` erases uncommitted changes without
+  a word. Then drop old versions of PDFs and images with `git filter-repo --invert-paths --path OLD.pdf`, use `--replace-text` (`old==>new` lines) for
   text, `--replace-message` for messages and `--path-rename OLD:NEW` for names, then commit the clean files. No blob callbacks.
-  If a later run stops with `EOFError`, it is asking whether to continue the earlier one: `echo y | git filter-repo ...`.
+  A run more than a day after the last one asks whether to continue it, and stops with `EOFError` if nobody can answer. With the copy
+  made: `echo y | git filter-repo ...`.
 - Then `git reflog expire --expire=now --all && git gc --prune=now`: old objects stay until this runs.
 - A Git bundle made earlier still holds the old history, and `find-all` reports it as `not_checked`. Make it again after the cleanup, then clone it
   to a scratch folder and run `find-all` there.
