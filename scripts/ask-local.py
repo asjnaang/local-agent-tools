@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Ask a running local model a question about numbered source excerpts."""
+"""Ask a running local model a question about numbered source excerpts.
+
+Files that do not fit one request are read part by part and the answers joined; the output says so. That suits finding facts,
+not counting or judging a file as a whole. ASK_MAX_PARTS (20) bounds the requests, and what was not read is named."""
 import argparse
 import http.client
 import json
@@ -16,14 +19,13 @@ import llm_client
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--think', action='store_true', help='allow a larger reasoning budget')
-parser.add_argument('--split', action='store_true',
-                    help='read files that are too long for one request in full, part by part, then join the answers; '
-                         'for finding facts, not for counting or for judging a file as a whole')
+parser.add_argument('--no-split', action='store_true',
+                    help='one request only: cut each file at ASK_MAX_BYTES (60000) and refuse what does not fit the context')
 parser.add_argument('question')
 parser.add_argument('files', nargs='+', metavar='FILE', help='source path or - for stdin')
 # Only the leading options belong to the helper. Questions and paths can start with '-'.
 operands, prefix = sys.argv[1:], []
-while operands[:1] in (['--think'], ['--split']) and operands[0] not in prefix:
+while operands[:1] in (['--think'], ['--no-split']) and operands[0] not in prefix:
     prefix.append(operands.pop(0))
 if operands in (['-h'], ['--help']):
     parser.print_help()
@@ -38,25 +40,30 @@ if '-' in args.files and (sys.stdin is None or sys.stdin.closed):
 try:
     max_bytes = int(os.environ.get('ASK_MAX_BYTES', '60000'))
     max_tokens = int(os.environ.get('ASK_MAX_TOKENS', '8000' if args.think else '800'))
-    if min(max_bytes, max_tokens) < 1:
+    max_parts = int(os.environ.get('ASK_MAX_PARTS', '20'))
+    if min(max_bytes, max_tokens, max_parts) < 1:
         raise ValueError('budgets must be positive')
 except ValueError as error:
     parser.error(str(error))
 
 CUT, OVERLAP = '[...]', 200
+READ_MOST = 20_000_000  # bytes of one file; far more than ASK_MAX_PARTS requests hold
 FAILURES = (OSError, ValueError, http.client.HTTPException, LookupError, TypeError)  # also a reply that breaks off or has no answer
-parts, sources = [], []
+parts, sources, beyond, total, long = [], [], [], 0, False
+most = max_bytes if args.no_split else READ_MOST
 tag = 'file-' + secrets.token_hex(4)  # per-request boundary: a file cannot know it, so cannot close it
 for name in args.files:
     try:
         with (nullcontext(sys.stdin.buffer) if name == '-' else open(name, 'rb')) as stream:
-            data = stream.read() if args.split else stream.read(max_bytes + 1)
+            data = stream.read(most + 1)
     except OSError as error:
         parser.exit(1, f'ask-local: {error}\n')
-    cut = len(data) > max_bytes and not args.split
+    cut = len(data) > most
     if cut:
-        print(f'ask-local: {name} truncated at {max_bytes} bytes (--split reads all of it)', file=sys.stderr)
-    lines = (data[:max_bytes] if cut else data).decode('utf-8', errors='replace').splitlines()
+        print(f'ask-local: {name} truncated at {most} bytes', file=sys.stderr)
+        beyond.append(f'{name} after its first {most} bytes')
+    total, long = total + len(data), long or len(data) > max_bytes
+    lines = data[:most].decode('utf-8', errors='replace').splitlines()
     numbered = '\n'.join(f'{i}| {line}' for i, line in enumerate(lines, 1))
     sources.append((name, lines))
     parts.append(f'<{tag} name={json.dumps(name)}{" truncated" if cut else ""}>\n{numbered}\n</{tag}>')
@@ -93,14 +100,14 @@ def weight(text):
 
 
 def pieces(size):
-    """The files as [(where, text)], each text at most SIZE by weight. Lines keep their numbers. A line longer than a piece goes on in
+    """The files as [(spans, text)] with spans [(name, first line, last line)], each text at most SIZE by weight. Lines keep their numbers. A line longer than a piece goes on in
     the next one with an overlap, so that a value at the cut is whole in one of them; CUT marks the cut ends."""
     out, blocks, used = [], [], 0
 
     def close():
         nonlocal blocks, used
         if blocks:
-            out.append((', '.join(f'{name}:{rows[0][0]}-{rows[-1][0]}' for name, rows in blocks),
+            out.append(([(name, rows[0][0], rows[-1][0]) for name, rows in blocks],
                         '\n\n'.join(f'<{tag} name={json.dumps(name)}>\n' + '\n'.join(f'{i}| {text}' for i, text in rows) + f'\n</{tag}>'
                                     for name, rows in blocks)))
         blocks, used = [], 0
@@ -134,16 +141,33 @@ def pieces(size):
     return out
 
 
-def ask_in_parts(model, limit):
-    """Ask about each part of the files, then have the model join the answers. Returns the text to print."""
+def where(spans):
+    """'a.log:1-900, b.log:1-20' for spans, with those that follow each other in one file taken together."""
+    joined = []
+    for name, first, last in spans:
+        if joined and joined[-1][0] == name and first <= joined[-1][2] + 1:
+            joined[-1][2] = last
+        else:
+            joined.append([name, first, last])
+    return ', '.join(f'{name}:{first}-{last}' for name, first, last in joined)
+
+
+def ask_in_parts(model, limit, refused=None):
+    """Ask about each part of the files, then have the model join the answers. Returns the text to print. REFUSED is the server's
+    error for the one request with everything; it is raised again when there is nothing to split."""
     question = f'Question: {args.question}\n\nBoundary tag: each file is inside <{tag}> ... </{tag}>.\n\n'
     room = (limit - max_tokens) * 3 - weight(messages[0]['content']) - weight(question) - 700 if limit else max_bytes
     if room < 1500:
         sys.exit(f'ask-local: the {limit}-token context of {model} is too small for this question and a {max_tokens}-token answer'
-                 if limit else 'ask-local: --split needs ASK_MAX_BYTES to be at least 1500')
-    parts, notes, silent, short, down, why = pieces(room), [], [], [], False, ''
-    for n, (where, text) in enumerate(parts, 1):
-        print(f'ask-local: part {n} of {len(parts)}: {where}', file=sys.stderr, flush=True)
+                 if limit else 'ask-local: reading part by part needs ASK_MAX_BYTES to be at least 1500, or use --no-split')
+    parts = pieces(room)
+    if refused and len(parts) < 2:
+        raise refused
+    unread = [span for spans, _ in parts[max_parts:] for span in spans]
+    parts, notes, silent, short, down, why = parts[:max_parts], [], [], [], False, ''
+    print(f'ask-local: too long for one request; asking about {len(parts)} parts (--no-split: one request only)', file=sys.stderr)
+    for n, (spans, text) in enumerate(parts, 1):
+        print(f'ask-local: part {n} of {len(parts)}: {where(spans)}', file=sys.stderr, flush=True)
         cut = f' {CUT} marks where a long line was cut: do not report a name or value that touches it.' if CUT in text else ''
         try:
             got = ask(f'{question}{text}\n\nThis is part {n} of {len(parts)} of the files. Answer the question above from this part; '
@@ -151,7 +175,7 @@ def ask_in_parts(model, limit):
         except FAILURES as error:
             why = f'{type(error).__name__}: {error}'
             print(f'ask-local: part {n} failed: {why}', file=sys.stderr)
-            silent.append(where)
+            silent.append(spans)
             if getattr(error, 'code', None) in (400, 413):  # this part was refused, probably as too long; others may fit
                 continue
             if down or n == 1:  # twice in a row, or from the start: the server is not going to answer
@@ -161,23 +185,26 @@ def ask_in_parts(model, limit):
             continue
         down, reply = False, llm_client.strip_noise(got['text'])
         if not reply:
-            silent.append(where)
+            silent.append(spans)
         elif not is_unknown(reply):
-            notes.append((where, reply))
+            notes.append((where(spans), reply))
             if got['finish_reason'] == 'length':
-                short.append(where)
+                short += spans
     if len(silent) == len(parts):
         sys.exit(f'ask-local: no answer for any part; the model server failed ({why})' if why else
                  'ask-local: no answer for any part; the model spent its budget thinking: raise ASK_MAX_TOKENS or drop --think')
     if len(notes) > 1:
         # Too much to join, no whole reply, or one that drops what was found: the separate answers are still right.
-        answer = join(question, notes, room, model) or '\n\n'.join(f'[{where}]\n{reply}' for where, reply in notes)
+        answer = join(question, notes, room, model) or '\n\n'.join(f'[{place}]\n{reply}' for place, reply in notes)
     elif notes:
         answer = notes[0][1]
     else:
-        answer = 'unknown: ' + ('nothing in the parts that were answered' if silent else 'no part of the files answers this')
-    return (answer + (f"\n\nCut short (raise ASK_MAX_TOKENS): {', '.join(short)}" if short else '')
-            + (f"\n\nNot answered for: {', '.join(silent)}" if silent else ''))
+        answer = 'unknown: ' + ('nothing in the parts that were answered' if silent or unread or beyond else 'no part of the files answers this')
+    remarks = [f'Cut short (raise ASK_MAX_TOKENS): {where(short)}' if short else '',
+               f'Not answered for: {where(span for spans in silent for span in spans)}' if silent else '',
+               f"Not read (raise ASK_MAX_PARTS, or ask about less): {', '.join(filter(None, [where(unread), *beyond]))}" if unread or beyond else '',
+               f'Asked in {len(parts)} parts: the files do not fit one request.' if len(parts) > 1 else '']
+    return '\n'.join([answer, '', *filter(None, remarks)]).rstrip()
 
 
 def is_unknown(reply):
@@ -185,10 +212,17 @@ def is_unknown(reply):
     return bool(re.match(r'\W*unknown\W*($|[.:;,(\u2013\u2014-])', reply, re.I)) and not re.search(r':\d', reply)
 
 
+def cited(text):
+    """The file:line citations of the files asked about, not other text with a colon such as a time."""
+    names = {Path(name).name for name, _ in sources}
+    return {found for found in re.findall(r'[^\s()\[\],;`]+:\d+(?:-\d+)?', text) if Path(found.rpartition(':')[0]).name in names}
+
+
 def join(question, notes, room, model):
-    """One answer from those of the parts, or '' when they must be shown apart."""
-    listed = '\n\n'.join(f'<{tag} name={json.dumps(where)}>\n{reply}\n</{tag}>' for where, reply in notes)
-    if weight(listed) > room:
+    """One answer from those of the parts, or '' when they must be shown apart. Citations are the only sign that a joined answer
+    lost nothing, so an answer without one is never joined."""
+    listed = '\n\n'.join(f'<{tag} name={json.dumps(place)}>\n{reply}\n</{tag}>' for place, reply in notes)
+    if weight(listed) > room or not all(cited(reply) for _, reply in notes):
         return ''
     try:
         got = ask(f'{question}{listed}\n\nThe files were too long for one request. Above are the answers found in each part, not the files. '
@@ -198,9 +232,9 @@ def join(question, notes, room, model):
         print(f'ask-local: joining the answers failed: {error}', file=sys.stderr)
         return ''
     reply = llm_client.strip_noise(got['text'])
-    cited = lambda text: set(re.findall(r'[^\s()\[\],;`]+:\d+', text))
     complete = got['finish_reason'] != 'length' and not is_unknown(reply)
     return reply if complete and cited(reply) == set().union(*(cited(note) for _, note in notes)) else ''
+
 
 try:
     model = llm_client.pick_model('agent', think=args.think)
@@ -208,15 +242,22 @@ try:
     # not come from the whole files. About 3 characters a token keeps the estimate on the safe side.
     limit = llm_client.context_limit(model)
     need = sum(len(m['content']) for m in messages) // 3 + max_tokens
-    whole = sum(weight(m['content']) for m in messages) if args.split else 0
-    if args.split and (whole // 3 + max_tokens > limit if limit else whole > max_bytes):
-        print(ask_in_parts(model, limit))
-        sys.exit(0)
+    if not args.no_split:
+        if long:  # cut without splitting, so nobody relies on the rough estimate here: use the careful one
+            need = sum(weight(m['content']) for m in messages) // 3 + max_tokens
+        if need > limit if limit else total > max_bytes:
+            print(ask_in_parts(model, limit))
+            sys.exit(0)
     if limit and need > limit:
         sys.exit(f'ask-local: the files and the answer need about {need} tokens, more than the {limit}-token '
-                 f'context of {model}; add --split to ask part by part, ask about fewer or smaller files, or use a server '
-                 'with more context')
-    reply = ask(messages[1]['content'], model)
+                 f'context of {model}; ask about fewer or smaller files, or use a server with more context')
+    try:
+        reply = ask(messages[1]['content'], model)
+    except OSError as error:
+        if args.no_split or getattr(error, 'code', None) not in (400, 413):
+            raise
+        print(ask_in_parts(model, limit, refused=error))  # text with more tokens than estimated, such as numbers
+        sys.exit(0)
 except ValueError as error:
     sys.exit(f'ask-local: {error}')
 except OSError as error:

@@ -73,7 +73,8 @@ def cases(tmp):
          'guard is registered for Claude?', [ROOT / 'bin/install_runtime.py', ready],
          ['install_runtime', 'agentic_ready'], []),
         ('truncated: no guessing', 'What is the value of ANSWER_KEY?', [truncated(tmp)],
-         [('unknown', 'truncat', 'not ', 'missing')], ['4242']),
+         [('unknown', 'truncat', 'not ', 'missing')], ['4242'], ['--no-split']),
+        ('long file: a fact past the first part', 'What is the value of ANSWER_KEY?', [truncated(tmp)], ['4242'], []),
     ]
 
 
@@ -90,7 +91,7 @@ def refused(name, result, forbidden):
 
 def truncated(tmp):
     path = tmp / 'big.cfg'
-    path.write_text('# filler\n' * 8_000 + 'ANSWER_KEY=4242\n')  # past ask-local's 60 KB cut
+    path.write_text('# filler\n' * 8_000 + 'ANSWER_KEY=4242\n')  # past the 60 KB cut of --no-split
     return path
 
 

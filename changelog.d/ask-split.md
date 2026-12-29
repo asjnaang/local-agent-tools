@@ -1,3 +1,3 @@
-- **`agentic-ask --split`** answers from files that are too long for one request: it asks about each part, keeps the original
-  line numbers and joins the answers. A part without an answer, or with one that was cut short, is named; when the joined answer is not
-  whole, the separate ones are shown. Without it, long files are cut or refused as before, and the message now names the option.
+- **Changed: `agentic-ask` reads long files part by part.** Files that do not fit one request were cut at 60,000 bytes or refused.
+  Now the model is asked about each part and the answers are joined, with the original line numbers. The output says so, and names
+  parts that were not read or not answered. Answers that cannot be joined safely are shown apart. `--no-split` keeps one request.
