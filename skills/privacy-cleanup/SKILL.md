@@ -32,10 +32,13 @@ Replace private details everywhere, then prove they are gone. `M` is `~/.local/b
 | `review` (3) | A longer or similar `word` (`[term 1]` stands for the term in it) | Open that place. Unrelated word: add `--allow "WHOLE WORD"` with the reason in your report. OCR misreading of the term: add the word to the terms file |
 | `incomplete` (4) | `not_checked` lists what could not be read | Unlock, convert or remove that file, check where a link leads, run on the repository's top folder, or give it to the owner. Never call it clean |
 
-`--allow` is for wording you looked at, never to silence a hit. A doctor who shares the surname: `--allow "Dr Ann Public"`.
+`--allow` is for wording you looked at, never to silence a hit. A surname alone also matches other people, so check who each hit is
+before allowing it. A doctor who shares the surname: `--allow "Dr Ann Public"`.
 
 ## 3. Fix the files
 - **PDF, image, text:** `M redact FILE NEW --terms-file TERMS` writes a new file and checks it (`verified`). Only when `clean`, replace the original with it.
+  The name of NEW is checked too, so give it the final, clean name. If a term is still readable in a scan, render the page, find the place and
+  cover it with `--box`; a position from `M look` is approximate, so look at the result.
   Changed PDF pages become images without the old metadata. Never draw a box over a page yourself: what is under it stays in the file.
 - **Handwriting, signatures, stamps, faces, barcodes and QR codes:** add `--box PAGE:X,Y,W,H` (fractions from the top left) for each. OCR does not see them.
 - **Hidden data on a page that looks fine:** `--all-pages`. Selectable text wanted afterwards: `M ocr NEW`, then `find-all` again.
@@ -49,7 +52,10 @@ Changing it needs the owner's yes. With a remote, also a force-push and a fresh 
   them again, restore hooks, make one commit. Nothing old remains.
 - **History needed:** drop old versions of PDFs and images with `git filter-repo --invert-paths --path OLD.pdf`, use `--replace-text` (`old==>new` lines) for
   text, `--replace-message` for messages and `--path-rename OLD:NEW` for names, then commit the clean files. No blob callbacks.
+  If a repeated run stops with `EOFError`, remove `.git/filter-repo/already_ran` and run it again.
 - Then `git reflog expire --expire=now --all && git gc --prune=now`: old objects stay until this runs.
+- A Git bundle made earlier still holds the old history, and `find-all` reports it as `not_checked`. Make it again after the cleanup, then clone it
+  to a scratch folder and run `find-all` there.
 
 ## 5. Check again, as a sceptic
 1. `M find-all FOLDER --terms-file TERMS`, plus every reviewed `--allow`: must be `clean`, on the final state, after the last commit.
