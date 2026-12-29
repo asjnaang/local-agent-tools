@@ -102,5 +102,7 @@ model does not always say when it is done.
   text, instead of sending every frame larger.
 - **A 4K screenshot of a dense table at the default size.** `look` shrinks it to 1280 pixels and the model picks the wrong row. Crop
   first, or set `AGENTIC_EYES_MAX_SIDE=0`.
-- **Asking `watch` about slow, small movement**, such as one card dragged across a board. It skips parts that look still and can
-  miss the start, with `--start` too. `agentic-media frames FILE DIR --even 6` always shows first to last.
+- **Asking `watch` about a drift slower than about one board width per 118 seconds.** It samples two frames a
+  second and measures movement against the last still picture, so a card dragged across the board over a minute is covered from
+  before it starts; slower than that the picture changes by too little between samples and reads as still.
+  `agentic-media frames FILE DIR --even 6` always shows first to last.
