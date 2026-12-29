@@ -52,7 +52,7 @@ Changing it needs the owner's yes. With a remote, also a force-push and a fresh 
   them again, restore hooks, make one commit. Nothing old remains.
 - **History needed:** drop old versions of PDFs and images with `git filter-repo --invert-paths --path OLD.pdf`, use `--replace-text` (`old==>new` lines) for
   text, `--replace-message` for messages and `--path-rename OLD:NEW` for names, then commit the clean files. No blob callbacks.
-  If a repeated run stops with `EOFError`, remove `.git/filter-repo/already_ran` and run it again.
+  If a later run stops with `EOFError`, it is asking whether to continue the earlier one: `echo y | git filter-repo ...`.
 - Then `git reflog expire --expire=now --all && git gc --prune=now`: old objects stay until this runs.
 - A Git bundle made earlier still holds the old history, and `find-all` reports it as `not_checked`. Make it again after the cleanup, then clone it
   to a scratch folder and run `find-all` there.
