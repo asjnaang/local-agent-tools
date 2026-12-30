@@ -152,6 +152,29 @@ class Privacy(unittest.TestCase):
         (self.folder / 'none.pdf').write_bytes(b'%PDF-1.4 broken')
         self.assertEqual(self.find(self.folder, code=4)['status'], 'incomplete')
 
+    def test_packed_data_that_starts_like_text_is_not_clean(self):
+        repo, box = self.home / 'packed-repo', self.home / 'packed'
+        repo.mkdir()
+        box.mkdir()
+        git = lambda *args: subprocess.run(['git', '-C', str(repo), '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', *args],
+                                           check=True, capture_output=True)
+        git('init', '-q')
+        (repo / 'a.txt').write_text(NAME)
+        git('add', '.')
+        git('commit', '-qm', 'one')
+        for number in range(200):  # the list of tags pushes the packed part past the first 8 KB
+            git('tag', f'release-number-{number}')
+        git('bundle', 'create', str(box / 'old.bundle'), '--all')
+        self.assertNotIn(b'\0', (box / 'old.bundle').read_bytes()[:8192])
+        packed = {'old.bundle': (box / 'old.bundle').read_bytes(), 'late.dat': b'x' * 9000 + b'\0' + zlib.compress(NAME.encode())}
+        for name, data in packed.items():
+            with self.subTest(name=name):
+                folder = self.home / f'only-{name}'
+                folder.mkdir()
+                (folder / name).write_bytes(data)
+                out = self.find(folder, code=4)
+                self.assertEqual((out['status'], [m['file'] for m in out['not_checked']]), ('incomplete', [name]))
+
     def test_words_that_only_contain_the_term_need_review(self):
         (self.folder / 'a.txt').write_text('Quillonite is a mineral. Marsh Lane clinic.')
         out = self.find(self.folder, '--allow', 'Marsh Lane', code=3)
