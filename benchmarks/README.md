@@ -41,7 +41,7 @@ Two kinds of model suites: `ask`, `traps-model` and `ui` are **safety checks** (
 change may not lose a case). `hard`, `ui-hard`, `eyes`, `video` and `long` are a **measuring stick**: the best current model still misses
 some, so use them to compare candidates, never as a gate. Their newer cases have the tier `harder`; give the miss rate of that tier apart,
 because the older ones are nearly always passed. `clicks` is a screen: a strong model passes it, a weak one does not. The safety suites have a tier `harder` too: its cases
-never fail the gate one by one, only their number counts, and only against a reference model.
+never fail the gate one by one: only their number counts, only against a reference model, and only a drop larger than chance explains.
 
 **Keep something to win.** When the current default misses less than 10% of a model suite, make it harder: raise the amounts, the steps and the
 look-alikes of a kind of question, never drop or add questions by whether this one model passes them, which would flatter every other model.

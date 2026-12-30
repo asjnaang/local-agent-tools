@@ -83,10 +83,14 @@ class AskRegressions(unittest.TestCase):
             for name in ok:
                 r['cases'][name]['tier'] = 'harder'
             return r
+        def many(model, passes, of=20):
+            return row(model, **{f'c{i}': i < passes for i in range(of)})
         now, ref = row('new', a=False, b=True), row('now', a=True, b=False)
         self.assertEqual(record.model_regressions(now, row('new', a=True, b=True), None, 1.25, 'ask'), ([], []))
         self.assertEqual(record.model_regressions(now, None, ref, 1.25, 'ask'), ([], []))
-        self.assertIn('0 passed, 1 on now', record.model_regressions(row('new', a=False, b=False), None, ref, 1.25, 'ask')[0][0])
+        for passes in (14, 13, 9):   # 14 of 20 against 14, 13 and 9: a difference that chance explains
+            self.assertEqual(record.model_regressions(many('new', passes), None, many('now', 14), 1.25, 'ask'), ([], []), passes)
+        self.assertIn('4 of 20 passed, 14 of 20 on now', record.model_regressions(many('new', 4), None, many('now', 14), 1.25, 'ask')[0][0])
         self.assertTrue(record.model_regressions(now, None, ref, 1.25, 'hard')[0])
         lost = ask_row('new', 10, old=False)
         self.assertTrue(record.model_regressions(lost, ask_row('new', 10, old=True), None, 1.25, 'ask')[0])

@@ -104,7 +104,10 @@ def missing(driver):
     if driver == 'mac':
         if not shutil.which('cua-driver'):
             return 'cua-driver not installed'
-        said = subprocess.run(['cua-driver', 'status'], capture_output=True, text=True, timeout=30)
+        try:
+            said = subprocess.run(['cua-driver', 'status'], capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return 'cua-driver does not answer'
         return 'cua-driver is not running (open -n -g -a CuaDriver --args serve)' if 'not running' in said.stdout + said.stderr else None
     if driver == 'vscode':
         if not os.access(AGENT_BROWSER, os.X_OK):
