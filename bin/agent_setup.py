@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -545,6 +546,22 @@ def guard_plan(home, command, remove=False):
     return plan
 
 
+def _write_settings(home, settings, original, data, plan, stamp=None):
+    """Replace one JSON settings file, keeping a private backup first."""
+    if original is not None:  # same private, per-run backup layout as the rules files
+        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]) / settings.relative_to(settings.anchor)
+        backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(original)
+        plan["backup"] = str(backup)
+    temporary = settings.with_name(settings.name + ".agent-setup-" + uuid.uuid4().hex)
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
+    if original is not None:
+        os.chmod(temporary, settings.stat().st_mode & 0o777)
+    os.replace(temporary, settings)
+
+
 def apply_guard(home, command, remove=False, stamp=None):
     """Add (or remove) the Read hook in ~/.claude/settings.json, keeping a private backup first."""
     plan = guard_plan(home, command, remove)
@@ -567,20 +584,67 @@ def apply_guard(home, command, remove=False, stamp=None):
     else:
         data.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
             {"matcher": GUARD_MATCHER, "hooks": [{"type": "command", "command": str(command)}]})
-    if original is not None:  # same private, per-run backup layout as the rules files
-        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S")) / settings.relative_to(settings.anchor)
-        backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(original)
-        plan["backup"] = str(backup)
-    temporary = settings.with_name(settings.name + ".agent-setup-" + uuid.uuid4().hex)
-    temporary.write_text(json.dumps(data, indent=2) + "\n")
-    if original is not None:
-        os.chmod(temporary, settings.stat().st_mode & 0o777)
-    os.replace(temporary, settings)
+    _write_settings(home, settings, original, data, plan, stamp)
     plan["action"] = "removed" if remove else "added"
     return plan
+
+
+HANDOFF = "agentic-handoff"
+
+
+def handoff_setup(home, command, open_with=None, remove=False, apply=False, stamp=None):
+    """The idle-handoff hooks (bin/agentic_handoff.py) of Claude Code and Codex: what setup would do per file, or did with apply.
+    Linked or invalid files are left alone. Codex cannot be woken by a hook, so it gets the prompt hook only."""
+    quoted = shlex.quote(str(command))
+    timer = {"type": "command", "command": f"{quoted} wait", "timeout": 3600, "asyncRewake": True}
+    plans = []
+    for settings in (home / ".claude/settings.json", home / ".codex/hooks.json"):
+        plan = {"file": str(settings), "action": "unchanged", "reason": None}
+        plans.append(plan)
+        if not settings.parent.is_dir():
+            plan["reason"] = "not set up"
+            continue
+        if settings.is_symlink():
+            plan.update(action="skip", reason="shared file (a link), left alone; change the hooks there yourself")
+            continue
+        original = settings.read_bytes() if settings.exists() else None
+        try:
+            data = json.loads(original or b"{}")
+            before = json.dumps(data)
+            hooks = data.setdefault("hooks", {})
+            template = open_with
+            for entry in hooks.get("UserPromptSubmit") or []:  # a rerun without --open keeps the command chosen earlier
+                for old in entry.get("hooks", []):
+                    words = shlex.split(str(old.get("command", ""))) if HANDOFF in str(old.get("command", "")) else []
+                    if template is None and "--open" in words[:-1]:
+                        template = words[words.index("--open") + 1]
+            resume = f"{quoted} resume" + (f" --open {shlex.quote(template)}" if template else "")
+            wanted = {"UserPromptSubmit": {"type": "command", "command": resume, "timeout": 15}}
+            if settings.parent.name == ".claude":
+                wanted.update(Stop=timer, SessionEnd={"type": "command", "command": f"{quoted} end", "timeout": 10})
+            for event in ("Stop", "UserPromptSubmit", "SessionEnd"):
+                kept = []
+                for entry in hooks.get(event) or []:
+                    others = [h for h in entry.get("hooks", []) if HANDOFF not in str(h.get("command", ""))]
+                    if others or not entry.get("hooks"):
+                        kept.append({**entry, "hooks": others} if entry.get("hooks") else entry)
+                if not remove and event in wanted:
+                    kept.append({"hooks": [wanted[event]]})
+                if kept:
+                    hooks[event] = kept
+                else:
+                    hooks.pop(event, None)
+            if not hooks:
+                del data["hooks"]
+        except (ValueError, AttributeError, TypeError):
+            plan.update(action="skip", reason="not valid settings, left alone")
+            continue
+        if json.dumps(data) != before:
+            plan["action"] = "remove" if remove else "add"
+            if apply:
+                _write_settings(home, settings, original, data, plan, stamp)
+                plan["action"] = "removed" if remove else "added"
+    return plans
 
 
 def main():
@@ -612,6 +676,11 @@ def main():
     guard.add_argument("--remove", action="store_true", help="take the hook out")
     guard.add_argument("--json", action="store_true")
     guard.add_argument("--guard-command", type=Path, default=None, help="default ~/.local/bin/agentic-guard")
+    handoff = commands.add_parser("handoff", help="ask large idle sessions for a handoff before their prompt cache expires, and "
+                                  "offer a fresh start afterwards (Claude Code, Codex); preview unless --apply")
+    handoff.add_argument("--apply", action="store_true", help="write the change (backup kept)")
+    handoff.add_argument("--remove", action="store_true", help="take the hooks out")
+    handoff.add_argument("--open", metavar="TEMPLATE", help="command shown to start fresh; see agentic-handoff resume --help")
     plan = commands.add_parser("links-plan", help="JSON: which shared-rules links install would add "
                                "and which files are in the way")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
@@ -628,6 +697,10 @@ def main():
             result = (apply_guard if args.apply else guard_plan)(home, command, args.remove)
             print(json.dumps(result) if args.json else f"{result['action']}: {result['file']}"
                   + (f" ({result['reason']})" if result.get("reason") else ""))
+            return 0
+        if args.command == "handoff":
+            for result in handoff_setup(home, home / ".local/bin/agentic-handoff", args.open, args.remove, args.apply):
+                print(f"{result['action']}: {result['file']}" + (f" ({result['reason']})" if result["reason"] else ""))
             return 0
         if args.command == "links-plan":
             print(json.dumps(links_plan(home, codex_home, grok_home)))
