@@ -88,7 +88,7 @@ def chat(base, content, max_tokens=150, timeout=600):
     name = model(base)
     body = {'model': name, 'messages': [{'role': 'user', 'content': content}], 'max_tokens': max_tokens,
             'temperature': 0, 'enable_thinking': False}
-    llm_client.log_request(body)
+    body = llm_client.with_recipe(body)
     request = urllib.request.Request(base + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=timeout) as reply:
         answer = json.load(reply)['choices'][0]['message']['content'] or ''

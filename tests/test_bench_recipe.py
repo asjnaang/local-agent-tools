@@ -214,6 +214,32 @@ class Verify(unittest.TestCase):
             self.assertEqual(recipe.failure_faults(log), [])  # 2 of 5 failed: not most, still verified
         self.assertEqual(recipe.failure_faults(Path(d) / 'missing.jsonl'), [])
 
+    def test_picture_requests_carry_the_models_own_settings(self):
+        """clicks, eyes and video once sent 40 greedy tokens to a model that must reason, and scored its cut-off as misses."""
+        import io
+        import eyes_client
+        spec = importlib.util.spec_from_file_location('eyes_run', ROOT / 'benchmarks/eyes/run.py')
+        eyes_run = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(eyes_run)
+        paths = {'clicks and video': lambda: eyes_client.chat('http://127.0.0.1:1/v1', 'q', 40),
+                 'eyes': lambda: eyes_run.ask('http://127.0.0.1:1/v1', 'm', b'png', 'q')}
+        reasons = {'temperature': 1.0, 'max_tokens': 8000, 'chat_template_kwargs': {'reasoning_effort': 'low'}}
+        plain = {'temperature': 0, 'enable_thinking': False}
+        for name, ask in paths.items():
+            sent = []
+
+            def fake(request, timeout=None):
+                sent.append(json.loads(request.data))
+                return io.BytesIO(b'{"choices": [{"message": {"content": "ok"}}]}')
+            with mock.patch('urllib.request.urlopen', fake), mock.patch.object(eyes_client, 'model', lambda base: 'm'):
+                for own in ('', json.dumps(plain), json.dumps(reasons)):
+                    with mock.patch.dict(os.environ, {'LOCAL_LLM_REQUEST': own, 'LOCAL_LLM_REQUEST_LOG': ''}):
+                        ask()
+            with self.subTest(name):
+                self.assertEqual(sent[0], sent[1])  # a recipe that says what the tool sends changes nothing
+                self.assertEqual({k: sent[2].get(k) for k in reasons}, reasons)
+                self.assertNotIn('enable_thinking', sent[2])  # one thinking setting, the model's own
+
     def test_engine_names_come_from_the_command_line(self):
         for cmd, engine in (('/x/bin/optiq serve --model m --mtp', 'optiq'),
                             ('python -m mlx_lm.server --model m', 'mlx-lm'),

@@ -283,7 +283,7 @@ def ask(url, model, png, question):
               for p in (png if isinstance(png, list) else [png])]
     body = {'model': model, 'temperature': 0, 'max_tokens': 1500, 'stream': False, 'enable_thinking': False,
             'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': question}, *images]}]}
-    llm_client.log_request(body)
+    body = llm_client.with_recipe(body)
     req = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=300) as reply:
         text = json.load(reply)['choices'][0]['message'].get('content') or ''
