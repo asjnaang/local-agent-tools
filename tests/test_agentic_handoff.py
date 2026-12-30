@@ -55,6 +55,9 @@ class Handoff(unittest.TestCase):
         err = run.communicate(timeout=30)[1]
         return run.returncode, err
 
+    def command(self, sid='s-1', state='state'):
+        return json.loads((self.root / state / f'handoffs/{sid}.json').read_text())['command']
+
     def go_cold(self, **kw):
         self.log.write_text('')
         self.talk(ago=120, **kw)
@@ -139,7 +142,8 @@ class Handoff(unittest.TestCase):
         self.go_cold()
         code, err = self.hook('resume', prompt='go on', args=('--open', 'tab {dir} {work} {file}'))
         self.assertEqual(code, 2)
-        self.assertIn(f"tab '{self.root}/a b' 'Fix the login' {self.root}/state/handoffs/s-1.md\n", err)
+        self.assertIn('\nagentic-handoff open s-1\n', err)  # short: a wrapped command cannot be copied
+        self.assertEqual(self.command(), f"tab '{self.root}/a b' 'Fix the login' {self.root}/state/handoffs/s-1.md")
         self.assertEqual(self.hook('resume', prompt='go on'), (0, ''))
         self.go_cold()
         self.assertEqual(self.hook('resume', prompt='go on')[0], 2)
@@ -148,7 +152,7 @@ class Handoff(unittest.TestCase):
         self.go_cold()
         code, err = self.hook('resume', prompt='go on')
         self.assertEqual(code, 2)
-        self.assertIn('claude "Read "', err)
+        self.assertIn('claude "Read "', self.command())
         text = (self.root / 'state/handoffs/s-1.draft.md').read_text()
         for part in ('1. Fix the login', 'Half done', str(self.log), 'not written by that session'):
             self.assertIn(part, text)
@@ -162,7 +166,7 @@ class Handoff(unittest.TestCase):
                        'type': 'token_count', 'info': {'last_token_usage': {'input_tokens': 160_000}}}})
         code, err = self.hook('resume', prompt='go on', env={'CLAUDE_CODE_ENTRYPOINT': ''})
         self.assertEqual(code, 2)
-        self.assertIn('codex "Read "', err)
+        self.assertIn('codex "Read "', self.command())
         text = (self.root / 'state/handoffs/s-1.draft.md').read_text()
         self.assertIn('1. Add search', text)
         self.assertNotIn('environment_context', text)
@@ -213,10 +217,19 @@ class Handoff(unittest.TestCase):
     def test_the_default_command_works_in_a_shell_with_spaces_in_paths(self):
         self.go_cold()
         (self.root / 'a b').mkdir()
-        err = self.hook('resume', prompt='go on', env={'AGENTIC_HANDOFF_STATE': str(self.root / 'my state')})[1]
-        command = next(line for line in err.splitlines() if line.startswith('cd ')).replace('claude ', 'printf %s ')
-        out = subprocess.run(['/bin/sh', '-c', command], capture_output=True, text=True).stdout
-        self.assertEqual(out, f'Read {self.root}/my state/handoffs/s-1.draft.md and continue that work')
+        env = {**os.environ, 'AGENTIC_HANDOFF_STATE': str(self.root / 'my state'), 'PATH': f'{self.root}:/usr/bin:/bin'}
+        (self.root / 'claude').write_text('#!/bin/sh\nprintf "%s|%s" "$PWD" "$1"\n')
+        (self.root / 'claude').chmod(0o755)
+
+        def run(*args):
+            return subprocess.run([sys.executable, str(SCRIPT), 'open', *args], env=env, capture_output=True, text=True)
+        self.assertEqual(run().returncode, 1)  # nothing held yet
+        for sid in ('s-1', 's-10', 's-2'):
+            self.hook('resume', sid=sid, prompt='go on', env={'AGENTIC_HANDOFF_STATE': env['AGENTIC_HANDOFF_STATE']})
+        for args, sid in ((('s-1',), 's-1'), (('s-2',), 's-2'), ((), 's-2')):  # by id, else the one held last
+            self.assertEqual(run(*args).stdout, f'{self.root}/a b|Read {self.root}/my state/handoffs/{sid}.draft.md and continue that work')
+        self.assertEqual(run('other').returncode, 1)
+        self.assertIn('3 held sessions start with s-, use the whole id', run('s-').stderr)
 
     def test_bad_input_never_blocks_and_old_files_go(self):
         old = self.root / 'state/handoffs/old.md'
