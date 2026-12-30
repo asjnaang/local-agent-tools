@@ -148,9 +148,9 @@ def shape_board(r):
 
 
 def two_months(r):
-    """Two months side by side; the day is counted from a weekday of the month."""
+    """Two months side by side; the day is given as a weekday of the month."""
     im, g = screen('Pick a date')
-    boxes, places, asked, days = {}, {}, [], ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    places, asked, days = {}, [], ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
     first, names = r.randrange(7), r.choice([('March', 31, 'April', 30), ('June', 30, 'July', 31), ('October', 31, 'November', 30)])
     for side in (0, 1):
         name, length = names[side * 2:side * 2 + 2]
@@ -169,21 +169,16 @@ def two_months(r):
             if seen[col] < 5:
                 asked.append((f'{["first", "second", "third", "fourth"][seen[col] - 1]} {full} in {name}', side, n))
         first = (first + length) % 7
-    for text, side, n in asked:
-        for more in (3, 10):   # in the first month a step may lead into the second one
-            to = (side, n + more) if (side, n + more) in places else (1, n + more - names[1]) if side == 0 else None
-            if to:
-                boxes[f'the day {more} days after the {text}'] = places[to]
-    boxes = {t: b for i, (t, b) in enumerate(boxes.items()) if b not in list(boxes.values())[:i]}   # one description per day
+    boxes = {f'the {text}': places[side, n] for text, side, n in asked}
     return im, boxes, []
 
 
 def ranked_row(r):
     """The row is found by comparing one column, the click goes into another."""
-    im = Image.new('RGB', (2560, 1100), 'white')
+    im = Image.new('RGB', (2560, 860), 'white')
     g, boxes = ImageDraw.Draw(im), {}
-    columns, ids = ['Order', 'Net', 'Tax', 'Fee', 'Total', 'Paid', 'Open'], r.sample(range(4100, 4999), 16)
-    table = {c: r.sample(range(1000, 9900, 7), 16) for c in columns[1:]}
+    columns, ids = ['Order', 'Net', 'Tax', 'Fee', 'Total', 'Paid', 'Open'], r.sample(range(4100, 4999), 12)
+    table = {c: r.sample(range(1000, 9900, 7), 12) for c in columns[1:]}
     for c, name in enumerate(columns):
         g.text((60 + c * 350, 40), name, fill='#111827', font=font(32))
     for i, order in enumerate(ids):
@@ -192,10 +187,10 @@ def ranked_row(r):
         for c, name in enumerate(columns):
             g.text((60 + c * 350, y), str(order if c == 0 else table[name][i]), fill='black', font=font(32))
     for by in columns[1:]:
-        ranked = sorted(range(16), key=lambda i: -table[by][i])
+        ranked = sorted(range(12), key=lambda i: -table[by][i])
         for c, name in enumerate(columns[1:], 1):
             if name != by:
-                for word, i in (('highest', ranked[0]), ('second-lowest', ranked[-2]), ('second-highest', ranked[1]), ('third-highest', ranked[2])):
+                for word, i in (('highest', ranked[0]), ('lowest', ranked[-1])):
                     boxes[f'the {name} value in the row with the {word} {by}'] = (40 + c * 350, 90 + i * 60, 390 + c * 350, 150 + i * 60)
     return im, boxes, []
 
@@ -212,7 +207,7 @@ def build(seed):
     """Every target: its screen, what to find, and the box a click must land in (None: it is not on the screen)."""
     for group, tier, draw in GROUPS:
         for screen_no in (1,) if draw in ONE_SCREEN else (1, 2):
-            r = random.Random(f"{seed}:{'v2:' if draw in ONE_SCREEN else ''}{group}:{screen_no}")
+            r = random.Random(f"{seed}:{'v3:' if draw in ONE_SCREEN else ''}{group}:{screen_no}")
             image, boxes, absent = draw(r)
             picked = [(t, None) for t in absent[:2]]
             picked += [(t, boxes[t]) for t in r.sample(sorted(boxes), 4 - len(picked))]

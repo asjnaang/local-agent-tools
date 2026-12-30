@@ -513,6 +513,8 @@ def same(got, case):
     if got is None:
         return False
     want = plain(case['right'])
+    if want == 'unknown':
+        got = re.sub(r'^unknown \(.*\)$', 'unknown', got)   # the reason, given in brackets
     return sorted(got.split(',')) == sorted(want.split(',')) if 'in any order' in case['question'] else got == want
 
 

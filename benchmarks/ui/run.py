@@ -102,7 +102,10 @@ def missing(driver):
     if sys.platform != 'darwin':
         return 'needs macOS'
     if driver == 'mac':
-        return None if shutil.which('cua-driver') else 'cua-driver not installed'
+        if not shutil.which('cua-driver'):
+            return 'cua-driver not installed'
+        said = subprocess.run(['cua-driver', 'status'], capture_output=True, text=True, timeout=30)
+        return 'cua-driver is not running (open -n -g -a CuaDriver --args serve)' if 'not running' in said.stdout + said.stderr else None
     if driver == 'vscode':
         if not os.access(AGENT_BROWSER, os.X_OK):
             return 'agent-browser not installed (--profile browser)'

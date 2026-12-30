@@ -271,6 +271,12 @@ class VSCodeCleanupTests(unittest.TestCase):
             plain.chmod(0o755)
             self.assertEqual(ui.code_app(plain), str(plain))
 
+    def test_a_stopped_driver_skips_the_mac_tasks_instead_of_failing_them(self):
+        for said, runs in (('Cua Driver daemon is not running\n', False), ('Cua Driver daemon is running\n', True)):
+            with unittest.mock.patch.object(ui.sys, 'platform', 'darwin'), unittest.mock.patch.object(ui.shutil, 'which', return_value='/x'), \
+                    unittest.mock.patch.object(ui.subprocess, 'run', return_value=unittest.mock.Mock(stdout=said, stderr='')):
+                self.assertEqual(ui.missing('mac') is None, runs)
+
 
 if __name__ == '__main__':
     unittest.main()

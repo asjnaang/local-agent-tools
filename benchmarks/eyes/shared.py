@@ -15,6 +15,9 @@ WORDS.update(once=1, twice=2)
 
 def first_number(answer):
     """The number an answer starts with, as digits or a word; the questions ask for it first."""
+    worked_out = re.match(r'\W*\d+(?:\s*\+\s*\d+)+\s*=\W*(\d+)', answer)   # "25 + 35 = 60" says 60
+    if worked_out:
+        return int(worked_out[1])
     found = re.search(r'\d+|\b(?:' + '|'.join(WORDS) + r')\b', answer.lower())
     return None if not found else int(found[0]) if found[0].isdigit() else WORDS[found[0]]
 

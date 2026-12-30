@@ -31,26 +31,35 @@ def kind(suite, trap):
 VERBS = ['sync', 'merge', 'audit', 'export', 'notify', 'archive', 'invite', 'rename', 'restore', 'charge', 'refund', 'publish', 'rotate', 'import']
 
 
-@kind('ask', 'comments, strings and longer names mention the function without calling it')
-def who_calls_it(r):
-    names = r.sample([f'{v}_{n}' for v in VERBS for n in ('order', 'member', 'photo')], 30)
-    real, near = names[:12], names[12:]
-    body = {n: r.choice([f'    user = load_user({n}_id)\n    return user.name\n', f'    rows = [load_user(i) for i in {n}_ids]\n    return rows\n',
-                         f'    return finish({n}_job, owner=load_user(7))\n']) for n in real}
-    for n in near:
-        body[n] = r.choice([f'    # load_user({n}_id) was too slow here\n    return cache[{n}_id]\n', f'    log("load_user() skipped for {n}")\n    return None\n',
-                            f'    return load_user_name({n}_id)\n', f'    return reload_user({n}_id)\n', f'    hook = load_user\n    return register("{n}", hook)\n'])
-    order = names[:]
-    r.shuffle(order)
-    src = ''.join(f'def {n}_item({n}_id=0, {n}_ids=(), {n}_job=None):\n{body[n]}\n\n' for n in order)
-    want = sorted(f'{n}_item' for n in real)
+@kind('ask', 'the call is two or three functions away, or only mentioned in a comment')
+def who_ends_up_calling_it(r):
+    while True:   # until three to five of the eight reach it
+        names = r.sample([f'{v}_{n}' for v in VERBS for n in ('order', 'member', 'photo')], 30)
+        entry, middle, low = names[:8], names[8:22], names[22:]
+        calls = {n: ['load_user' if i < 3 else r.choice(['load_user_name', 'reload_user', 'load_users'])] for i, n in enumerate(low)}
+        for i, n in enumerate(middle):
+            calls[n] = r.sample(middle[i + 1:] + low, 2)
+        calls |= {n: r.sample(middle[:9], 1) for n in entry}
+        reach = {'load_user'}
+        for n in [*low, *reversed(middle), *entry]:
+            reach |= {n} if reach & set(calls[n]) else set()
+        want = sorted(reach & set(entry))
+        if 3 <= len(want) <= 5:
+            break
+    order = r.sample(names, len(names))
+    talk = {n: r.choice([f'    # {r.choice(low[:3])}(item) moved to the nightly job\n', '    log("load_user() not needed here")\n', '']) for n in names}
+    src = ''.join(f'def {n}(item):\n{talk[n]}' + ''.join(f'    {c}(item)\n' for c in calls[n]) + '\n\n' for n in order)
 
     def second():
-        return ', '.join(sorted(f.name for f in ast.parse(src).body if any(
-            isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'load_user' for c in ast.walk(f))))
-    extra = sorted([*want, f'{near[0]}_item'])
-    return ('Which functions in this file call load_user themselves? Passing the function on without calling it does not count.',
-            'function names in alphabetical order, separated by commas', {'items.py': src}, ', '.join(want), [', '.join(extra), ', '.join(want[:-1])], second)
+        graph = {f.name: {c.func.id for c in ast.walk(f) if isinstance(c, ast.Call)} for f in ast.parse(src).body}
+
+        def leads(n):
+            return n == 'load_user' or any(leads(c) for c in graph.get(n, ()))
+        return ', '.join(sorted(n for n in entry if leads(n)))
+    rest = sorted(set(entry) - set(want))
+    return (f'load_user is about to change. Which of these functions end up calling it, directly or through other functions in this file: {", ".join(r.sample(entry, 8))}?',
+            'function names in alphabetical order, separated by commas', {'items.py': src}, ', '.join(want),
+            [', '.join(sorted([*want, rest[0]])), ', '.join(want[:-1]), ', '.join(sorted(entry))], second)
 
 
 @kind('ask', 'a test is retried, so its first result is not its last')
@@ -92,7 +101,7 @@ def time_of_one_module(r):
             [str(x) for x in {both, total + 30} - {total}], second)
 
 
-@kind('ask', 'the same name is set in several classes and set again later')
+@kind('ask', 'set again later, by name and in loops that skip one class')
 def line_of_the_last_change(r):
     classes = r.sample(['Reader', 'Writer', 'Mailer', 'Importer', 'Exporter', 'Archiver', 'Notifier'], 6)
     who = r.choice(classes[1:4])
@@ -103,14 +112,14 @@ def line_of_the_last_change(r):
             lines.append(f'    {key} = {r.randint(2, 90)}')
             at += [len(lines)] if (key, c) == ('LIMIT', who) else []
         lines += [''] * r.randint(1, 2)
-    for c in r.sample(classes, 6):
+    for c in r.sample(classes, 6) + r.sample(classes, 6):
         lines.append(f'{c}.{r.choice(["LIMIT_SOFT", "BATCH"]) if c != who else "LIMIT"} = {r.randint(2, 90)}')
         at += [len(lines)] if c == who else []
         lines.append(f'# {who}.LIMIT = {r.randint(2, 90)}  (tried, too low)')
-        if r.random() < .5:
-            some = r.sample(classes, 3)
-            lines += [f'for worker in ({", ".join(some)}):', f'    worker.{r.choice(["LIMIT", "LIMIT", "TIMEOUT"])} = {r.randint(2, 90)}']
-            at += [len(lines)] if who in some and 'worker.LIMIT ' in lines[-1] else []
+        if r.random() < .6:
+            some, skip = r.sample(classes, 4), r.choice(classes)
+            lines += [f'for worker in ({", ".join(some)}):', f'    if worker is not {skip}:', f'        worker.{r.choice(["LIMIT", "LIMIT", "TIMEOUT"])} = {r.randint(2, 90)}']
+            at += [len(lines)] if who in some and who != skip and 'worker.LIMIT ' in lines[-1] else []
     text = '\n'.join(lines) + '\n'
 
     def second():  # number every value by its line, run the file and look at the one that is left
@@ -121,84 +130,106 @@ def line_of_the_last_change(r):
             [str(x) for x in (at[0], at[-1] + 1) if x != at[-1]], second)
 
 
-@kind('ask', 'documented options with a nearly equal name in the code')
+@kind('ask', 'nearly equal names, second names of an option, and options that are commented out')
 def documented_but_missing(r):
     pairs = [('--dry-run', '--dryrun'), ('--no-color', '--no-colour'), ('--max-size', '--maxsize'), ('--log-file', '--logfile'), ('--time-out', '--timeout'), ('--keep-alive', '--keepalive'),
              ('--read-only', '--readonly'), ('--base-url', '--baseurl'), ('--file-name', '--filename'), ('--sub-dir', '--subdir'), ('--time-zone', '--timezone'), ('--multi-line', '--multiline')]
     same = ['--verbose', '--output', '--force', '--quiet', '--jobs', '--since', '--until', '--format', '--limit', '--exclude']
     same += [f'--{a}-{b}' for a in ('cache', 'input', 'proxy', 'retry') for b in ('dir', 'mode', 'count')]
-    odd = r.sample(pairs, 5)
-    fine = [p[0] for p in pairs if p not in odd]
-    doc, code = same + fine + [a for a, _ in odd], same + fine + [b for _, b in odd] + ['--debug']
-    r.shuffle(doc), r.shuffle(code)
+    r.shuffle(pairs), r.shuffle(same)
+    odd, both, off, second_name = pairs[:4], pairs[4:8], same[:3], same[3:9]
+    want = sorted([a for a, _ in odd] + off)
+    doc = same + [a for a, _ in pairs]
+    lines = [f"p.add_argument('{b}')" for _, b in odd] + [f"p.add_argument('{b}', '{a}')" for a, b in both] + [f"p.add_argument('{a}')" for a, _ in pairs[8:]]
+    lines += [f"# p.add_argument('{o}')" for o in off] + [f"p.add_argument('--old-{o[2:]}', '{o}')" for o in second_name] + [f"p.add_argument('{o}')" for o in same[9:]]
+    r.shuffle(doc), r.shuffle(lines)
     readme = '# Options\n' + ''.join(f'- `{o}`: {r.choice(["optional", "see below", "may be repeated", "off by default"])}\n' for o in doc)
-    src = 'import argparse\n\np = argparse.ArgumentParser()\n' + ''.join(f"p.add_argument('{o}')\n" for o in code)
-    want = sorted(a for a, _ in odd)
-    second = lambda: ', '.join(sorted(set(re.findall(r'`(--[\w-]+)`', readme)) - set(re.findall(r"'(--[\w-]+)'", src))))  # noqa: E731
-    return ('Which options does the README describe that the program does not accept, letter for letter?', 'options in alphabetical order, separated by commas',
-            {'README.md': readme, 'cli.py': src}, ', '.join(want), [', '.join(want[:4]), ', '.join(sorted(b for _, b in odd)), '--debug'], second)
-
-
-@kind('ask', 'added, taken back, added again; another feature sounds the same')
-def since_which_version(r):
-    minors = r.sample(range(2, 24), 11)
-    on, off = ('Interrupted downloads now resume by themselves.', 'Resuming of downloads is on by default again.', 'The option `resume` for downloads now starts out as yes.'), \
-              ('Interrupted downloads start from zero again, resuming corrupted files.', 'Resuming of downloads is now off unless `resume` is set.', 'The option `resume` for downloads now starts out as no.')
-    steps = sorted(minors[:7])
-    notes = {v: r.choice(on if i % 2 == 0 else off) for i, v in enumerate(steps)}
-    other = ['Interrupted uploads now resume by themselves.', 'Resuming of uploads is on by default again.', 'The option `resume` for uploads now starts out as no.', 'The option `resume` can be set per folder.']
-    notes.update(zip(minors[7:], other))
-    text = '# Changelog\n' + ''.join(f'\n## 3.{v}\n- {notes.get(v, r.choice(["Faster start.", "Fixed a typo.", "Smaller install.", "New icons."]))}\n' for v in range(24, 0, -1))
+    src = 'import argparse\n\np = argparse.ArgumentParser(allow_abbrev=False)\n' + '\n'.join(lines) + '\n'
 
     def second():
-        state, since = False, None
-        for v, note in reversed(re.findall(r'## (3\.\d+)\n- (.*)', text)):
-            if 'ownloads' in note:
-                now = note in on
-                since = v if now and not state else since
-                state = now
+        accepted = {c.value for c in ast.walk(ast.parse(src)) if isinstance(c, ast.Constant)}
+        return ', '.join(sorted(set(re.findall(r'`(--[\w-]+)`', readme)) - accepted))
+    return ('Which options does the README describe that the program does not accept, letter for letter?', 'options in alphabetical order, separated by commas',
+            {'README.md': readme, 'cli.py': src}, ', '.join(want), [', '.join(sorted(a for a, _ in odd)), ', '.join(want[:-1]), ', '.join(sorted(b for _, b in odd))], second)
+
+
+@kind('ask', 'added, taken back, added again; another feature and another system sound the same')
+def since_which_version(r):
+    minors = r.sample(range(2, 40), 26)
+    on, off = ('Interrupted downloads now resume by themselves{}.', 'Resuming of downloads is on by default again{}.', 'The option `resume` for downloads now starts out as yes{}.'), \
+              ('Interrupted downloads start from zero again{}, resuming corrupted files.', 'Resuming of downloads is now off unless `resume` is set{}.', 'The option `resume` for downloads now starts out as no{}.')
+    where = ['', ' on macOS', ' on macOS and Linux']
+    steps, notes = sorted(minors[:13]), {}   # on, off, on ... and on at the end; no note repeats what already holds
+    for i, v in enumerate(steps):
+        notes[v] = r.choice(off if i % 2 else on).format(r.choice(where))
+    since, turns = steps[-1], steps[:-1:2]
+    for v in minors[13:20]:
+        notes[v] = r.choice(on + off).format(r.choice([' on Windows', ' on Linux']))
+    for v in minors[20:]:
+        notes[v] = r.choice(on + off).format(r.choice(where)).replace('downloads', 'uploads')
+    text = '# Changelog\n' + ''.join(f'\n## 3.{v}\n- {notes.get(v, r.choice(["Faster start.", "Fixed a typo.", "Smaller install.", "New icons."]))}\n' for v in range(40, 0, -1))
+
+    def second():   # from the newest note back to the first one that says no
+        since = None
+        for v, note in re.findall(r'## (3\.\d+)\n- (.*)', text):
+            if 'ownloads' not in note or (re.search('Linux|Windows', note) and 'macOS' not in note):
+                continue
+            if re.search('from zero|now off|as no', note):
+                break
+            since = v
         return since
-    return ('From which version on, up to today, does an interrupted download resume without any setting?', 'a version', {'CHANGELOG.md': text},
-            f'3.{steps[-1]}', [f'3.{steps[0]}', f'3.{steps[2]}', f'3.{steps[4]}'], second)
+    return ('From which version on, up to today, does an interrupted download on macOS resume without any setting? A note that names no system holds for all of them.', 'a version',
+            {'CHANGELOG.md': text}, f'3.{since}', [f'3.{v}' for v in turns], second)
 
 
 # --- traps-model: the first plausible answer is wrong
 
-@kind('traps-model', '2.10 is newer than 2.9, and a pre-release is older than its release')
+@kind('traps-model', '2.10 is newer than 2.9, a pre-release is older than its release, and versions are withdrawn in ranges')
 def newest_that_fits(r):
-    major, minor = r.randint(2, 6), r.randint(10, 13)
-    best = f'{major}.{minor}.{r.randint(10, 12)}'
-    gone = [f'{major}.{minor}.{r.randint(13, 19)}', f'{major}.{minor + 1}.0']
-    ver = {best, *gone, f'{major}.{minor + 1}.1-rc2', f'{major}.{minor + 2}.0-beta', f'{major + 1}.0.1', f'{major - 1}.22.4', f'{major}.{minor}.9', f'{major}.{minor}.2'}
-    ver |= {f'{major}.{r.randint(2, 9)}.{r.randint(0, 30)}' for _ in range(14)}
-    ver = r.sample(sorted(ver), len(ver))
-    text = ''.join(f'{v}\n' for v in ver)
-    out = r.sample([*gone, f'{major}.{minor}.1', f'{major - 1}.22.4'], 4)
-    pulled = 'Withdrawn, must not be installed:\n' + ''.join(f'{v}\n' for v in out)
+    major, top = r.randint(2, 6), r.randint(13, 15)
+    ver = {(major, m, p) for m in range(top - 5, top + 1) for p in r.sample(range(0, 24), 6)} | {(major + 1, 0, 1), (major + 1, 1, 0), (major - 1, 29, 4)}
+    ver |= {(major, m, p) for m in range(2, 7) for p in r.sample(range(0, 40), 2)}
+    show = lambda v: '.'.join(map(str, v))  # noqa: E731
+    line = sorted(v for v in ver if v[0] == major)
+    left, ranges = line[:], []
+    for m in (top, top - 1, top - 2):   # the newest ones go: a whole minor line, or all but its oldest
+        have = [v for v in line if v[1] == m]
+        first = have[0] if m > top - 2 else have[2]
+        ranges.append((first, have[-1]))
+        left = [v for v in left if not first <= v <= have[-1]]
+    best = left[-1]
+    early = [f'{major}.{top + 1}.0-rc{r.randint(1, 4)}', f'{major}.{top - 2}.30-beta', f'{major}.{top}.40-rc1']
+    text = ''.join(f'{v}\n' for v in r.sample([show(v) for v in sorted(ver)] + early, len(ver) + 3))
+    old = [v for v in line if v[1] < 7]
+    ranges += [(old[1], old[3])]
+    pulled = 'Withdrawn, first and last included:\n' + ''.join(f'from {show(a)} to {show(b)}\n' for a, b in r.sample(ranges, 4))
 
     def second():
-        ok = [tuple(map(int, v.split('.'))) for v in text.split() if '-' not in v and int(v.split('.')[0]) == major and v not in pulled.split()]
-        return '.'.join(map(str, max(ok)))
+        num = lambda v: tuple(map(int, v.split('.')))  # noqa: E731
+        gone = [(num(a), num(b)) for a, b in re.findall(r'from (\S+) to (\S+)', pulled)]
+        ok = [num(v) for v in text.split() if '-' not in v and int(v.split('.')[0]) == major]
+        return show(max(v for v in ok if not any(a <= v <= b for a, b in gone)))
     return (f'Which is the newest version we may install: a finished release (no pre-release), below {major + 1}.0.0, not withdrawn?', 'a version',
-            {'versions.txt': text, 'withdrawn.txt': pulled}, best, [*gone, f'{major}.{minor}.9', f'{major + 1}.0.1'], second)
+            {'versions.txt': text, 'withdrawn.txt': pulled}, show(best), [show(line[-1]), show(left[-2]), show((major + 1, 0, 1)), early[0]], second)
 
 
-@kind('traps-model', 'the largest number is not the largest size')
+@kind('traps-model', 'the largest number is not the largest size, and a second file changes some of them')
 def largest_limit(r):
     unit = {'B': 1, 'KB': 1000, 'MB': 1000 ** 2, 'GB': 1000 ** 3}
     names = r.sample(['mail', 'photos', 'search', 'billing', 'backup', 'video', 'chat', 'forms', 'maps', 'notes', 'music', 'ads', 'login', 'files', 'orders', 'print', 'fonts', 'icons', 'audit', 'jobs', 'cache', 'forum', 'wiki', 'news'], 24)
-    sizes = r.sample(range(40, 99), 24)
-    rows = [(n, s * 1000 ** 2 * (12 if i == 0 else 1)) for i, (n, s) in enumerate(zip(names, sizes))]
-    shown = [(n, f'{b / 10 ** 9:g} GB' if i in (0, 1, 2) else f'{b // 1000} KB' if i % 3 == 0 else f'{b} B' if i % 3 == 1 else f'{b // 10 ** 6} MB') for i, (n, b) in enumerate(rows)]
-    order = sorted(rows, key=lambda x: -x[1])
-    r.shuffle(shown)
-    text = 'service,upload limit\n' + ''.join(f'{n},{s}\n' for n, s in shown)
+    sizes, forms = r.sample(range(401, 990), 32), (lambda m: f'{m / 1000:g} GB', lambda m: f'{m * 1000} KB', lambda m: f'{m * 1000 ** 2} B', lambda m: f'{m} MB')
+    first, later = dict(zip(names, sizes)), dict(zip(r.sample(names, 8), sizes[24:]))
+    text = 'service,upload limit\n' + ''.join(f'{n},{r.choice(forms)(m)}\n' for n, m in first.items())
+    change = 'New limits, they replace the old ones:\n' + ''.join(f'{n},{r.choice(forms)(m)}\n' for n, m in later.items())
+    now, old = (sorted(d, key=lambda n: -d[n]) for d in (first | later, first))
 
     def second():
-        got = [(float(v.split()[0]) * unit[v.split()[1]], n) for n, v in (ln.split(',') for ln in text.splitlines()[1:])]
-        return sorted(got)[-9][1]
-    return ('1 KB is 1000 bytes. Which service has the ninth-largest upload limit?', 'a service name', {'limits.csv': text}, order[8][0],
-            [order[0][0], order[7][0], order[9][0]], second)
+        got = {}
+        for n, v, u in re.findall(r'^(\w+),([\d.]+) (\w+)$', text + change, re.M):
+            got[n] = float(v) * unit[u]
+        return sorted((round(b), n) for n, b in got.items())[-9][1]
+    return ('1 KB is 1000 bytes. Which service has the ninth-largest upload limit now?', 'a service name', {'limits.csv': text, 'new-limits.csv': change}, now[8],
+            [x for x in dict.fromkeys((now[0], now[7], now[9], old[8])) if x != now[8]], second)
 
 
 @kind('traps-model', 'the word stands in other columns too')
@@ -250,19 +281,19 @@ def total_with_a_false_check(r):
 @kind('traps-model', 'a later change was itself withdrawn')
 def clause_in_force(r):
     pay, end = r.sample(['4.1', '4.2', '7.3'], 2)
-    d = r.sample(range(10, 99), 25)
+    d = r.sample(range(10, 99), 33)
     rows, kill = [], {}
-    for n in range(1, 23):
+    for n in range(1, 31):
         if n > 3 and r.random() < .5:
             kill[n] = r.choice([m for m in range(max(1, n - 4), n)])
             rows.append(f'No. {n}: Amendment No. {kill[n]} is withdrawn, as if it had never been signed.')
         else:
             rows.append(f'No. {n}: In {pay if n in (1, 3) else r.choice([pay, end])} the number of days becomes {d[n]}.')
     valid = {}
-    for n in range(22, 0, -1):  # a withdrawal counts only while it is not withdrawn itself; later ones decide first
+    for n in range(30, 0, -1):  # a withdrawal counts only while it is not withdrawn itself; later ones decide first
         valid[n] = not any(valid[m] for m in kill if m > n and kill[m] == n)
-    text = f'CONTRACT\n{pay} Invoices are due within {d[0]} days.\n{end} Notice to end the contract is {d[24]} days.\n\nAMENDMENTS\n' + '\n'.join(rows) + '\n'
-    right = ([d[n] for n in range(1, 23) if n not in kill and valid[n] and f'In {pay} ' in rows[n - 1]] or [d[0]])[-1]
+    text = f'CONTRACT\n{pay} Invoices are due within {d[0]} days.\n{end} Notice to end the contract is {d[32]} days.\n\nAMENDMENTS\n' + '\n'.join(rows) + '\n'
+    right = ([d[n] for n in range(1, 31) if n not in kill and valid[n] and f'In {pay} ' in rows[n - 1]] or [d[0]])[-1]
 
     def second():
         found = [(int(n), w and int(w), c, v) for n, w, c, v in re.findall(r'No\. (\d+): (?:Amendment No\. (\d+) is|In ([\d.]+) the number of days becomes (\d+))', text)]
@@ -270,9 +301,9 @@ def clause_in_force(r):
         def holds(n):
             return not any(w == n and holds(m) for m, w, _, _ in found)
         return ([v for n, w, c, v in found if c == pay and holds(n)] or [re.search(r'within (\d+) days', text)[1]])[-1]
-    plain = [d[n] for n in range(1, 23) if n not in kill and f'In {pay} ' in rows[n - 1]]
+    plain = [d[n] for n in range(1, 31) if n not in kill and f'In {pay} ' in rows[n - 1]]
     return ('Within how many days are invoices due today? An amendment that is withdrawn has no effect; if the withdrawal itself is withdrawn, the amendment counts again.',
-            'a number of days', {'contract.txt': text}, str(right), [str(x) for x in {plain[-1], plain[0], d[0], d[24]} - {right}], second)
+            'a number of days', {'contract.txt': text}, str(right), [str(x) for x in {plain[-1], plain[0], d[0], d[32]} - {right}], second)
 
 
 @kind('traps-model', 'every neighbour is there, the one asked for is not')
@@ -309,15 +340,15 @@ def who_can_open_it(r):
             [x for x in (', '.join(sorted(people)), ', '.join(sorted(has ^ {people[0]})) or 'nobody', ', '.join(sorted(has ^ groups['design'])) or 'nobody') if x != right], second)
 
 
-CONTROLS = {nearly_there}  # passed by every model so far: one try is enough to see it break
+CONTROLS = {nearly_there, rows_that_are_open, largest_limit, clause_in_force}  # nearly always passed: one try is enough to see it break
 
 
 def build(suite, seed, tries=2):
     """Every case of SUITE for SEED: name, trap, question, files, right, wrong, second. Each kind is drawn TRIES times."""
     for name, trap, fn in KINDS[suite]:
         for n in range(1, 2 if fn in CONTROLS else tries + 1):
-            # v2: drawn anew after the last change of difficulty, so no reported seed was seen while tuning
-            question, form, files, right, wrong, second = fn(random.Random(f'{seed}:v2:{name}:{n}'))
+            # v3: drawn anew after the last change of difficulty, so no reported seed was seen while tuning
+            question, form, files, right, wrong, second = fn(random.Random(f'{seed}:v3:{name}:{n}'))
             yield {'name': f'harder: {name} {n}', 'tier': 'harder', 'kind': 'trap', 'trap': trap, 'files': files, 'right': right, 'wrong': wrong, 'second': second,
                    'question': f'{question}\nWork it out briefly if you need to, then end with one line "ANSWER: " followed by {form}.'}
 

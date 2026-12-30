@@ -141,5 +141,14 @@ class Quick(unittest.TestCase):
             self.assertIn('no model server answers', quick.not_ready(False))
 
 
+class Numbers(unittest.TestCase):
+    def test_a_sum_that_is_worked_out_counts_by_its_result(self):
+        import shared
+        self.assertEqual(shared.first_number('25 + 35 + 53 = 113'), 113)
+        self.assertEqual(shared.first_number('25 + 35 = **60**'), 60)
+        for said, first in (('7 of 12 = most', 7), ('3 (2 + 1 = 3, or 4)', 3), ('25 + 35', 25), ('Row 4: 2 + 2 = 5', 4)):
+            self.assertEqual(shared.first_number(said), first, said)
+
+
 if __name__ == '__main__':
     unittest.main()
