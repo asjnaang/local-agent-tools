@@ -1,0 +1,2 @@
+- `agentic-challenge` and `ask-local --think` with Qwen4 now cap thinking at 2,048 tokens; before, many replies were cut off with no text.
+- `agentic-challenge` sizes parts with more room for the answer and says how many replies were cut off (`cut_off` in `--json`).
