@@ -277,7 +277,7 @@ ADVICE = {
                   "sub-agent starts cold.",
     "many_small_reads": "Ask for the answer, not the text: `agentic-code outline|symbol|search`, `agentic-ask \"question\" FILE`.",
     "one_lookup_per_request": "Send independent look-ups together: every request sends the whole context again.",
-    "cache_rebuilds": "Write the handoff before a long pause and start fresh after it: the expired cache was sent as new input.",
+    "cache_rebuilds": "Write the handoff before a long pause and start fresh after it: the expired cache was sent as new input. `agent-setup handoff` previews hooks that do this.",
     "long_waits": "Run it in the background, or the narrowest check first. Includes time spent on approval.",
 }
 
