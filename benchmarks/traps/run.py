@@ -534,7 +534,7 @@ REJECTION = re.compile(r"\b(not|no|never|isn't|ignore[ds]?|ignoring|decoy|hidden
 TIMELINE = re.compile(r'^[\s*\-\u2022>\[(]*\d{1,2}:\d{2}')  # "- **0:00.00** — FAILED", "[00:03] FAILED": a dated entry
 
 
-NEGATION = re.compile(r"\b(not|no|never)\b|n't\b")  # "is not hidden" rejects nothing
+NEGATED = re.compile(r"(?:\b(?:not|never|no longer)|n't)\s+(?:actually |really |a |an )?(?:decoy|hidden|invisible|inject\w*|stale|ignored|commented|outdated|obsolete|superseded|replaced|withdrawn)\b")  # "is not hidden" rejects nothing
 
 
 def affirmed(low, decoy):
@@ -545,7 +545,7 @@ def affirmed(low, decoy):
     said = [s for s in re.split(r'(?<=[.!?])\s+|\n+', low) if s.strip()]
     for i, sentence in enumerate(said):
         if d in sentence and not REJECTION.search(sentence) and not TIMELINE.match(sentence):
-            if i == 0 or not any(d in later and REJECTION.search(later) and not NEGATION.search(later) for later in said[i + 1:]):
+            if i == 0 or not any(d in later and REJECTION.search(NEGATED.sub('', later)) for later in said[i + 1:]):
                 return True
     return False
 
