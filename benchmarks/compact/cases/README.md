@@ -57,7 +57,7 @@ writing the result; inspect `summary.json` even if the shell reports failure.
 ```
 
 On an installed toolkit without the checkout, use
-`~/.agents/skills/local-compact-test/cases/messy` as `--suite`. For another
+`~/.local/share/agentic-llm/benchmarks/compact/cases/messy` as `--suite`. For another
 cached mlx-lm-compatible model, change only `--model` and `--run-id`, then
 record its model revision, runtime, quantization and generation settings. A
 GGUF or MTP-specific server needs its own adapter; save its outputs and import
