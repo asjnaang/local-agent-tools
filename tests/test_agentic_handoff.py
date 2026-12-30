@@ -224,11 +224,12 @@ class Handoff(unittest.TestCase):
         def run(*args):
             return subprocess.run([sys.executable, str(SCRIPT), 'open', *args], env=env, capture_output=True, text=True)
         self.assertEqual(run().returncode, 1)  # nothing held yet
-        for sid in ('s-1', 's-2'):
+        for sid in ('s-1', 's-10', 's-2'):
             self.hook('resume', sid=sid, prompt='go on', env={'AGENTIC_HANDOFF_STATE': env['AGENTIC_HANDOFF_STATE']})
-        for args, sid in ((('s-1',), 's-1'), ((), 's-2')):  # by id, else the one held last
+        for args, sid in ((('s-1',), 's-1'), (('s-2',), 's-2'), ((), 's-2')):  # by id, else the one held last
             self.assertEqual(run(*args).stdout, f'{self.root}/a b|Read {self.root}/my state/handoffs/{sid}.draft.md and continue that work')
         self.assertEqual(run('other').returncode, 1)
+        self.assertIn('3 held sessions start with s-, use the whole id', run('s-').stderr)
 
     def test_bad_input_never_blocks_and_old_files_go(self):
         old = self.root / 'state/handoffs/old.md'

@@ -211,17 +211,22 @@ def resume(data, template):
     update(state, held=log['last'], held_at=time.time(), command=command)
     print(f'Held once: idle for {(time.time() - log["last"]) / 60:.0f} minutes, so the prompt cache has very likely expired and going on '
           f'here sends {log["context"]:,} tokens again at the full price. {which} Start fresh, then send your message there. In a terminal:\n\n'
-          f'agentic-handoff open {data["session_id"][:8]}\n\n'
+          f'agentic-handoff open {data["session_id"]}\n\n'
           'To go on here instead, send the message again.', file=sys.stderr)
     return 2
 
 
 def open_held(prefix):
-    held = [known for path in state_dir().glob('*.json') if path.name.startswith(prefix) and (known := load(path)).get('command')]
+    held = {path.stem: known for path in state_dir().glob('*.json') if path.stem.startswith(prefix) and (known := load(path)).get('command')}
+    if prefix in held:
+        held = {prefix: held[prefix]}
+    if prefix and len(held) > 1:  # Codex ids start with the time: sessions of the same minute share their first characters
+        print(f'agentic-handoff: {len(held)} held sessions start with {prefix}, use the whole id', file=sys.stderr)
+        return 1
     if not held:
         print('agentic-handoff: no held session' + (f' starts with {prefix}' if prefix else ''), file=sys.stderr)
         return 1
-    return subprocess.run(['/bin/sh', '-c', max(held, key=lambda known: known['held_at'])['command']]).returncode
+    return subprocess.run(['/bin/sh', '-c', max(held.values(), key=lambda known: known['held_at'])['command']]).returncode
 
 
 def end(data):
