@@ -5,6 +5,7 @@ wait     Claude Code Stop hook (asyncRewake): after 45 idle minutes, while the c
          with a handoff, and saves that reply.
 resume   prompt hook (Claude Code, Codex): when the cache has expired, holds the message once and shows how to start fresh with
          the handoff, or with a draft built from the log. The same message sent again goes through.
+open     runs that command for the session held last, or for the one whose id starts with ID.
 end      Claude Code SessionEnd hook: /clear or a switch to another session stops the timer.
 draft    prints that draft for any Claude Code or Codex log.
 
@@ -205,13 +206,22 @@ def resume(data, template):
         note, work = note.with_suffix('.draft.md'), 'Continue earlier work'
         which = 'It left no current handoff, so a draft was copied from its log.'
         save(note, draft(log, data['transcript_path'], cwd))
-    update(state, held=log['last'])
     values = {'{dir}': shlex.quote(cwd), '{work}': shlex.quote(work), '{file}': shlex.quote(str(note)), '{agent}': log['agent']}
     command = re.sub(r'\{(dir|work|file|agent)\}', lambda m: values[m[0]], template)
+    update(state, held=log['last'], held_at=time.time(), command=command)
     print(f'Held once: idle for {(time.time() - log["last"]) / 60:.0f} minutes, so the prompt cache has very likely expired and going on '
-          f'here sends {log["context"]:,} tokens again at the full price. {which} Start fresh, then send your message there:\n\n{command}\n\n'
+          f'here sends {log["context"]:,} tokens again at the full price. {which} Start fresh, then send your message there. In a terminal:\n\n'
+          f'agentic-handoff open {data["session_id"][:8]}\n\n'
           'To go on here instead, send the message again.', file=sys.stderr)
     return 2
+
+
+def open_held(prefix):
+    held = [known for path in state_dir().glob('*.json') if path.name.startswith(prefix) and (known := load(path)).get('command')]
+    if not held:
+        print('agentic-handoff: no held session' + (f' starts with {prefix}' if prefix else ''), file=sys.stderr)
+        return 1
+    return subprocess.run(['/bin/sh', '-c', max(held, key=lambda known: known['held_at'])['command']]).returncode
 
 
 def end(data):
@@ -227,12 +237,15 @@ def main():
     sub.add_parser('wait')
     sub.add_parser('end')
     sub.add_parser('resume').add_argument('--open', default='cd {dir} && {agent} "Read "{file}" and continue that work"',
-                                          help='command to show; {dir}, {work}, {file} and {agent} are filled in, quoted')
+                                          help='command that `open` runs; {dir}, {work}, {file} and {agent} are filled in, quoted')
+    sub.add_parser('open').add_argument('id', nargs='?', default='')
     sub.add_parser('draft').add_argument('log', type=Path)
     args = ap.parse_args()
     if args.action == 'draft':
         print(draft(read_log(args.log), args.log, os.getcwd()), end='')
         return 0
+    if args.action == 'open':
+        return open_held(args.id)
     try:
         data = json.load(sys.stdin)
         return {'wait': wait, 'end': end}[args.action](data) if args.action != 'resume' else resume(data, args.open)
