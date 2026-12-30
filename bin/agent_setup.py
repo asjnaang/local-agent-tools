@@ -680,7 +680,7 @@ def main():
                                   "offer a fresh start afterwards (Claude Code, Codex); preview unless --apply")
     handoff.add_argument("--apply", action="store_true", help="write the change (backup kept)")
     handoff.add_argument("--remove", action="store_true", help="take the hooks out")
-    handoff.add_argument("--open", metavar="TEMPLATE", help="command shown to start fresh; see agentic-handoff resume --help")
+    handoff.add_argument("--open", metavar="TEMPLATE", help="command that starts the fresh session; see agentic-handoff resume --help")
     plan = commands.add_parser("links-plan", help="JSON: which shared-rules links install would add "
                                "and which files are in the way")
     init = commands.add_parser("init", help="connect existing rules or initialize a project (default: current directory)")
