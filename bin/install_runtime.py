@@ -150,6 +150,12 @@ def prune_retired(previous, hashes, skillsdir, bindir):
             continue  # a linked skill folder is the user's copy: never delete through it
         if path.is_file() and not path.is_symlink() and sha(path.read_bytes()) == digest:
             path.unlink()
+            cache = path.parent / '__pycache__'
+            if path.suffix == '.py' and cache.is_dir() and not cache.is_symlink():  # left when the script ran
+                for compiled in cache.glob(f'{path.stem}.*.pyc'):
+                    compiled.unlink()
+                if not any(cache.iterdir()):
+                    cache.rmdir()
             for parent in path.parents:
                 if parent in folders or any(parent.iterdir()):
                     break

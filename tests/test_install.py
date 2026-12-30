@@ -186,6 +186,9 @@ class InstallTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('shipped')
             manifest[str(path)] = installer.sha(b'shipped')
+        cache = self.skills / 'old-skill/scripts/__pycache__'  # Python leaves this when the script runs
+        cache.mkdir()
+        (cache / 'run.cpython-313.pyc').write_bytes(b'compiled')
         (self.runtime / 'installed-files.json').write_text(json.dumps(manifest))
         edited.write_text('my change')
         mine = self.bin / 'my-tool'
