@@ -140,3 +140,19 @@ commands, other tool paths, hosted tools and harnesses without hooks have their
 own coverage. For those paths, use the rules and recipes above. This tool does not
 control model selection, provider quota, or the harness's instruction priority.
 The operator can set `AGENTIC_GUARD=off` for a session that needs full reads.
+
+## Idle sessions: hand over before the prompt cache expires
+
+A provider keeps a session's context cached for a limited time (Claude Code: an hour after the last use). A message sent later
+stores the whole context again at the full price. `agent-setup handoff` previews two hooks; `--apply` adds them, `--remove` takes
+them out. Only sessions of 100,000 tokens or more are touched.
+
+| Agent | While you are away | When you come back after the cache expired |
+| --- | --- | --- |
+| Claude Code | After 45 idle minutes it is woken once and replies with a handoff, which is saved | Your message is held once, with the command for a fresh session. Send it again to go on in the old one |
+| Codex | Nothing: its hooks cannot wake a session | The same, with a draft copied from its log. Codex asks you to trust the new hook at its next start |
+| Others | Nothing | Put a line in your shared rules: write the handoff before a pause of an hour |
+
+`--open TEMPLATE` changes the command shown, for example to open a terminal tab. `agentic-handoff draft LOG` prints the draft for any
+Claude Code or Codex log. No model runs on this computer for it, and handoffs stay in `~/.local/state/local-agent-tools/handoffs`
+for 30 days. No hook can act while an agent waits at a permission or question dialog.

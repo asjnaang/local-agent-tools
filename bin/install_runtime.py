@@ -193,6 +193,7 @@ def main():
     for command, module in (('agentic-run', 'agentic_run.py'), ('agentic-code', 'agentic_code.py'),
                             ('agentic-usage', 'agentic_usage.py'), ('agent-usage', 'agentic_usage.py'),
                             ('agent-setup', 'agent_setup.py'), ('agentic-guard', 'agentic_guard.py'),
+                            ('agentic-handoff', 'agentic_handoff.py'),
                             ('agentic-ready', 'agentic_ready.py'), ('agentic-leaks', 'agentic_leaks.py'),
                             ('agentic-rules-bench', 'agentic_rules_bench.py'),
                             ('agentic-scout', 'model_scout.py')):

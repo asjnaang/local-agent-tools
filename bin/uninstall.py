@@ -63,6 +63,7 @@ def plan(include_linked=False):
                       if i['action'] != 'none']
     # The Read hook would call a removed agentic-guard on every Read: take it out (backup kept).
     steps['guard'] = agent_setup.guard_plan(HOME, HOME / '.local/bin/agentic-guard', remove=True)
+    steps['handoff'] = agent_setup.handoff_setup(HOME, HOME / '.local/bin/agentic-handoff', remove=True)
     plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
     import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
     steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
@@ -106,6 +107,7 @@ def apply(steps):
     agent_setup.apply_rules(steps['rules'], home=HOME)
     if steps['guard']['action'] == 'remove':
         steps['guard'] = agent_setup.apply_guard(HOME, HOME / '.local/bin/agentic-guard', remove=True)
+    steps['handoff'] = agent_setup.handoff_setup(HOME, HOME / '.local/bin/agentic-handoff', remove=True, apply=True)
     for name in steps['bytecode']:  # first: it would keep the emptied bin folder from being tidied
         shutil.rmtree(name, ignore_errors=True)
     for name in list(steps['delete']):
