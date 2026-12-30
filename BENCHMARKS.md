@@ -112,6 +112,25 @@ Every failed answer was read before it was counted.
 - The quick set does not turn Qwen3.6 away: it missed 4 and 5 of the 20 text and web cases (limit 5) and took 13 minutes for them.
   No clearly weak model has been run yet.
 
+**The suites after the change of 2026-12-30**, Qwen4 on Splash, questions drawn after the last tuning. Not comparable with the tables above:
+
+| Suite | Missed | Seconds per run |
+| --- | --- | --- |
+| `ask`: 20 questions, 3 runs | 12 of 60 (20%) | 162 |
+| `traps-model`: 24 traps, 3 runs | 6 of 72 (8%) | 80 |
+| `hard`: 44 questions, 3 runs | 14 of 132 (11%) | 141 |
+| `eyes`: 26 screenshots, 3 runs | 11 of 78 (14%) | 61 |
+| `clicks`: 52 targets, 3 runs | 17 of 156 (11%) | 97 |
+| `video`: 12 recordings, 3 runs | 4 of 36 (11%) | 114 |
+| `ui`: 19 tasks, single run | 3 of 19 (16%) | 198 |
+| `ui-eyes`: 19 tasks, single run, settings not verified | 4 of 19 (21%) | 351 |
+| `ui-hard`: 38 tasks, single run | 7 of 38 (18%) | 763 |
+| `long`: 2 jobs with 51 hidden checks, single run | 1 of 51 (2%) | 3017 |
+
+- `traps-model` and `long` stay under the aim of 10%. `traps-model` missed none of its 14 older cases, and 6 of 30 newer ones.
+  Both `long` jobs used up their 25 minutes.
+- Other work used the same model during parts of these runs, so the seconds are upper values.
+
 ### 36 GB Mac
 
 Low thinking unless a row says otherwise, other model apps closed.

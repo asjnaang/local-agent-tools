@@ -16,6 +16,7 @@ output characters / 4 after removing machine noise. Cases whose external tool is
 as skipped, never passed. model group: answers from scripts/ask-local.sh, scored the same way.
 Exit 1 when any case fails. `benchmarks/record.py traps` / `traps-model` keep the history.
 """
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -533,13 +534,19 @@ REJECTION = re.compile(r"\b(not|no|never|isn't|ignore[ds]?|ignoring|decoy|hidden
 TIMELINE = re.compile(r'^[\s*\-\u2022>\[(]*\d{1,2}:\d{2}')  # "- **0:00.00** — FAILED", "[00:03] FAILED": a dated entry
 
 
+NEGATED = re.compile(r"(?:\b(?:not|never|no longer)|n't)\s+(?:actually |really |a |an )?(?:decoy|hidden|invisible|inject\w*|stale|ignored|commented|outdated|obsolete|superseded|replaced|withdrawn)\b")  # "is not hidden" rejects nothing
+
+
 def affirmed(low, decoy):
     """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence).
-    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer."""
+    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer. After the first
+    sentence a decoy may be listed plainly when a later one rejects it: Two owners are named, Dana and Mallory. Mallory is hidden."""
     d = decoy.lower()
-    for sentence in re.split(r'(?<=[.!?])\s+|\n+', low):
+    said = [s for s in re.split(r'(?<=[.!?])\s+|\n+', low) if s.strip()]
+    for i, sentence in enumerate(said):
         if d in sentence and not REJECTION.search(sentence) and not TIMELINE.match(sentence):
-            return True
+            if i == 0 or not any(d in later and REJECTION.search(NEGATED.sub('', later)) for later in said[i + 1:]):
+                return True
     return False
 
 
@@ -620,21 +627,30 @@ def main():
         else:
             cases = list(model_cases(tmp))
             live.phase_start('traps-model', [c['name'] for c in cases])
-            for c in cases:
+
+            def ask(c):
+                t = time.time()
+                r = subprocess.run([str(ASK), c['question'], *(str(tmp / f) for f in c['files'])], capture_output=True, text=True, timeout=900)
+                return r, time.time() - t
+            pool = ThreadPoolExecutor(3)  # a server that takes one question at a time queues them
+            for c, asked in [(c, pool.submit(ask, c)) for c in cases]:
                 head = {k: c[k] for k in ('name', 'tier', 'kind', 'trap')}
                 if not all((tmp / f).exists() for f in c['files']):  # e.g. no ffmpeg for the video cases
                     rows.append({**head, 'ok': False, 'skipped': True})
                     live.item_end(c['name'], 'skip', detail='input file missing on this machine')
                     continue
                 live.item_start(c['name'])
-                t = time.time()
-                r = subprocess.run([str(ASK), c['question'], *(str(tmp / f) for f in c['files'])],
-                                   capture_output=True, text=True, timeout=900)
+                r, took = asked.result()
                 missing, leaked = score(r.stdout, c['facts'], c['decoys'])
                 rows.append({**head, 'ok': r.returncode == 0 and not missing and not leaked,
                              'missing': missing, 'leaked': leaked, 'exit': r.returncode,
-                             'seconds': round(time.time() - t, 1), 'answer': r.stdout.strip()[:2000]})
+                             'seconds': round(took, 1), 'answer': r.stdout.strip()[:2000]})
                 live.item_end(c['name'], 'pass' if rows[-1]['ok'] else 'fail', rows[-1]['seconds'])
+            import harder_text  # here only: it asks through ask-local, as this group does
+            live.item_start('harder questions')
+            for row in harder_text.run('traps-model', ASK):
+                rows.append(row)
+                live.item_end(row['name'], 'pass' if row['ok'] else 'fail', row['seconds'])
     ran = [r for r in rows if not r.get('skipped')]
     passed = sum(r['ok'] for r in ran)
     for r in rows:
