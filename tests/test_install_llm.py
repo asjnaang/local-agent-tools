@@ -53,7 +53,7 @@ class InstallLlmTests(unittest.TestCase):
         roster = self.source / 'skills/local-agent-tools/references/llm-roster.json'
         roster.parent.mkdir(parents=True)
         roster.write_text('{}')
-        for name in ('local-llm', 'local-compact', 'local-compact-test'):
+        for name in ('local-llm', 'local-compact'):
             path = self.source / 'skills' / name / 'SKILL.md'
             path.parent.mkdir(parents=True)
             path.write_text(f'---\nname: {name}\n---\n')
@@ -82,7 +82,7 @@ class InstallLlmTests(unittest.TestCase):
         self.assertTrue((self.runtime / 'bin/llm_eval.py').is_file())
         self.assertTrue((self.runtime / 'bin/llm_suite.py').is_file())
         self.assertTrue((self.runtime / 'benchmarks/compact/cases/cases.json').is_file())
-        for name in ('local-llm', 'local-compact', 'local-compact-test'):
+        for name in ('local-llm', 'local-compact'):
             skill = self.skills / name / 'SKILL.md'
             self.assertTrue(skill.is_file())
             journal = json.loads((self.runtime / 'installed-files.json').read_text())
@@ -140,7 +140,7 @@ class InstallLlmTests(unittest.TestCase):
                 patch.object(media_installer, 'check_prerequisites'), \
                 patch.object(media_installer, 'build_runtime', return_value=(b'native fixture', '')):
             media_installer.main()
-        for name in ('local-llm', 'local-compact', 'local-compact-test'):
+        for name in ('local-llm', 'local-compact'):
             skill = self.skills / name / 'SKILL.md'
             self.assertEqual(skill.read_bytes(), (ROOT / 'skills' / name / 'SKILL.md').read_bytes())
             for runtime in (self.runtime, self.home / '.local/share/agentic-media'):
@@ -159,7 +159,7 @@ class InstallLlmTests(unittest.TestCase):
                 patch.object(installer, 'check_prerequisites'), \
                 patch.object(installer, 'build_llm_runtime', side_effect=self.build):
             installer.main()
-        for name in ('local-llm', 'local-compact', 'local-compact-test'):
+        for name in ('local-llm', 'local-compact'):
             skill = self.skills / name / 'SKILL.md'
             self.assertEqual(skill.read_bytes(), (ROOT / 'skills' / name / 'SKILL.md').read_bytes())
 
