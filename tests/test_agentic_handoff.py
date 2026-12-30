@@ -190,7 +190,7 @@ class Handoff(unittest.TestCase):
         self.go_cold()
         self.assertEqual(self.hook('wait', session_crons=[{'id': 'a'}])[0], 0)
         self.assertEqual(self.hook('resume', prompt='check the deploy')[0], 0)
-        self.assertEqual(self.hook('wait', session_crons=[])[0], 0)
+        self.assertEqual(self.hook('end')[0], 0)  # closed: resumed later, it has no jobs
         self.assertEqual(self.hook('resume', prompt='check the deploy')[0], 2)
 
     def test_leaving_the_session_stops_its_timer(self):

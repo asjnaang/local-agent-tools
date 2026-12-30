@@ -217,7 +217,7 @@ def resume(data, template):
 def end(data):
     state = files(data['session_id'])[0]
     if state.exists():
-        update(state, turn='', asked=False)
+        update(state, turn='', asked=False, jobs=False)  # its scheduled jobs end with it
     return 0
 
 
