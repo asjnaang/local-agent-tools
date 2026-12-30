@@ -13,16 +13,16 @@ never committed) and fails on any regression against a reference run.
 | `ask` | The local model answering real repo questions through `ask-local` | a model server | ~3 min/run |
 | `search` | `agentic-code search` on 46 of this repo's commit subjects (the functions each commit changed) and 5 traps; a target must be in the top 5. Without the command it scores `rg` on the same words. `search/embed_eval.py` scores embeddings on the same cases | nothing (`embed_eval.py`: a local embedding server) | ~10 s |
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
-| `ui` | The local UI agents on 13 real tasks: a web console (8, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
+| `ui` | The local UI agents on 19 real tasks: web pages (14, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
 | `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
 | `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
 | `quick.py` | Is a model worth the full suites? 49 cases from the five suites below; stops once too many are missed | as `ui-hard` and `eyes` | ~5 min on a fast model |
 | `hard` | 44 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~2 to 4 min/run |
-| `ui-hard` | 38 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~7 min/run |
-| `eyes` | 21 drawn screenshots with one right answer: small text, a faint selection, one changed value, counts | a model that reads images | ~1 min/run |
+| `ui-hard` | 38 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~13 min/run |
+| `eyes` | 26 drawn screenshots with one right answer: small text, a faint selection, one changed value, counts | a model that reads images | ~1 min/run |
 | `clicks` | 52 targets through `agentic-media look --point`, at full size; four of them are not on the screen | as `eyes` | ~2 min/run |
-| `video` | 10 screen recordings through `agentic-media watch`, always the whole clip | as `eyes`, plus ffmpeg | ~1 min/run |
-| `long` | 2 unattended code jobs through `agentic-long`, scored by hidden tests (a third, `bugs`, with `--only`) | a model server, macOS | 10-40 min/run |
+| `video` | 12 screen recordings through `agentic-media watch`, always the whole clip | as `eyes`, plus ffmpeg | ~2 min/run |
+| `long` | 2 unattended code jobs through `agentic-long`, scored by hidden tests (a third, `bugs`, with `--only`) | a model server, macOS | up to 50 min/run |
 | compact | Session handoff summaries (`compact/run_via_server.py` or `agentic-llm benchmark run`) | a model server | ~1 min/run |
 
 ## Use
