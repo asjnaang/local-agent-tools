@@ -5,6 +5,7 @@ wait     Claude Code Stop hook (asyncRewake): after 45 idle minutes, while the c
          with a handoff, and saves that reply.
 resume   prompt hook (Claude Code, Codex): when the cache has expired, holds the message once and shows how to start fresh with
          the handoff, or with a draft built from the log. The same message sent again goes through.
+end      Claude Code SessionEnd hook: /clear or a switch to another session stops the timer.
 draft    prints that draft for any Claude Code or Codex log.
 
 `agent-setup handoff --apply` adds the hooks. Handoffs stay on this computer and are deleted after 30 days. Any fault lets the
@@ -27,6 +28,10 @@ IDLE = float(os.environ.get('AGENTIC_HANDOFF_IDLE_MINUTES', 45)) * 60
 COLD = float(os.environ.get('AGENTIC_HANDOFF_COLD_MINUTES', 60)) * 60
 MIN_CONTEXT = int(os.environ.get('AGENTIC_HANDOFF_MIN_CONTEXT', 100_000))
 KEEP_DAYS = 30
+# Messages Claude Code writes itself: <task-notification>, <cross-session-message ...>. Pasted HTML has no hyphen in its first tag.
+AUTOMATIC = re.compile(r'\s*<[a-z]+(-[a-z]+)+[ >]')
+COMMAND = re.compile(r'\s*/[\w:-]+(\s|$)')  # /compact, not /tmp/file
+MACHINE = re.compile(r'<[a-z]+([_-][a-z]+)+[ >]|# AGENTS\.md|\[Request interrupted|Stop hook feedback')
 BLOCK = re.compile(r'^HANDOFF:[ \t]*(.+?)[ \t]*\n(.+?)^END HANDOFF[ \t]*$', re.S | re.M)
 ASK = """This session has been idle for {idle:.0f} minutes at {context:,} tokens. An automatic hook sent this, not the user: it \
 answers nothing you asked and approves nothing. The prompt cache is still warm, so write the handoff now. Use no tools, start or \
@@ -42,7 +47,8 @@ Then, in one line, any question the user still has to answer."""
 
 
 def state_dir():
-    return Path(os.environ.get('AGENTIC_HANDOFF_STATE') or Path.home() / '.local/state/local-agent-tools/handoffs')
+    # Always a folder of its own: old files in it are deleted.
+    return Path(os.environ.get('AGENTIC_HANDOFF_STATE') or Path.home() / '.local/state/local-agent-tools').expanduser() / 'handoffs'
 
 
 def said(content):
@@ -65,7 +71,7 @@ def read_log(path):
                         continue
                     log['agent'] = 'claude'
                     text, use = said(row['message'].get('content')), row['message'].get('usage') or {}
-                    if kind == 'user' and row.get('isMeta'):
+                    if kind == 'user' and (row.get('isMeta') or row.get('isCompactSummary')):
                         text = ''
                     log['context'] = sum(use.get(k) or 0 for k in ('input_tokens', 'cache_creation_input_tokens',
                                                                    'cache_read_input_tokens')) or log['context']
@@ -89,7 +95,7 @@ def read_log(path):
                 log['last'] = max(log['last'], stamp)
                 if text and kind == 'assistant':
                     log['replies'].append(text)
-                elif text and kind == 'user' and not text.startswith(('<', '# AGENTS.md', 'Stop hook feedback')):
+                elif text and kind == 'user' and not MACHINE.match(text):
                     log['user'].append(text)
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
@@ -161,7 +167,7 @@ def wait(data):
         return 0  # nobody will come back to a headless run
     state, note = files(data['session_id'])
     turn, before = uuid.uuid4().hex, load(state)
-    update(state, turn=turn, asked=False)
+    update(state, turn=turn, asked=False, jobs=bool(data.get('session_crons')))
     found = BLOCK.search(data.get('last_assistant_message') or '')
     if found:
         save(note, found[2].strip() + '\n')
@@ -184,9 +190,10 @@ def wait(data):
 
 def resume(data, template):
     state, note = files(data['session_id'])
-    automatic = (data.get('prompt') or '').lstrip().startswith('<')
+    prompt = data.get('prompt') or ''
+    automatic = bool(AUTOMATIC.match(prompt))
     update(state, turn='', **({} if automatic else {'asked': False}))  # the user is back: stops the timer, and the next pause counts
-    if automatic or (data.get('prompt') or '').lstrip().startswith('/') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', '').startswith('sdk'):
+    if automatic or COMMAND.match(prompt) or load(state).get('jobs') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', '').startswith('sdk'):
         return 0  # commands, and messages from jobs, other sessions and scripts
     if not data.get('transcript_path') or not Path(data['transcript_path']).is_file():
         return 0  # the first message of a session: no log yet
@@ -201,17 +208,25 @@ def resume(data, template):
     update(state, held=log['last'])
     values = {'{dir}': shlex.quote(cwd), '{work}': shlex.quote(work), '{file}': shlex.quote(str(note)), '{agent}': log['agent']}
     command = re.sub(r'\{(dir|work|file|agent)\}', lambda m: values[m[0]], template)
-    print(f'Held once: idle for {(time.time() - log["last"]) / 60:.0f} minutes, so the prompt cache has expired and going on here '
-          f'sends {log["context"]:,} tokens again at the full price. {which} Start fresh, then send your message there:\n\n{command}\n\n'
+    print(f'Held once: idle for {(time.time() - log["last"]) / 60:.0f} minutes, so the prompt cache has very likely expired and going on '
+          f'here sends {log["context"]:,} tokens again at the full price. {which} Start fresh, then send your message there:\n\n{command}\n\n'
           'To go on here instead, send the message again.', file=sys.stderr)
     return 2
+
+
+def end(data):
+    state = files(data['session_id'])[0]
+    if state.exists():
+        update(state, turn='', asked=False)
+    return 0
 
 
 def main():
     ap = argparse.ArgumentParser(prog='agentic-handoff', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='action', required=True)
     sub.add_parser('wait')
-    sub.add_parser('resume').add_argument('--open', default='cd {dir} && {agent} "$(cat {file})"',
+    sub.add_parser('end')
+    sub.add_parser('resume').add_argument('--open', default='cd {dir} && {agent} "Read "{file}" and continue that work"',
                                           help='command to show; {dir}, {work}, {file} and {agent} are filled in, quoted')
     sub.add_parser('draft').add_argument('log', type=Path)
     args = ap.parse_args()
@@ -220,7 +235,7 @@ def main():
         return 0
     try:
         data = json.load(sys.stdin)
-        return wait(data) if args.action == 'wait' else resume(data, args.open)
+        return {'wait': wait, 'end': end}[args.action](data) if args.action != 'resume' else resume(data, args.open)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f'agentic-handoff: {type(error).__name__}', file=sys.stderr)
         return 1  # reported by the agent, blocks nothing

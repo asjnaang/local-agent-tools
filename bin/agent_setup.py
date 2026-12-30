@@ -549,7 +549,7 @@ def guard_plan(home, command, remove=False):
 def _write_settings(home, settings, original, data, plan, stamp=None):
     """Replace one JSON settings file, keeping a private backup first."""
     if original is not None:  # same private, per-run backup layout as the rules files
-        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S")) / settings.relative_to(settings.anchor)
+        backup = backup_root(home) / (stamp or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]) / settings.relative_to(settings.anchor)
         backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as stream:
@@ -595,12 +595,10 @@ HANDOFF = "agentic-handoff"
 def handoff_setup(home, command, open_with=None, remove=False, apply=False, stamp=None):
     """The idle-handoff hooks (bin/agentic_handoff.py) of Claude Code and Codex: what setup would do per file, or did with apply.
     Linked or invalid files are left alone. Codex cannot be woken by a hook, so it gets the prompt hook only."""
-    resume = f"{shlex.quote(str(command))} resume" + (f" --open {shlex.quote(open_with)}" if open_with else "")
-    prompt = {"type": "command", "command": resume, "timeout": 15}
-    timer = {"type": "command", "command": f"{shlex.quote(str(command))} wait", "timeout": 3600, "asyncRewake": True}
+    quoted = shlex.quote(str(command))
+    timer = {"type": "command", "command": f"{quoted} wait", "timeout": 3600, "asyncRewake": True}
     plans = []
-    for settings, wanted in ((home / ".claude/settings.json", {"Stop": timer, "UserPromptSubmit": prompt}),
-                             (home / ".codex/hooks.json", {"UserPromptSubmit": prompt})):
+    for settings in (home / ".claude/settings.json", home / ".codex/hooks.json"):
         plan = {"file": str(settings), "action": "unchanged", "reason": None}
         plans.append(plan)
         if not settings.parent.is_dir():
@@ -614,7 +612,17 @@ def handoff_setup(home, command, open_with=None, remove=False, apply=False, stam
             data = json.loads(original or b"{}")
             before = json.dumps(data)
             hooks = data.setdefault("hooks", {})
-            for event in ("Stop", "UserPromptSubmit"):
+            template = open_with
+            for entry in hooks.get("UserPromptSubmit") or []:  # a rerun without --open keeps the command chosen earlier
+                for old in entry.get("hooks", []):
+                    words = shlex.split(str(old.get("command", ""))) if HANDOFF in str(old.get("command", "")) else []
+                    if template is None and "--open" in words[:-1]:
+                        template = words[words.index("--open") + 1]
+            resume = f"{quoted} resume" + (f" --open {shlex.quote(template)}" if template else "")
+            wanted = {"UserPromptSubmit": {"type": "command", "command": resume, "timeout": 15}}
+            if settings.parent.name == ".claude":
+                wanted.update(Stop=timer, SessionEnd={"type": "command", "command": f"{quoted} end", "timeout": 10})
+            for event in ("Stop", "UserPromptSubmit", "SessionEnd"):
                 kept = []
                 for entry in hooks.get(event) or []:
                     others = [h for h in entry.get("hooks", []) if HANDOFF not in str(h.get("command", ""))]

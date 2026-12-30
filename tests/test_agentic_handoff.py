@@ -68,7 +68,7 @@ class Handoff(unittest.TestCase):
         begun = time.time()
         self.assertEqual(self.hook('wait', seconds=60, last_assistant_message=REPLY), (0, ''))
         self.assertLess(time.time() - begun, 20)  # no second timer: the handoff itself is not new work
-        note = self.root / 'state/s-1.md'
+        note = self.root / 'state/handoffs/s-1.md'
         self.assertEqual(note.read_text(), 'Read PLAN.md.\nNext: run it.\n')
         self.assertEqual(note.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.hook('wait')[0], 2)  # later work gets a new one
@@ -139,7 +139,7 @@ class Handoff(unittest.TestCase):
         self.go_cold()
         code, err = self.hook('resume', prompt='go on', args=('--open', 'tab {dir} {work} {file}'))
         self.assertEqual(code, 2)
-        self.assertIn(f"tab '{self.root}/a b' 'Fix the login' {self.root}/state/s-1.md\n", err)
+        self.assertIn(f"tab '{self.root}/a b' 'Fix the login' {self.root}/state/handoffs/s-1.md\n", err)
         self.assertEqual(self.hook('resume', prompt='go on'), (0, ''))
         self.go_cold()
         self.assertEqual(self.hook('resume', prompt='go on')[0], 2)
@@ -148,8 +148,8 @@ class Handoff(unittest.TestCase):
         self.go_cold()
         code, err = self.hook('resume', prompt='go on')
         self.assertEqual(code, 2)
-        self.assertIn('claude "$(cat ', err)
-        text = (self.root / 'state/s-1.draft.md').read_text()
+        self.assertIn('claude "Read "', err)
+        text = (self.root / 'state/handoffs/s-1.draft.md').read_text()
         for part in ('1. Fix the login', 'Half done', str(self.log), 'not written by that session'):
             self.assertIn(part, text)
 
@@ -162,8 +162,8 @@ class Handoff(unittest.TestCase):
                        'type': 'token_count', 'info': {'last_token_usage': {'input_tokens': 160_000}}}})
         code, err = self.hook('resume', prompt='go on', env={'CLAUDE_CODE_ENTRYPOINT': ''})
         self.assertEqual(code, 2)
-        self.assertIn('codex "$(cat ', err)
-        text = (self.root / 'state/s-1.draft.md').read_text()
+        self.assertIn('codex "Read "', err)
+        text = (self.root / 'state/handoffs/s-1.draft.md').read_text()
         self.assertIn('1. Add search', text)
         self.assertNotIn('environment_context', text)
         self.write({'type': 'session_meta', 'timestamp': stamp(110), 'payload': {'source': 'exec'}},
@@ -172,7 +172,7 @@ class Handoff(unittest.TestCase):
 
     def test_messages_that_are_never_held(self):
         self.go_cold()
-        for prompt in ('/compact', '<task-notification>done'):
+        for prompt in ('/compact', '/branch-loop go', '<task-notification>done', '<cross-session-message from="x">hi'):
             self.assertEqual(self.hook('resume', prompt=prompt)[0], 0)
         self.assertEqual(self.hook('resume', prompt='x', env={'CLAUDE_CODE_ENTRYPOINT': 'sdk-py'})[0], 0)
         self.go_cold(tokens=50_000)
@@ -180,9 +180,47 @@ class Handoff(unittest.TestCase):
         self.talk()
         self.assertEqual(self.hook('resume', prompt='go on')[0], 0)
 
+    def test_paths_and_pasted_html_are_ordinary_messages(self):
+        self.go_cold()
+        self.assertEqual(self.hook('resume', prompt='/tmp/app.py fails')[0], 2)
+        self.go_cold()
+        self.assertEqual(self.hook('resume', prompt='<div class="a">why?</div>')[0], 2)
+
+    def test_a_session_with_scheduled_jobs_is_not_held(self):
+        self.go_cold()
+        self.assertEqual(self.hook('wait', session_crons=[{'id': 'a'}])[0], 0)
+        self.assertEqual(self.hook('resume', prompt='check the deploy')[0], 0)
+        self.assertEqual(self.hook('wait', session_crons=[])[0], 0)
+        self.assertEqual(self.hook('resume', prompt='check the deploy')[0], 2)
+
+    def test_leaving_the_session_stops_its_timer(self):
+        self.talk()
+        timer = self.start('wait', seconds=4)
+        time.sleep(1)
+        self.assertEqual(self.hook('end', reason='clear')[0], 0)
+        timer.communicate(timeout=30)
+        self.assertEqual(timer.returncode, 0)
+
+    def test_a_draft_shows_only_what_the_user_wrote(self):
+        for text, extra in (('SUMMARY', {'isCompactSummary': True}), ('[Request interrupted by user]', {}), ('<system-reminder>x', {})):
+            self.write({'type': 'user', 'timestamp': stamp(120), 'message': {'content': text}, **extra})
+        self.talk(ago=120)
+        self.hook('resume', prompt='go on')
+        text = (self.root / 'state/handoffs/s-1.draft.md').read_text()
+        self.assertIn('(1 of 1 messages', text)
+        self.assertIn('1. Fix the login', text)
+
+    def test_the_default_command_works_in_a_shell_with_spaces_in_paths(self):
+        self.go_cold()
+        (self.root / 'a b').mkdir()
+        err = self.hook('resume', prompt='go on', env={'AGENTIC_HANDOFF_STATE': str(self.root / 'my state')})[1]
+        command = next(line for line in err.splitlines() if line.startswith('cd ')).replace('claude ', 'printf %s ')
+        out = subprocess.run(['/bin/sh', '-c', command], capture_output=True, text=True).stdout
+        self.assertEqual(out, f'Read {self.root}/my state/handoffs/s-1.draft.md and continue that work')
+
     def test_bad_input_never_blocks_and_old_files_go(self):
-        old = self.root / 'state/old.md'
-        old.parent.mkdir()
+        old = self.root / 'state/handoffs/old.md'
+        old.parent.mkdir(parents=True)
         old.touch()
         os.utime(old, (1, 1))
         self.assertEqual(self.hook('resume', prompt='go on', sid='../x')[0], 1)
@@ -205,6 +243,11 @@ class Handoff(unittest.TestCase):
         self.assertEqual(json.loads(claude.read_text()), old)  # a preview writes nothing
         self.assertEqual(run(apply=True, stamp='1'), ['added', 'added'])
         self.assertEqual(run(apply=True, stamp='2'), ['unchanged', 'unchanged'])
+        self.assertEqual(run(apply=True, open_with='tab {file}'), ['added', 'added'])
+        self.assertEqual(run(apply=True), ['unchanged', 'unchanged'])  # keeps the chosen command
+        self.assertIn('tab {file}', claude.read_text())
+        agent_setup.apply_guard(self.root, 'agentic-guard')  # several changes in one second, as uninstall makes
+        agent_setup.apply_guard(self.root, 'agentic-guard', remove=True)
         hooks = json.loads(claude.read_text())['hooks']
         self.assertTrue(hooks['Stop'][1]['hooks'][0]['asyncRewake'])
         self.assertIn("b in/agentic-handoff' resume", hooks['UserPromptSubmit'][0]['hooks'][0]['command'])

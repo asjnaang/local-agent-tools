@@ -156,7 +156,8 @@ def main():
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],
                'rules': [{k: v for k, v in i.items() if k != 'new'} for i in steps['rules']],
-               'login_agent_removed': steps['login_agent'], 'web_search_removed': steps['searxng'], 'read_guard': steps['guard']['action']}
+               'login_agent_removed': steps['login_agent'], 'web_search_removed': steps['searxng'], 'read_guard': steps['guard']['action'],
+               'idle_handoff': [i['action'] for i in steps['handoff']]}
     print(json.dumps(summary, indent=2))
     if args.dry_run:
         print('Dry run: nothing changed. Run without --dry-run to uninstall.', file=sys.stderr)

@@ -144,7 +144,7 @@ The operator can set `AGENTIC_GUARD=off` for a session that needs full reads.
 ## Idle sessions: hand over before the prompt cache expires
 
 A provider keeps a session's context cached for a limited time (Claude Code: an hour after the last use). A message sent later
-stores the whole context again at the full price. `agent-setup handoff` previews two hooks; `--apply` adds them, `--remove` takes
+stores the whole context again at the full price. `agent-setup handoff` previews the hooks; `--apply` adds them, `--remove` takes
 them out. Only sessions of 100,000 tokens or more are touched.
 
 | Agent | While you are away | When you come back after the cache expired |
