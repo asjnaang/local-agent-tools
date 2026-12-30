@@ -153,6 +153,6 @@ them out. Only sessions of 100,000 tokens or more are touched.
 | Codex | Nothing: its hooks cannot wake a session | The same, with a draft copied from its log. Codex asks you to trust the new hook at its next start |
 | Others | Nothing | Put a line in your shared rules: write the handoff before a pause of an hour |
 
-`--open TEMPLATE` changes the command shown, for example to open a terminal tab. `agentic-handoff draft LOG` prints the draft for any
+The command shown is `agentic-handoff open ID`; `--open TEMPLATE` changes what it runs, for example to open a terminal tab. `agentic-handoff draft LOG` prints the draft for any
 Claude Code or Codex log. No model runs on this computer for it, and handoffs stay in `~/.local/state/local-agent-tools/handoffs`
 for 30 days. No hook can act while an agent waits at a permission or question dialog.
