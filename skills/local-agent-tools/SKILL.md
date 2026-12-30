@@ -14,7 +14,8 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
    `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
    whole-file reads; code you can describe but not name: `agentic-code search "what it does" PATH`; "who calls X / where is X defined": `agentic-code refs X PATH` (a distinctive name: `rg -n -w X`); a large, conflicted or CRLF diff: `agentic-code diff`. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
-   status, error lines and tail. Do not hide failures behind output filters.
+   status, error lines and tail. Do not pipe it: its first line has the status and log
+   path; `rg` the log for more. Pipeline: `agentic-run -- bash -c 'set -o pipefail; A | B'`.
 2. Choose just the relevant workflow below; load one recipe for the task.
    A command missing or failing: `agentic-ready` checks the install
    (`--repair` fixes stale or broken files). Gaps you hit go in a field report via
@@ -24,7 +25,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
    (also `json`, `ocr`, `video`, `structural`, `desktop`). List defaults to five
    summaries; `show TOOL_ID` returns one recipe and its `requires` names.
    `doctor --profile PROFILE` checks those executables without starting tools or models.
-3. For media, run `~/.local/bin/agentic-media doctor` once per environment if
+3. `M` is `~/.local/bin/agentic-media` (type it out). For media, run `M doctor` once per environment if
    readiness is unknown. Missing optional tools do not justify installing them
    or starting a model. If the CLI is absent, report it and use available local
    tools; installation instructions belong in the project README.
