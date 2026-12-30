@@ -80,7 +80,7 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
 UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/harder.html', 'benchmarks/ui/fixture.py',
             'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
-LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('bugs', 'ledger') for name in ('goal.txt', 'hidden.py')) + (
+LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('ledger', 'when') for name in ('goal.txt', 'hidden.py')) + (
     'scripts/local-long-agent.py',)
 EYES_FILES = ('benchmarks/eyes/run.py', 'benchmarks/eyes/more_screens.py', 'benchmarks/eyes/shared.py')
 SUITE_FILES = {'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,

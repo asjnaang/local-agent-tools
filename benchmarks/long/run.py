@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Long jobs for the local model, run by the shipped agentic-long loop and scored by tests the model never sees.
 
-    python3 benchmarks/long/run.py [--only bugs|ledger] [--minutes 25] [--keep DIR] [--json-out FILE]
+    python3 benchmarks/long/run.py [--only bugs|ledger|when] [--minutes 25] [--keep DIR] [--json-out FILE]
     python3 benchmarks/record.py long --model ID          # 10 to 40 minutes; for model choices, not for every change
 
 bugs: a small shop package that differs from its README in many places while its visible tests pass.
 ledger: a command line program built from a written specification.
+when: a scheduler whose specification differs from cron in small ways. It took the place of bugs, which every good model finishes; bugs runs with --only.
 A job counts as passed only when every hidden test passes; "score" shows how close it came. Each folder holds the start,
 the goal, the hidden tests and a reference solution, which tests/test_long_suite.py proves. The hidden tests and the
 reference are out of the model's reach (the sandbox refuses to read this folder). macOS only.
@@ -32,6 +33,7 @@ spec = importlib.util.spec_from_file_location('local_long_agent', ROOT / 'script
 agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 JOBS = sorted(p.parent.name for p in HERE.glob('*/goal.txt'))
+USUAL = ('ledger', 'when')
 open_profile = agent.profile
 
 
@@ -99,7 +101,7 @@ def main():
         ap.error('needs the macOS sandbox')
     if a.keep:
         Path(a.keep).mkdir(parents=True, exist_ok=True)
-    jobs = [a.only] if a.only else JOBS
+    jobs = [a.only] if a.only else USUAL
     live.phase_start('long', [f'long: {j}' for j in jobs])
     rows, start = [], time.time()
     for job in jobs:
@@ -110,7 +112,8 @@ def main():
         print(f"{'ok  ' if r['ok'] else 'FAIL'} {r['seconds']:>5} {r['name']}  {r['score']} in {r['turns']} turns, {r['end']}"
               + (f"; missed {', '.join(r['missing'])}" if r['missing'] else ''), flush=True)
     passed, seconds = sum(r['ok'] for r in rows), round(time.time() - start)
-    print(f'passed={passed}/{len(rows)} seconds={seconds}')
+    checks = [sum(int(r['score'].split('/')[k]) for r in rows) for k in (0, 1)]
+    print(f'passed={passed}/{len(rows)} hidden_checks={checks[0]}/{checks[1]} seconds={seconds}')
     live.phase_end(f'passed {passed} of {len(rows)} in {seconds} s')
     if a.json_out:
         Path(a.json_out).write_text(json.dumps({'passed': passed, 'total': len(rows), 'skipped': 0, 'seconds': seconds, 'cases': rows}))
