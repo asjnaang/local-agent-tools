@@ -28,6 +28,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harnesses  # noqa: E402
 import llm_client  # noqa: E402
+import python_floor  # noqa: E402
 try:
     import machine_profile  # noqa: E402
 except ImportError:  # an install older than the profile
@@ -140,6 +141,13 @@ def check():
             if mine.exists() and sha(mine) != sha(installed):
                 tools.append(installed.name)
     add('tools current', not tools, tools and 'repo is newer: ' + ', '.join(tools), 'install')
+    llm = Path(os.environ.get('AGENTIC_LLM_HOME', HOME / '.local/share/agentic-llm'))
+    if src and (src / 'requirements-llm.lock').is_file() and (llm / '.venv/bin/python').is_file():
+        old = python_floor.outdated(llm / '.venv', src / 'requirements-llm.lock')
+        # A nudge, never a failure: --repair does not download a new model runtime.
+        add('model runtime current', True, '' if not old else f"{len(old)} packages are missing or not the version in the repo's lock ({', '.join(old[:3])}"
+            f"{', ...' if len(old) > 3 else ''}); set them right with ./install.sh --llm in local-agent-tools",
+            status='optional' if old else None)
     if src and (src / 'benchmarks/record.py').exists():
         # A nudge, never a failure: results show where this machine's setup stands.
         saved = sorted((src / 'temp/benchmarks').glob('*.jsonl'), key=lambda f: f.stat().st_mtime)
