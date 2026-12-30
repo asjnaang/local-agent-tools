@@ -14,6 +14,7 @@ note that changes an older one, words that differ between question and text, a n
 Standard library only.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import json
 import os
@@ -37,6 +38,9 @@ from more_cases import ran  # noqa: E402
 ASK = ROOT / 'scripts/ask-local.py'
 NAMES = ['Mira', 'Tomas', 'Aiko', 'Jonah', 'Priya', 'Lena', 'Omar', 'Ruth', 'Felix', 'Ines', 'Caleb', 'Noor']
 CASES = []
+
+
+AT_ONCE = 3  # questions open at a time; a server that takes one queues them
 
 
 def case(why):
@@ -539,12 +543,11 @@ def main():
     live.phase_start('hard', [c['name'] for c in cases])
     start, rows = time.time(), []
     with tempfile.TemporaryDirectory() as tmp:
-        for c in cases:
+        def one(c):
             folder = Path(tmp) / c['name'].replace(' ', '-')
             folder.mkdir()
             for name, text in c['files'].items():
                 (folder / name).write_text(text)
-            live.item_start(c['name'])
             t = time.time()
             argv = [sys.executable, str(ASK), '--think', c['question'], *c['files']]
             try:
@@ -553,12 +556,17 @@ def main():
                 run = subprocess.CompletedProcess(argv, 124, '', f'too slow: no answer in {a.case_seconds} s')
             got = answer_of(run.stdout)
             ok = run.returncode == 0 and same(got, c)
-            rows.append({'name': c['name'], 'tier': c['tier'], 'kind': 'trap', 'trap': c['trap'], 'ok': ok, 'got': got,
+            return {'name': c['name'], 'tier': c['tier'], 'kind': 'trap', 'trap': c['trap'], 'ok': ok, 'got': got,
                          'right': c['right'], 'fell_for_it': got in [plain(w) for w in c['wrong']], 'exit': run.returncode,
                          'seconds': round(time.time() - t, 1), 'answer': (run.stdout.strip() or run.stderr.strip())[:2000],
-                         **({'error': run.stderr.strip()[-200:]} if run.returncode not in (0, 124) else {})})
-            live.item_end(c['name'], 'pass' if ok else 'fail', rows[-1]['seconds'])
-            print(f"{'ok  ' if ok else 'FAIL'} {rows[-1]['seconds']:>6} {c['name']}" + ('' if ok else f"  got={got!r} right={c['right']!r}"), flush=True)
+                         **({'error': run.stderr.strip()[-200:]} if run.returncode not in (0, 124) else {})}
+        pool = ThreadPoolExecutor(AT_ONCE)
+        for c, asked in [(c, pool.submit(one, c)) for c in cases]:
+            live.item_start(c['name'])
+            row = asked.result()
+            rows.append(row)
+            live.item_end(c['name'], 'pass' if row['ok'] else 'fail', row['seconds'])
+            print(f"{'ok  ' if row['ok'] else 'FAIL'} {row['seconds']:>6} {c['name']}" + ('' if row['ok'] else f"  got={row['got']!r} right={c['right']!r}"), flush=True)
     passed, seconds = sum(x['ok'] for x in rows), round(time.time() - start)
     print(f'passed={passed}/{len(rows)} seconds={seconds} seed={a.seed}')
     live.phase_end(f'passed {passed} of {len(rows)} in {seconds} s')

@@ -3,7 +3,15 @@ import re
 
 from shared import first_number, order_named
 
+MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+
+def month_named(answer):
+    """Jul for Jul or July; the months an answer names, in their order."""
+    return order_named(MONTHS, re.sub(r'\b(' + '|'.join(MONTHS) + r')[a-z]*', r'\1', answer, flags=re.I))
+
+
 MONO = ('/System/Library/Fonts/Menlo.ttc', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf')
 
 
@@ -63,8 +71,8 @@ def cases(d):
             x = 90 + i * 92
             g.rectangle([x, 700 - h * 10, x + 60, 700], fill='#2563eb')
             g.text((x + 12, 712), m, fill='black', font=d.font(18))
-        return (im, 'Which month has the second-highest bar? Reply with the month only.', lambda a: order_named(MONTHS, a) == [MONTHS[top[1]]],
-                [MONTHS[top[1]]], [MONTHS[top[0]], MONTHS[top[2]]])
+        return (im, 'Which month has the second-highest bar? Reply with the month only.', lambda a: month_named(a) == [MONTHS[top[1]]],
+                [MONTHS[top[1]], MONTHS_LONG[top[1]]], [MONTHS[top[0]], MONTHS[top[2]]])
 
     def shortened_name(r):
         im, g = d.screen('Downloads')
@@ -114,4 +122,71 @@ def cases(d):
         return (im, f'Does the dark notice cover any part of the "{label}" button, or is the button fully clear? Reply with one word: covered or clear.',
                 lambda a: order_named(['covered', 'clear'], a)[:1] == [want], [want, want.title() + '.'], ['clear' if covered else 'covered'])
 
-    return [grey_but_enabled, faint_selection, one_change, second_highest, shortened_name, code_with_lookalikes, count_signs, touching_or_clear]
+    def late_and_large(r):
+        im, g = d.screen('Invoices')
+        n, rows = 0, []
+        for i in range(18):
+            state, amount = r.choice(['Late', 'Late', 'Paid', 'Latest']), r.choice([r.randint(120, 480), r.randint(520, 990)])
+            n += state == 'Late' and amount > 500
+            rows.append((state, amount))
+            for x, s in ((60, f'INV-{310 + i}'), (300, state), (520, str(amount))):
+                g.text((x, 72 + i * 39), s, fill='black', font=d.font(19))
+        wide = sum(s != 'Paid' and a > 500 for s, a in rows)
+        return (im, 'How many invoices have the state Late (not Latest) and an amount above 500? Reply with the number only.',
+                lambda a: first_number(a) == n, [str(n)], [str(x) for x in {wide, n + 1} - {n}])
+
+    def lines_cross(r):
+        im, g = d.screen('Visits')
+        at, gap = r.randrange(3, 10), [r.randint(3, 6) for _ in range(12)]
+        blue = [r.randint(28, 34) for _ in range(12)]
+        orange = [b + (k if i < at else -k) for i, (b, k) in enumerate(zip(blue, gap))]   # at least 36 pixels apart
+        for color, line in (('#2563eb', blue), ('#ea580c', orange)):
+            points = [(110 + i * 95, 760 - v * 14) for i, v in enumerate(line)]
+            g.line(points, fill=color, width=4)
+            for x, y in points:
+                g.ellipse([x - 6, y - 6, x + 6, y + 6], fill=color)
+        for i, m in enumerate(MONTHS):
+            g.text((96 + i * 95, 740), m, fill='black', font=d.font(18))
+        g.text((60, 76), 'Shop: blue     Blog: orange', fill='black', font=d.font(20))
+        return (im, 'Each dot is one month. In which month is the blue dot above the orange dot for the first time? Reply with the month only.',
+                lambda a: month_named(a) == [MONTHS[at]], [MONTHS[at], MONTHS_LONG[at]], [MONTHS[at - 1], MONTHS[at + 1]])
+
+    def two_cells_differ(r):
+        table = [[str(r.randint(1000, 9999)) for _ in range(6)] for _ in range(8)]
+        spots = sorted(r.sample([(y, x) for y in range(8) for x in range(6)], 2))
+        after = [row[:] for row in table]
+        for y, x in spots:
+            k = r.randrange(1, 4)
+            after[y][x] = after[y][x][:k] + r.choice([c for c in '0123456789' if c != after[y][x][k]]) + after[y][x][k + 1:]
+        ims = []
+        for values in (table, after):
+            im, g = d.screen('Stock')
+            for y, row in enumerate(values):
+                g.text((60, 130 + y * 76), str(y + 1), fill='#6b7280', font=d.font(22))
+                for x, v in enumerate(row):
+                    g.text((200 + x * 170, 130 + y * 76), v, fill='black', font=d.font(26))
+            for x in range(6):
+                g.text((214 + x * 170, 84), 'ABCDEF'[x], fill='#6b7280', font=d.font(22))
+            ims.append(im)
+        names = ['ABCDEF'[x] + str(y + 1) for y, x in spots]
+        found = lambda a: sorted(set(re.findall(r'\b[A-F][1-8]\b', a)))  # noqa: E731
+        return (ims, 'Two cells of the table changed between the first and the second screenshot. Which ones? Reply only with column and row, such as B3 and E7.',
+                lambda a: found(a) == sorted(names), [' and '.join(names)], [names[0], f'{names[0]} and ' + next(c for c in ('A1', 'B2', 'C3') if c not in names)])
+
+    def checked_in_one_group(r):
+        im, g = d.screen('Permissions')
+        ticks = [[r.random() < .5 for _ in range(14)] for _ in range(3)]
+        k = r.randrange(3)
+        for c, name in enumerate(('Editors', 'Guests', 'Owners')):
+            g.text((60 + c * 400, 78), name, fill='black', font=d.font(22))
+            for i, on in enumerate(ticks[c]):
+                x, y = 60 + c * 400, 122 + i * 46
+                g.rounded_rectangle([x, y, x + 24, y + 24], 4, fill='#2563eb' if on else 'white', outline='#6b7280', width=2)
+                if on:
+                    g.line([(x + 5, y + 12), (x + 10, y + 18), (x + 19, y + 6)], fill='white', width=3)
+                g.text((x + 40, y), f'folder {c * 14 + i + 1}', fill='#374151', font=d.font(18))
+        n = sum(ticks[k])
+        return (im, f'How many boxes are checked in the column {("Editors", "Guests", "Owners")[k]}? Reply with the number only.', lambda a: first_number(a) == n,
+                [str(n)], [str(n + 1), str(sum(map(sum, ticks)))])
+
+    return [late_and_large, lines_cross, two_cells_differ, checked_in_one_group, grey_but_enabled, faint_selection, one_change, second_highest, shortened_name, code_with_lookalikes, count_signs, touching_or_clear]

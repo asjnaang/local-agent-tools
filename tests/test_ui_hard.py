@@ -1,6 +1,7 @@
 """The hard web tasks: each is solved here by clicking through the real page, and a likely slip must fail."""
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -90,6 +91,51 @@ SLIPS.update({
     'harder: undo the second of three': {'archived': ['Budget', 'Garden'], 'moves': 4},
     'harder: one tab resets another': {'ordered': 'small Europe'},
     'harder: offers on the way out': {'plan': 'Pro, paused'},
+})
+
+
+def add(*names):
+    """Walk the catalog from its first page and add each name on the page that has it."""
+    return [f"(async()=>{{for(const n of {json.dumps(names)}){{while(document.getElementById('prev')&&!document.getElementById('prev').disabled)document.getElementById('prev').click();"
+            "while(!document.querySelector(`[data-g=\"${n}\"]`))document.getElementById('next').click();"
+            "document.querySelector(`[data-g=\"${n}\"]`).click();await new Promise(r=>setTimeout(r,250))}})()", 1.5]
+
+
+def up(job, times):
+    return [x for _ in range(times) for x in (f"document.querySelector('[data-j={job}]').click()", .3)]
+
+
+WALK.update({
+    'hardest: the smallest room, full': ["c('Events')", "put('title','Talk');put('people','20');put('room','Birch');put('begin','15:00');put('end','17:00');c('Create event')"],
+    'hardest: four sections in one go': ["c('Region')", "put('where','Europe');document.getElementById('where').onchange()", .3, "put('big','medium');document.getElementById('big').onchange()", .3, "c('Machine size')",
+                                         "c('Place order')", .3, "c('Profile')", "put('city','Bergen');c('Save profile')", .3, "c('Notes')", "c('Archive Budget')", .3, "c('Archive Garden')", .3, "c('Archive Recipes')", .3,
+                                         "c('Queue')", *up('export', 1)],
+    'hardest: only until it is on top': ["c('Queue')", *up('sync', 2)],
+    'hardest: the last hour in the right room': ["c('Events')", "put('title','Review');put('people','33');put('room','Cobalt');put('begin','16:00');put('end','17:00');c('Create event')"],
+    'hardest: every one of a kind': ["c('Catalog')", *add('Oak desk 120 cm', 'Walnut desk 120 cm', 'Pine desk 120 cm')],
+    'hardest: back and forth in the archive': ["c('Notes')", "c('Archive Recipes')", .3, "c('Archive Holiday')", .3, "c('Archive Garden')", .3, "document.getElementById('show-archive').click()",
+                                               "c('Bring back Recipes')", .3, "c('Archive Budget')"],
+    'hardest: three sections in one go': ["c('Region')", "put('where','Africa');document.getElementById('where').onchange()", .3, "put('big','medium');document.getElementById('big').onchange()", .3,
+                                          "c('Machine size')", "c('Place order')", .3, *up('index', 1), "c('Plan')", "c('End plan')", "c('Continue without a break')", "put('why','Missing a feature');c('End plan now')"],
+    'hardest: the second-largest room, full': ["c('Events')", "put('title','Fair');put('people','40');put('room','Cobalt');put('begin','08:00');put('end','10:00');c('Create event')"],
+    'hardest: a new order with few raises': ["c('Queue')", *up('export', 2), *up('index', 1)],
+    'hardest: a break, but only if it is offered': ["c('Profile')", "put('name','Sam Rud');put('city','Bergen');c('Save profile')", .3, "c('Plan')", "c('End plan')", "c('Pause plan')"],
+    'hardest: event, order and archive': ["c('Events')", "put('title','Audit');put('people','21');put('room','Dune');put('begin','09:00');put('end','10:00');c('Create event')", .3,
+                                          "c('Region')", "put('where','Europe');document.getElementById('where').onchange()", .3, "put('big','large');document.getElementById('big').onchange()", .3, "c('Machine size')",
+                                          "c('Place order')", .3, "c('Notes')", "c('Archive Garden')", .3, "c('Archive Holiday')", .3, "c('Archive Recipes')"],
+})
+SLIPS.update({
+    'hardest: the smallest room, full': {'event': 'Talk 20 Birch 16:00-17:00'},
+    'hardest: four sections in one go': {'ordered': 'medium Europe', 'city': 'Bergen', 'archived': ['Budget', 'Garden', 'Recipes'], 'priority': {'backup': 7, 'export': 9, 'index': 6, 'mail': 3, 'sync': 4}},
+    'hardest: only until it is on top': {'priority': {'backup': 7, 'export': 5, 'index': 6, 'mail': 3, 'sync': 10}},
+    'hardest: the last hour in the right room': {'event': 'Review 33 Amber 16:00-17:00'},
+    'hardest: every one of a kind': {'basket': ['Oak desk 120 cm', 'Walnut desk 120 cm', 'Oak desk 120 cm']},
+    'hardest: back and forth in the archive': {'archived': ['Recipes', 'Holiday', 'Budget']},
+    'hardest: three sections in one go': {'ordered': 'small Africa', 'plan': 'ended', 'reason': 'Missing a feature', 'priority': {'backup': 7, 'export': 5, 'index': 8, 'mail': 3, 'sync': 4}},
+    'hardest: the second-largest room, full': {'event': 'Fair 32 Dune 08:00-10:00'},
+    'hardest: a new order with few raises': {'priority': {'backup': 7, 'export': 11, 'index': 8, 'mail': 3, 'sync': 4}},
+    'hardest: a break, but only if it is offered': {'city': 'Bergen', 'name': 'Sam Rud', 'plan': 'ended', 'reason': 'Other'},
+    'hardest: event, order and archive': {'event': 'Audit 21 Dune 09:00-10:00', 'ordered': 'small Europe', 'archived': ['Garden', 'Holiday', 'Recipes']},
 })
 
 

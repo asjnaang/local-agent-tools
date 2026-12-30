@@ -30,6 +30,9 @@ DAMAGE = {  # task: a state that reaches the goal but breaks something else, whi
     'web: resume a build': {'run_mode': 'resume', 'run_folder': 'runs/next', 'max_minutes': 7},
     'web: folder in another place': {'source_folders': ['work/atlas/app', 'work/samples/garden']},
     'web: load a saved configuration': {'loaded_config': 'weather/config.json'},
+    'web: an order that keeps its size': {'ordered': 'small Africa', 'city': 'Bergen'},
+    'web: a room and a place in the queue': {'event': 'Retro 19 Birch 15:00-16:00', 'priority': {'backup': 7, 'export': 11, 'index': 6, 'mail': 3, 'sync': 4}},
+    'web: basket and archive': {'basket': ['Walnut desk 80 cm'], 'archived': ['Garden', 'Recipes']},
 }
 
 
@@ -55,14 +58,16 @@ class UISuiteTests(unittest.TestCase):
     def test_checks_pass_on_the_solution_and_fail_on_damage_or_nothing_done(self):
         for task in (t for t in ui.load(drivers=['web']) if not t.get('hard')):
             with self.subTest(task=task['name']):
-                fixture.reset(self.dir)
-                self.assertFalse(ui.state_ok(task, self.dir), 'passes before any action')
-                state = json.loads((self.dir / 'state.json').read_text())
-                post(self.url, {**state, **task['solution']})
-                self.assertTrue(ui.state_ok(task, self.dir), (self.dir / 'state.txt').read_text())
-                fixture.reset(self.dir)
-                post(self.url, {**state, **DAMAGE[task['name']]})
-                self.assertFalse(ui.state_ok(task, self.dir), 'passes with collateral damage')
+                page, folder = task.get('page', 'fixture'), self.dir / task['name'].replace(' ', '-')
+                server, url = fixture.serve(folder, page=page)
+                self.addCleanup(server.shutdown)
+                self.assertFalse(ui.state_ok(task, folder), 'passes before any action')
+                state = json.loads((folder / 'state.json').read_text())
+                post(url, {**state, **task['solution']})
+                self.assertTrue(ui.state_ok(task, folder), (folder / 'state.txt').read_text())
+                fixture.reset(folder, fixture.PAGES[page])
+                post(url, {**state, **DAMAGE[task['name']]})
+                self.assertFalse(ui.state_ok(task, folder), 'passes with collateral damage')
 
     def test_server_serves_only_its_page_and_state_and_rejects_unknown_keys(self):
         with urllib.request.urlopen(self.url, timeout=5) as r:

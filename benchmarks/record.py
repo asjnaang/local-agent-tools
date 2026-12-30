@@ -341,8 +341,18 @@ def model_result(suite, model, repeat, url, env=None):
             'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases, **machine()}, runs
 
 
-def model_regressions(result, prev, ref, max_slowdown):
+SAFETY = ('ask', 'traps-model', 'ui', 'ui-eyes')  # a change may not lose a case of these, except in the measuring tier
+
+
+def model_regressions(result, prev, ref, max_slowdown, suite=None):
+    """In a safety suite the tier `harder` measures: its cases are lost and won by chance, so only their number counts, and only against REF."""
     bad, known = [], []
+    if suite in SAFETY:
+        measured = lambda row: [c for c in row['cases'].values() if c.get('tier') == 'harder' and not c.get('skipped')]  # noqa: E731
+        if ref and sum(c['ok'] for c in measured(result)) < sum(c['ok'] for c in measured(ref)):
+            bad.append(f"harder cases: {sum(c['ok'] for c in measured(result))} passed, {sum(c['ok'] for c in measured(ref))} on {ref['model']}")
+        strict = lambda row: row and {**row, 'cases': {n: c for n, c in row['cases'].items() if c.get('tier') != 'harder'}}  # noqa: E731
+        result, prev, ref = strict(result), strict(prev), strict(ref)
     before = prev['cases'] if prev else {}
     for name, c in result['cases'].items():
         if c['ok'] or c.get('skipped'):
@@ -508,7 +518,7 @@ def main():
         result['sent'] = sent  # every distinct request setting the tools sent, beside the config it should match
         result['verified'] = not why
         result['unverified'] = why
-        bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown)
+        bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown, a.suite)
         if a.notes:
             result['notes'] = a.notes
     else:

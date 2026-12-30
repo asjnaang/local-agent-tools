@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Where to click: 40 targets on drawn screens, asked the way `agentic-media look --point` asks.
+"""Where to click: 52 targets on drawn screens, asked the way `agentic-media look --point` asks.
 
     python3 benchmarks/eyes/clicks.py [--seed N] [--tier control|harder] [--save-images DIR] [--json-out FILE]
 
 A point counts when it lands inside the control, on the original screen. Five groups of eight: large buttons (a control
 group), the close sign of one tab among 16, a row given by a rule, cells of a dense 4K table, and buttons with nearly
-the same name, of which half are not on the screen, so neither "always there" nor "never there" pays.
+the same name, of which half are not on the screen, so neither "always there" nor "never there" pays. Three
+groups of four: a sign given by its neighbour, a day given by its weekday, and a cell in a row found by comparing a column.
 """
 import argparse
 import os
@@ -116,14 +117,94 @@ def twin_names(r):
     return im, asked, [f'the button that says exactly "{n}"' for n in missing]
 
 
+SHAPES, COLORS = ['circle', 'square', 'triangle', 'diamond'], {'red': '#dc2626', 'green': '#16a34a', 'blue': '#2563eb', 'black': '#111827'}
+
+
+def shape_board(r):
+    """Signs without names on a board; the target is given by its neighbour."""
+    im = Image.new('RGB', (1500, 1100), 'white')
+    g, grid = ImageDraw.Draw(im), {}
+    for x in range(8):
+        for y in range(5):
+            s, c = grid[x, y] = r.choice(SHAPES), r.choice(list(COLORS))
+            cx, cy = 120 + x * 178, 130 + y * 190
+            points = {'triangle': [(cx, cy - 26), (cx + 28, cy + 24), (cx - 28, cy + 24)], 'diamond': [(cx, cy - 30), (cx + 30, cy), (cx, cy + 30), (cx - 30, cy)]}
+            if s in points:
+                g.polygon(points[s], fill=COLORS[c])
+            else:
+                (g.ellipse if s == 'circle' else g.rectangle)([cx - 25, cy - 25, cx + 25, cy + 25], fill=COLORS[c])
+    pairs, boxes = {}, {}
+    for (x, y), a in grid.items():
+        for word, near in (('right of', (x - 1, y)), ('below', (x, y - 1))):
+            if near in grid:
+                pairs.setdefault((a, word, grid[near]), []).append((x, y))
+    for ((s, c), word, (s2, c2)), at in pairs.items():
+        if len(at) == 1 and (s, c) != (s2, c2):   # only one place on the board fits
+            x, y = at[0]
+            box = (90 + x * 178, 100 + y * 190, 150 + x * 178, 160 + y * 190)
+            if box not in boxes.values():
+                boxes[f'the {c} {s} directly {word} a {c2} {s2}'] = box
+    return im, boxes, []
+
+
+def two_months(r):
+    """Two months side by side; the day is given by its weekday and place in the month."""
+    im, g = screen('Pick a date')
+    boxes, days = {}, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    first, names = r.randrange(7), r.choice([('March', 31, 'April', 30), ('June', 30, 'July', 31), ('October', 31, 'November', 30)])
+    for side in (0, 1):
+        name, length = names[side * 2:side * 2 + 2]
+        g.text((60 + side * 620, 80), name, fill='black', font=font(24))
+        for i, d in enumerate(days):
+            g.text((60 + side * 620 + i * 78, 130), d, fill='#6b7280', font=font(16))
+        seen = [0] * 7
+        for n in range(1, length + 1):
+            row, col = divmod(first + n - 1, 7)
+            x, y = 50 + side * 620 + col * 78, 165 + row * 78
+            g.rectangle([x, y, x + 72, y + 72], outline='#d1d5db')
+            g.text((x + 22, y + 22), str(n), fill='black', font=font(20))
+            seen[col] += 1
+            full = {'Mon': 'Monday', 'Tue': 'Tuesday', 'Wed': 'Wednesday', 'Thu': 'Thursday', 'Fri': 'Friday', 'Sat': 'Saturday', 'Sun': 'Sunday'}[days[col]]
+            if seen[col] < 5:
+                boxes[f'the {["first", "second", "third", "fourth"][seen[col] - 1]} {full} in {name}'] = (x, y, x + 72, y + 72)
+        first = (first + length) % 7
+    return im, boxes, []
+
+
+def ranked_row(r):
+    """The row is found by comparing one column, the click goes into another."""
+    im = Image.new('RGB', (2560, 900), 'white')
+    g, boxes = ImageDraw.Draw(im), {}
+    columns, ids = ['Order', 'Net', 'Tax', 'Fee', 'Total', 'Paid', 'Open'], r.sample(range(4100, 4999), 12)
+    table = {c: r.sample(range(1000, 9900, 7), 12) for c in columns[1:]}
+    for c, name in enumerate(columns):
+        g.text((60 + c * 350, 40), name, fill='#111827', font=font(32))
+    for i, order in enumerate(ids):
+        y = 100 + i * 60
+        g.line([40, y - 10, 2500, y - 10], fill='#d1d5db', width=2)
+        for c, name in enumerate(columns):
+            g.text((60 + c * 350, y), str(order if c == 0 else table[name][i]), fill='black', font=font(32))
+    for by in columns[1:]:
+        ranked = sorted(range(12), key=lambda i: -table[by][i])
+        for c, name in enumerate(columns[1:], 1):
+            if name != by:
+                for word, i in (('highest', ranked[0]), ('lowest', ranked[-1]), ('second-highest', ranked[1])):
+                    boxes[f'the {name} value in the row with the {word} {by}'] = (40 + c * 350, 90 + i * 60, 390 + c * 350, 150 + i * 60)
+    return im, boxes, []
+
+
 GROUPS = [('large buttons', 'control', big_buttons), ('tab strip', 'harder', tab_strip), ('row by rule', 'harder', row_by_rule),
-          ('dense table', 'harder', dense_table), ('twin names', 'harder', twin_names)]
+          ('dense table', 'harder', dense_table), ('twin names', 'harder', twin_names),
+          ('shape board', 'harder', shape_board), ('two months', 'harder', two_months), ('ranked row', 'harder', ranked_row)]
+
+
+ONE_SCREEN = (shape_board, two_months, ranked_row)  # four targets each: enough misses to measure, and the suite gets no slower
 
 
 def build(seed):
     """Every target: its screen, what to find, and the box a click must land in (None: it is not on the screen)."""
     for group, tier, draw in GROUPS:
-        for screen_no in (1, 2):
+        for screen_no in (1,) if draw in ONE_SCREEN else (1, 2):
             r = random.Random(f'{seed}:{group}:{screen_no}')
             image, boxes, absent = draw(r)
             picked = [(t, None) for t in absent[:2]]
@@ -166,12 +247,15 @@ def main(argv=None):
     os.environ.setdefault('AGENTIC_EYES_MAX_SIDE', '0')  # full size: this measures the model, not the tool's downscaling
     import media_look
     with tempfile.TemporaryDirectory() as tmp:
-        def point(c):
+        for c in cases:
             path = Path(tmp) / f"{c['group']}-{c['screen']}.png"
             if not path.exists():
                 c['image'].save(path)
+
+        def point(c):
+            path = Path(tmp) / f"{c['group']}-{c['screen']}.png"
             return {k: v for k, v in media_look.look([str(path)], point=c['target']).items() if k in ('found', 'x', 'y')}
-        return run_cases('clicks', cases, point, a.json_out, a.seed)
+        return run_cases('clicks', cases, point, a.json_out, a.seed, at_once=3)
 
 
 if __name__ == '__main__':

@@ -315,7 +315,7 @@ def main(argv=None):
     url = eyes_client.eyes_url()
     model = os.environ.get('ASK_MODEL') or eyes_client.model(url)
     rows = [{'name': c[0], 'png': c[1], 'question': c[2], 'grade': c[3], 'right': c[4][0], 'tier': c[6]} for c in cases]
-    return run_cases('eyes', rows, lambda c: ask(url, model, c['png'], c['question']), args.json_out, args.seed, model=model, font=font_path())
+    return run_cases('eyes', rows, lambda c: ask(url, model, c['png'], c['question']), args.json_out, args.seed, at_once=3, model=model, font=font_path())
 
 
 if __name__ == '__main__':

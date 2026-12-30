@@ -77,6 +77,20 @@ class ToolRegressions(unittest.TestCase):
 
 
 class AskRegressions(unittest.TestCase):
+    def test_harder_cases_of_a_safety_suite_count_only_as_a_number_against_the_reference(self):
+        def row(model, **ok):
+            r = ask_row(model, 10, old=True, **ok)
+            for name in ok:
+                r['cases'][name]['tier'] = 'harder'
+            return r
+        now, ref = row('new', a=False, b=True), row('now', a=True, b=False)
+        self.assertEqual(record.model_regressions(now, row('new', a=True, b=True), None, 1.25, 'ask'), ([], []))
+        self.assertEqual(record.model_regressions(now, None, ref, 1.25, 'ask'), ([], []))
+        self.assertIn('0 passed, 1 on now', record.model_regressions(row('new', a=False, b=False), None, ref, 1.25, 'ask')[0][0])
+        self.assertTrue(record.model_regressions(now, None, ref, 1.25, 'hard')[0])
+        lost = ask_row('new', 10, old=False)
+        self.assertTrue(record.model_regressions(lost, ask_row('new', 10, old=True), None, 1.25, 'ask')[0])
+
     def test_swap_of_passing_case_is_caught_despite_equal_count(self):
         bad, _ = record.model_regressions(ask_row('m', 10, x=True, y=False), ask_row('m', 10, x=False, y=True), None, 1.25)
         self.assertEqual(bad, ['y: passed before, fails now (0/1)'])
