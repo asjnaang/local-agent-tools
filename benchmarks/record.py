@@ -80,10 +80,10 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
 UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/harder.html', 'benchmarks/ui/fixture.py',
             'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
-LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('ledger', 'when') for name in ('goal.txt', 'hidden.py')) + (
+LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('ledger', 'when') for name in ('goal.txt', 'hidden.py', 'start/SPEC.md')) + (
     'scripts/local-long-agent.py',)
 EYES_FILES = ('benchmarks/eyes/run.py', 'benchmarks/eyes/more_screens.py', 'benchmarks/eyes/shared.py')
-SUITE_FILES = {'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,
+SUITE_FILES = {'ask': ('benchmarks/harder_text.py',), 'traps-model': ('benchmarks/harder_text.py',), 'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,
                'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
                'ui-hard': UI_FILES, 'long': LONG_FILES,
                'search': SEARCH_FILES}  # task data a suite reads besides its script

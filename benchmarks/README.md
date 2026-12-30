@@ -18,11 +18,11 @@ never committed) and fails on any regression against a reference run.
 | `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
 | `quick.py` | Is a model worth the full suites? 49 cases from the five suites below; stops once too many are missed | as `ui-hard` and `eyes` | ~5 min on a fast model |
 | `hard` | 44 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~2 to 4 min/run |
-| `ui-hard` | 27 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~7 min/run |
+| `ui-hard` | 38 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~7 min/run |
 | `eyes` | 21 drawn screenshots with one right answer: small text, a faint selection, one changed value, counts | a model that reads images | ~1 min/run |
-| `clicks` | 40 targets through `agentic-media look --point`, at full size; four of them are not on the screen | as `eyes` | ~2 min/run |
+| `clicks` | 52 targets through `agentic-media look --point`, at full size; four of them are not on the screen | as `eyes` | ~2 min/run |
 | `video` | 10 screen recordings through `agentic-media watch`, always the whole clip | as `eyes`, plus ffmpeg | ~1 min/run |
-| `long` | 2 unattended code jobs through `agentic-long`, scored by hidden tests | a model server, macOS | 10-40 min/run |
+| `long` | 2 unattended code jobs through `agentic-long`, scored by hidden tests (a third, `bugs`, with `--only`) | a model server, macOS | 10-40 min/run |
 | compact | Session handoff summaries (`compact/run_via_server.py` or `agentic-llm benchmark run`) | a model server | ~1 min/run |
 
 ## Use
@@ -40,8 +40,15 @@ python3 benchmarks/record.py show                             # history on this 
 Two kinds of model suites: `ask`, `traps-model` and `ui` are **safety checks** (a good setup passes all of them, and a
 change may not lose a case). `hard`, `ui-hard`, `eyes`, `video` and `long` are a **measuring stick**: the best current model still misses
 some, so use them to compare candidates, never as a gate. Their newer cases have the tier `harder`; give the miss rate of that tier apart,
-because the older ones are nearly always passed. `clicks` is a screen: a strong model passes it, a weak one does not. When the current default passes all of a hard suite, add harder cases for
-a reason real work gave you; do not tune cases until it fails.
+because the older ones are nearly always passed. `clicks` is a screen: a strong model passes it, a weak one does not. The safety suites have a tier `harder` too: its cases
+never fail the gate one by one, only their number counts, and only against a reference model.
+
+**Keep something to win.** When the current default misses less than 10% of a model suite, make it harder: raise the amounts, the steps and the
+look-alikes of a kind of question, never drop or add questions by whether this one model passes them, which would flatter every other model.
+Tune on seeds 101 and 102, stop, then report seeds 1 to 3. Read every miss before you count it: a wrong key, an answer cut short or a tool that
+refuses a needed click is a fault of the test. A kind that is always missed needs a proof that it can be solved. The tool suites (`efficiency`,
+`traps`, `search`) test this repository's code and must pass in full. A suite may not get slower: short questions are asked three at a time, so
+the seconds of one case include waiting for the others.
 
 Open `temp/benchmarks/report.html` (a plain file, no server). It is one page for anyone running these
 benchmarks on their own machine, split into tabs so no tab needs long scrolling. The tabs people check
