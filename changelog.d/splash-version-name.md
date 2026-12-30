@@ -1,0 +1,1 @@
+- **Fixed: a Splash command with a dot in its name** (`splash-1.9.1`) is asked for its version, so its benchmark runs count as verified.

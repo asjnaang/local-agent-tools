@@ -230,10 +230,12 @@ class Verify(unittest.TestCase):
             self.assertEqual(recipe.engine_of(cmd), 'splash')
             self.assertEqual(recipe.splash_version(cmd), '1.9.1-m1.1')
             self.assertIsNone(recipe.splash_version('/opt/homebrew/bin/splash-not-there serve'))
-            command = Path(tmp) / 'splash-m1'  # started through a command: ask the command itself
-            command.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "Splash 1.9.1-m1.1"\n')
-            command.chmod(0o755)
-            self.assertEqual(recipe.splash_version(f'{command} serve --model x'), '1.9.1-m1.1')
+            for name in ('splash-m1', 'splash-1.9.1'):  # started through a command: ask the command itself
+                command = Path(tmp) / 'bin' / name
+                command.parent.mkdir(exist_ok=True)
+                command.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "Splash 1.9.1-m1.1"\n')
+                command.chmod(0o755)
+                self.assertEqual(recipe.splash_version(f'{command} serve --model x'), '1.9.1-m1.1', name)
 
     def test_splash_configs_send_what_the_tools_send(self):
         models = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models']

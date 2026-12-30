@@ -95,7 +95,7 @@ def splash_version(cmdline):
             return json.loads((Path(word) / 'release.json').read_text()).get('version')
         except (OSError, ValueError):
             continue
-    command = re.match(r'(/\S*/splash[\w-]*) serve\b', cmdline or '')
+    command = re.match(r'(/\S*/splash[\w.-]*) serve\b', cmdline or '')
     try:
         out = subprocess.run([command[1], '--version'], capture_output=True, text=True, timeout=10).stdout if command else ''
     except (OSError, subprocess.SubprocessError):
