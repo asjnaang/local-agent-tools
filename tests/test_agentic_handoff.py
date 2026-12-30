@@ -255,6 +255,17 @@ class Handoff(unittest.TestCase):
         self.assertEqual(run(apply=True, remove=True, stamp='3'), ['removed', 'removed'])
         self.assertEqual([json.loads(p.read_text()) for p in (claude, codex)], [old, old])
 
+    def test_setup_uses_the_codex_folder_that_is_in_use(self):
+        used, default = self.root / 'codex-two', self.root / '.codex'
+        used.mkdir()
+        default.mkdir(exist_ok=True)
+        environment = {**os.environ, 'HOME': str(self.root), 'CODEX_HOME': str(used)}
+        done = subprocess.run([sys.executable, str(ROOT / 'bin/agent_setup.py'), 'handoff', '--apply'],
+                              env=environment, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('UserPromptSubmit', json.loads((used / 'hooks.json').read_text())['hooks'])
+        self.assertFalse((default / 'hooks.json').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
