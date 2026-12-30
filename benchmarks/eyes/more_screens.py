@@ -151,9 +151,9 @@ def cases(d):
         return (im, 'Each dot is one month. In which month is the blue dot above the orange dot for the first time? Reply with the month only.',
                 lambda a: month_named(a) == [MONTHS[at]], [MONTHS[at], MONTHS_LONG[at]], [MONTHS[at - 1], MONTHS[at + 1]])
 
-    def two_cells_differ(r):
-        table = [[str(r.randint(1000, 9999)) for _ in range(6)] for _ in range(8)]
-        spots = sorted(r.sample([(y, x) for y in range(8) for x in range(6)], 2))
+    def three_cells_differ(r):
+        table = [[str(r.randint(1000, 9999)) for _ in range(9)] for _ in range(14)]
+        spots = sorted(r.sample([(y, x) for y in range(14) for x in range(9)], 3))
         after = [row[:] for row in table]
         for y, x in spots:
             k = r.randrange(1, 4)
@@ -162,31 +162,44 @@ def cases(d):
         for values in (table, after):
             im, g = d.screen('Stock')
             for y, row in enumerate(values):
-                g.text((60, 130 + y * 76), str(y + 1), fill='#6b7280', font=d.font(22))
+                g.text((60, 116 + y * 48), str(y + 1), fill='#6b7280', font=d.font(20))
                 for x, v in enumerate(row):
-                    g.text((200 + x * 170, 130 + y * 76), v, fill='black', font=d.font(26))
-            for x in range(6):
-                g.text((214 + x * 170, 84), 'ABCDEF'[x], fill='#6b7280', font=d.font(22))
+                    g.text((140 + x * 124, 116 + y * 48), v, fill='black', font=d.font(22))
+            for x in range(9):
+                g.text((156 + x * 124, 78), 'ABCDEFGHI'[x], fill='#6b7280', font=d.font(22))
             ims.append(im)
-        names = ['ABCDEF'[x] + str(y + 1) for y, x in spots]
-        found = lambda a: sorted(set(re.findall(r'\b[A-F][1-8]\b', a)))  # noqa: E731
-        return (ims, 'Two cells of the table changed between the first and the second screenshot. Which ones? Reply only with column and row, such as B3 and E7.',
-                lambda a: found(a) == sorted(names), [' and '.join(names)], [names[0], f'{names[0]} and ' + next(c for c in ('A1', 'B2', 'C3') if c not in names)])
+        names = ['ABCDEFGHI'[x] + str(y + 1) for y, x in spots]
+        found = lambda a: sorted(set(re.findall(r'\b[A-I](?:1[0-4]|[1-9])\b', a)))  # noqa: E731
+        return (ims, 'Three cells of the table changed between the first and the second screenshot. Which ones? Reply only with column and row, such as B3, E7 and H12.',
+                lambda a: found(a) == sorted(names), [', '.join(names)], [', '.join(names[:2]), f'{names[0]}, {names[1]} and ' + next(c for c in ('A1', 'B2', 'C3') if c not in names)])
+
+    def sum_of_the_open(r):
+        im, g = d.screen('Expenses')
+        rows = [(r.choice(['Open', 'Paid', 'Opened']), r.randint(11, 97)) for _ in range(16)]
+        rows[2:7] = [('Open', v) for _, v in rows[2:7]]
+        r.shuffle(rows)
+        for i, (state, v) in enumerate(rows):
+            for x, s in ((60, f'{i + 1}.'), (140, r.choice(['Taxi', 'Hotel', 'Lunch', 'Train', 'Books'])), (420, state), (640, str(v))):
+                g.text((x, 76 + i * 44), s, fill='black', font=d.font(21))
+        total = sum(v for s, v in rows if s == 'Open')
+        wide = sum(v for s, v in rows if s != 'Paid')
+        return (im, 'What is the sum of the amounts in the rows that say Open (not Opened)? Reply with the number only.', lambda a: first_number(a) == total,
+                [str(total)], [str(x) for x in {wide, total + 10} - {total}])
 
     def checked_in_one_group(r):
         im, g = d.screen('Permissions')
-        ticks = [[r.random() < .5 for _ in range(14)] for _ in range(3)]
+        ticks = [[r.random() < .5 for _ in range(15)] for _ in range(3)]
         k = r.randrange(3)
         for c, name in enumerate(('Editors', 'Guests', 'Owners')):
             g.text((60 + c * 400, 78), name, fill='black', font=d.font(22))
             for i, on in enumerate(ticks[c]):
-                x, y = 60 + c * 400, 122 + i * 46
+                x, y = 60 + c * 400, 116 + i * 44
                 g.rounded_rectangle([x, y, x + 24, y + 24], 4, fill='#2563eb' if on else 'white', outline='#6b7280', width=2)
                 if on:
                     g.line([(x + 5, y + 12), (x + 10, y + 18), (x + 19, y + 6)], fill='white', width=3)
-                g.text((x + 40, y), f'folder {c * 14 + i + 1}', fill='#374151', font=d.font(18))
+                g.text((x + 40, y), f'folder {c * 15 + i + 1}', fill='#374151', font=d.font(18))
         n = sum(ticks[k])
         return (im, f'How many boxes are checked in the column {("Editors", "Guests", "Owners")[k]}? Reply with the number only.', lambda a: first_number(a) == n,
                 [str(n)], [str(n + 1), str(sum(map(sum, ticks)))])
 
-    return [late_and_large, lines_cross, two_cells_differ, checked_in_one_group, grey_but_enabled, faint_selection, one_change, second_highest, shortened_name, code_with_lookalikes, count_signs, touching_or_clear]
+    return [late_and_large, lines_cross, three_cells_differ, sum_of_the_open, checked_in_one_group, grey_but_enabled, faint_selection, one_change, second_highest, shortened_name, code_with_lookalikes, count_signs, touching_or_clear]

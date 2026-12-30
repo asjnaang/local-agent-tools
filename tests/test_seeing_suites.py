@@ -109,7 +109,7 @@ class Quick(unittest.TestCase):
         tasks = json.loads((ROOT / 'benchmarks/ui/tasks.json').read_text())
         found = {'clicks': sum(c['name'] in clicks.QUICK for c in clicks.build(1)), 'video': sum(c['name'] in video.QUICK for c in video.build(1)),
                  'hard': sum(c['name'] in hard.more_cases.QUICK for c in hard.build(1)),
-                 'ui-hard': sum('harder:' in t['name'] for t in tasks), 'eyes': 12}
+                 'ui-hard': sum('harder:' in t['name'] for t in tasks), 'eyes': 13}
         self.assertEqual(found, {name: n for name, _, n in quick.SUITES})
 
     def judge(self, answer, *args, ready=None):

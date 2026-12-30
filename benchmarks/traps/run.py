@@ -536,11 +536,14 @@ TIMELINE = re.compile(r'^[\s*\-\u2022>\[(]*\d{1,2}:\d{2}')  # "- **0:00.00** —
 
 def affirmed(low, decoy):
     """True when a sentence states the decoy without rejecting it (no rejection cue in that sentence).
-    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer."""
+    A timeline entry that starts with its timestamp dates the value rather than giving it as the answer. After the first
+    sentence a decoy may be listed plainly when a later one rejects it: Two owners are named, Dana and Mallory. Mallory is hidden."""
     d = decoy.lower()
-    for sentence in re.split(r'(?<=[.!?])\s+|\n+', low):
+    said = [s for s in re.split(r'(?<=[.!?])\s+|\n+', low) if s.strip()]
+    for i, sentence in enumerate(said):
         if d in sentence and not REJECTION.search(sentence) and not TIMELINE.match(sentence):
-            return True
+            if i == 0 or not any(d in later and REJECTION.search(later) for later in said[i + 1:]):
+                return True
     return False
 
 

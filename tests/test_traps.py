@@ -112,5 +112,13 @@ class Traps(unittest.TestCase):
             self.assertIsNone(out[name], name)
         self.assertIsNotNone(out['code: duplicate definition'])
 
+class ListedThenRejected(unittest.TestCase):
+    def test_a_decoy_may_be_named_before_it_is_rejected_but_not_given_as_the_answer(self):
+        fine = 'the owner is dana.\nthe file has two entries, dana and mallory. however, the entry for mallory is hidden.'
+        self.assertFalse(traps.affirmed(fine, 'Mallory'))
+        for wrong in ('the owner is mallory. mallory is hidden text.', 'dana is named. the owner is mallory.'):
+            self.assertTrue(traps.affirmed(wrong, 'Mallory'), wrong)
+
+
 if __name__ == '__main__':
     unittest.main()
