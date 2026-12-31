@@ -171,12 +171,18 @@ class ReadyTests(unittest.TestCase):
         agent = self.home / 'Library/LaunchAgents/com.local.sidekick.plist'
         agent.parent.mkdir(parents=True, exist_ok=True)
         agent.touch()
-        def items():
-            return [r['item'] for r in json.loads(self.run_ready('--json').stdout)['rows']]
-        self.assertIn('local LLM server', items())
-        self.assertNotIn('local-llm MCP bridge', items())
+        path = os.environ['PATH']
+        self.addCleanup(os.environ.__setitem__, 'PATH', path)
+        os.environ['PATH'] = '/usr/bin:/bin'  # this machine may have the bridge
+
+        def rows():
+            return {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}
+        self.assertIn('local LLM server', rows())
+        self.assertNotIn('local-llm MCP bridge', rows())
         (self.home / '.claude.json').write_text('{"mcpServers": {"local-llm": {}}}')
-        self.assertIn('local-llm MCP bridge', items())  # set up, and its program is gone: that is a failure
+        row = rows()['local-llm MCP bridge']  # set up, and its program is gone
+        self.assertFalse(row['ok'])
+        self.assertIn('local-sidekick.sh bridge', row['detail'])
 
     def test_a_server_that_wants_a_key_is_not_judged(self):
         self.assertNotIn('model', self.bridge_rows(['org/new'], 'org/new', code=401))
