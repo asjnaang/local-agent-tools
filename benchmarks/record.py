@@ -80,10 +80,10 @@ SUITES = {  # name: (script relative to the repo, extra args, kind)
 UI_FILES = ('benchmarks/ui/tasks.json', 'benchmarks/ui/fixture.html', 'benchmarks/ui/hard.html', 'benchmarks/ui/harder.html', 'benchmarks/ui/fixture.py',
             'benchmarks/ui/vscode-panel/extension.js')
 SEARCH_FILES = ('benchmarks/search/cases.json', 'benchmarks/search/traps.json', 'benchmarks/search/defs.py')
-LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('bugs', 'ledger') for name in ('goal.txt', 'hidden.py')) + (
+LONG_FILES = tuple(f'benchmarks/long/{job}/{name}' for job in ('ledger', 'when') for name in ('goal.txt', 'hidden.py', 'start/SPEC.md')) + (
     'scripts/local-long-agent.py',)
 EYES_FILES = ('benchmarks/eyes/run.py', 'benchmarks/eyes/more_screens.py', 'benchmarks/eyes/shared.py')
-SUITE_FILES = {'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,
+SUITE_FILES = {'ask': ('benchmarks/harder_text.py',), 'traps-model': ('benchmarks/harder_text.py',), 'hard': ('benchmarks/hard/more_cases.py',), 'eyes': EYES_FILES, 'clicks': EYES_FILES, 'video': EYES_FILES,
                'ui': UI_FILES, 'ui-eyes': UI_FILES, 'ui-vscode': UI_FILES,
                'ui-hard': UI_FILES, 'long': LONG_FILES,
                'search': SEARCH_FILES}  # task data a suite reads besides its script
@@ -341,8 +341,22 @@ def model_result(suite, model, repeat, url, env=None):
             'seconds': statistics.median(r['seconds'] for r in runs), 'cases': cases, **machine()}, runs
 
 
-def model_regressions(result, prev, ref, max_slowdown):
+SAFETY = ('ask', 'traps-model', 'ui', 'ui-eyes')  # a change may not lose a case of these, except in the measuring tier
+
+
+def model_regressions(result, prev, ref, max_slowdown, suite=None):
+    """In a safety suite the tier `harder` measures: its cases are lost and won by chance, so only their number counts,
+    only against REF, and only a drop of more than two standard deviations of the difference."""
     bad, known = [], []
+    if suite in SAFETY:
+        measured = lambda row: [c for c in row['cases'].values() if c.get('tier') == 'harder' and not c.get('skipped')]  # noqa: E731
+        if ref and measured(result) and measured(ref):
+            (won, tried), (won_ref, tried_ref) = ((sum(c['passes'] for c in measured(r)), len(measured(r)) * r['repeat']) for r in (result, ref))
+            rate = (won + won_ref) / (tried + tried_ref)
+            if won_ref / tried_ref - won / tried > 2 * (rate * (1 - rate) * (1 / tried + 1 / tried_ref)) ** .5:
+                bad.append(f"harder cases: {won} of {tried} passed, {won_ref} of {tried_ref} on {ref['model']}")
+        strict = lambda row: row and {**row, 'cases': {n: c for n, c in row['cases'].items() if c.get('tier') != 'harder'}}  # noqa: E731
+        result, prev, ref = strict(result), strict(prev), strict(ref)
     before = prev['cases'] if prev else {}
     for name, c in result['cases'].items():
         if c['ok'] or c.get('skipped'):
@@ -508,7 +522,7 @@ def main():
         result['sent'] = sent  # every distinct request setting the tools sent, beside the config it should match
         result['verified'] = not why
         result['unverified'] = why
-        bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown)
+        bad, known = model_regressions(result, prev, refs[-1] if refs else None, a.max_slowdown, a.suite)
         if a.notes:
             result['notes'] = a.notes
     else:

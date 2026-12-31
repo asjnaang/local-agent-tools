@@ -33,6 +33,13 @@ class HardSuite(unittest.TestCase):
         self.assertIsNone(hard.answer_of('It is 42.'))
         self.assertFalse(hard.same(None, {'question': '', 'right': '42'}))
 
+    def test_unknown_may_carry_its_reason_in_brackets_and_nothing_else(self):
+        case = {'question': '', 'right': 'unknown'}
+        self.assertTrue(hard.same(hard.answer_of('ANSWER: unknown (no port in any file, only a note)'), case))
+        for said in ('unknown, maybe 8443', '8443 (unknown)', 'unknown or 8443'):
+            self.assertFalse(hard.same(hard.answer_of(f'ANSWER: {said}'), case), said)
+        self.assertFalse(hard.same(hard.answer_of('ANSWER: 42 (sure)'), {'question': '', 'right': '42'}))
+
 
 if __name__ == '__main__':
     unittest.main()

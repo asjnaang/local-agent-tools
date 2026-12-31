@@ -304,6 +304,11 @@ if [[ "$LLM" == 1 ]]; then
     "$PY" "$ROOT/bin/install_llm.py" --check ${ARGS[@]+"${ARGS[@]}"} >/dev/null
     if "$PY" "$ROOT/bin/install_llm.py" ${ARGS[@]+"${ARGS[@]}"} >/dev/null; then say ok "On-device model runtime installed."
     else say note "The on-device model runtime did not install (the message above says why)." >&2; FAILED+=("on-device model runtime"); MODELS=0; fi
+elif [[ -x "${AGENTIC_LLM_HOME:-$HOME/.local/share/agentic-llm}/.venv/bin/python" ]]; then
+    OLD=$("$PY" -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1] + "/bin"); import python_floor
+print(len(python_floor.outdated(Path(sys.argv[2]) / ".venv", sys.argv[1] + "/requirements-llm.lock")))' \
+        "$ROOT" "${AGENTIC_LLM_HOME:-$HOME/.local/share/agentic-llm}" 2>/dev/null) || OLD=0
+    [[ "$OLD" == 0 ]] || say note "The on-device model runtime does not match this version (packages missing or different: $OLD). Set it right with: ./install.sh --llm"
 fi
 if [[ "$MODELS" == 1 ]]; then
     LLM_HOME="${AGENTIC_LLM_HOME:-$HOME/.local/share/agentic-llm}"

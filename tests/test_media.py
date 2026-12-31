@@ -290,6 +290,150 @@ class MediaCLI(unittest.TestCase):
                          env={'AGENTIC_VLM_PYTHON': str(self.folder / 'missing'), 'AGENTIC_EYES_PORT': '9'})['error']
         self.assertIn('AGENTIC_VLM_PYTHON', error)
 
+    def test_watch_clips_keep_the_movement_running_to_the_end_of_the_video(self):
+        # A clip shorter than a second was dropped even when it was the last one, so movement in
+        # the final stretch never reached the model. Events every 0.5 s from 2.5 to 22 in a
+        # 22.2 s video: the tail must be kept, no clip may run past `length`, and none may overlap.
+        sys.path.insert(0, str(ROOT / 'bin'))
+        from media_watch import clips
+        events = [round(2.5 + 0.5 * i, 2) for i in range(40)]  # 2.5 .. 22.0
+        spans = clips(events, 0, 22.2, 20)
+        self.assertTrue(all(any(x <= t <= y for x, y in spans) for t in events),
+                        f'movement not covered by {spans}')
+        self.assertTrue(all(y - x <= 20.01 for x, y in spans), f'clip longer than length: {spans}')
+        self.assertTrue(all(spans[i][1] <= spans[i + 1][0] for i in range(len(spans) - 1)),
+                        f'clips overlap: {spans}')
+
+    def moving_card(self, a, b, seconds=10, name='drag.mp4', caret=False):
+        """A card sliding linearly from x=60 to x=975 between seconds a and b, over a board of
+        four light columns. The columns sit close to the card's own grey level, so a slow drag
+        changes fewer pixels per sample than a drag over plain white — the case that used to read
+        as still when each sample was compared only with the one before it."""
+        if not shutil.which('ffmpeg'):
+            self.skipTest('ffmpeg not installed')
+        from PIL import ImageDraw
+        w, h, fps = 1280, 800, 10
+        proc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                                 '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-pix_fmt', 'yuv420p', '-crf', '18',
+                                 str(self.folder / name)], stdin=subprocess.PIPE)
+        for i in range(int(seconds * fps)):
+            t = i / fps
+            f = min(1.0, max(0.0, (t - a) / (b - a)))
+            x = 60 + (975 - 60) * f
+            im = Image.new('RGB', (w, h), 'white')
+            g = ImageDraw.Draw(im)
+            for c in range(4):
+                g.rectangle([40 + c * 305, 90, 325 + c * 305, 690], fill='#f3f4f6')
+            g.rectangle([x, 200, x + 240, 280], fill='#fde68a', outline='black')
+            if caret and int(t * 2) % 2:
+                g.rectangle([500, 400, 502, 424], fill='black')
+            proc.stdin.write(im.tobytes())
+        proc.stdin.close()
+        self.assertEqual(proc.wait(), 0)
+        return self.folder / name
+
+    def test_watch_covers_a_slow_movement_from_before_it_starts(self):
+        # A card dragged from second 3 to 6: clips used to start at the settled change (~5 s),
+        # so the model never saw where the card came from. The clip must cover the whole movement.
+        video = self.moving_card(3, 6)
+        url, _ = self.vision_server('The card moved right.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What moved?', env=env)
+        (span,) = result['answers']
+        self.assertLessEqual(span['start'], 2.5)  # lead-in before the first moving frame (~3 s)
+        self.assertGreaterEqual(span['end'], 8.5)  # tail after the last moving frame (~6 s)
+        # --start must not shift the clip away from the movement
+        result = self.cli('watch', video, 'What moved?', '--start', '2', env=env)
+        (span,) = result['answers']
+        self.assertLessEqual(span['start'], 2.5)
+        self.assertGreaterEqual(span['end'], 8.5)
+
+    def test_watch_covers_a_drag_slower_than_one_change_per_sample(self):
+        # Dragged over 24 s the card moves less than min_change between two samples half a second
+        # apart, so comparing each sample only with the one before it read the whole drag as still
+        # and cut it. Movement is measured against the last still picture instead, so the clips
+        # must cover the drag from before it starts to after it ends, with no gap in the middle.
+        video = self.moving_card(3, 27, seconds=34)
+        url, _ = self.vision_server('The card moved right.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What moved?', env=env)
+        spans = [(a['start'], a['end']) for a in result['answers']]
+        uncovered = [t for t in (3 + 0.5 * i for i in range(49))  # 3.0 .. 27.0
+                     if not any(x <= t <= y for x, y in spans)]
+        self.assertEqual(uncovered, [], f'movement not covered by {spans}')
+        self.assertLessEqual(spans[0][0], 2.5)  # the first clip starts before the drag begins
+
+    def watch_spans(self, video, *options):
+        url, _ = self.vision_server('Something moved.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What moved?', *options, env=env)
+        self.assertNotIn('failed_clips', result)
+        return [(a['start'], a['end']) for a in result['answers']]
+
+    def test_watch_does_not_take_a_blinking_caret_for_movement(self):
+        video = self.moving_card(98, 99, seconds=30, caret=True)  # the card never moves
+        self.assertEqual(self.watch_spans(video), [(0, 20)])  # the one clip every still video gets
+
+    def test_watch_survives_an_end_just_after_a_full_clip(self):
+        # Movement to the very end fills one 20 s clip and leaves a last one too short to hold a
+        # frame: 0.003 s rounded to an empty clip and stopped the whole command, 0.1 s failed alone.
+        video = self.moving_card(-1, 24, seconds=24)
+        for end in ('20.003', '20.1'):
+            with self.subTest(end=end):
+                self.assertEqual(self.watch_spans(video, '--end', end), [(0, 20)])
+
+    def test_watch_stays_inside_a_window_and_continues_a_long_drag_in_short_clips(self):
+        video = self.moving_card(3, 12, seconds=16)
+        for options, begin, stop, longest in ((('--start', '2', '--end', '14'), 2, 14, 20), (('--clip', '5'), 0, 16, 5)):
+            with self.subTest(options=options):
+                spans = self.watch_spans(video, *options)
+                self.assertTrue(all(begin <= a < b <= stop and b - a <= longest for a, b in spans), spans)
+                self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), f'clips overlap: {spans}')
+                missed = [3 + i / 2 for i in range(19) if not any(a <= 3 + i / 2 <= b for a, b in spans)]
+                self.assertEqual(missed, [], f'movement not covered by {spans}')
+
+    def spinner_board(self, at, seconds=30, name='spinner.mp4'):
+        """A board with a click at second `at` and a 50 px spinner turning in the corner for the
+        whole video. The spinner changes the picture by more than the motion floor between every
+        two samples, yet it never goes anywhere new: it keeps showing pictures it has already
+        shown."""
+        if not shutil.which('ffmpeg'):
+            self.skipTest('ffmpeg not installed')
+        from PIL import ImageDraw
+        w, h, fps = 1280, 800, 10
+        proc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                                 '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-pix_fmt', 'yuv420p', '-crf', '18',
+                                 str(self.folder / name)], stdin=subprocess.PIPE)
+        for i in range(int(seconds * fps)):
+            t = i / fps
+            im = Image.new('RGB', (w, h), 'white')
+            g = ImageDraw.Draw(im)
+            for c in range(4):
+                g.rectangle([40 + c * 305, 90, 325 + c * 305, 690], fill='#f3f4f6')
+            if t >= at:
+                g.rectangle([400, 300, 800, 500], fill='#2563eb')
+            r = t * 300 % 360
+            g.arc([1150, 20, 1200, 70], r, r + 100, fill='#2563eb', width=8)
+            proc.stdin.write(im.tobytes())
+        proc.stdin.close()
+        self.assertEqual(proc.wait(), 0)
+        return self.folder / name
+
+    def test_watch_ends_a_movement_when_a_spinner_keeps_turning(self):
+        # A 50 px spinner turning in place changes the picture by more than the motion floor
+        # between every two samples, so the still picture never updated after the click and every
+        # later sample read as movement: watch sent the whole video to the model. The spinner
+        # keeps showing pictures it has already shown; that repeat ends the movement, while the
+        # click itself stays covered.
+        video = self.spinner_board(5)
+        url, _ = self.vision_server('A dialog opened.')
+        env = {'AGENTIC_EYES_URL': url, 'AGENTIC_VLM_PYTHON': '/nonexistent'}
+        result = self.cli('watch', video, 'What changed?', env=env)
+        spans = [(a['start'], a['end']) for a in result['answers']]
+        watched = sum(b - a for a, b in spans)
+        self.assertLess(watched, 20, f'the spinner stretched the watch to {watched:.0f}s of 30s: {spans}')
+        self.assertTrue(any(x <= 5.5 <= y for x, y in spans), f'the click is not covered: {spans}')
+
     def test_multiclip_watch_keeps_order_and_counts_quiet_clips(self):
         video = self.recording('AAAAAABBBBBBCCCCCCDDDDDD')
         package = self.folder / 'mlx_vlm'

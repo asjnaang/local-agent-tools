@@ -33,6 +33,9 @@ or `cliclick`. Do not register a second computer-use MCP next to `cua-driver`.
 5. Verify the user's postcondition from a fresh tree, saved PNG, or files.
    Continue the task from that state.
 
+Ask before a click that sends, buys, deletes, installs or grants a permission,
+unless the user's request named that very step.
+
 Foreground only if the user allows the window to come forward.
 
 CLI: `computer-use doctor` (also `status`, `connect`, `call`, `wait-unlock`,

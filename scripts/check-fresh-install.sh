@@ -31,8 +31,8 @@ printf '# My Claude rules\nKeep this line.\n' > "$T/.claude/CLAUDE.md"
 printf '# Codex rules\r\nWindows line endings.\r\n' > "$T/.codex/AGENTS.md"
 mkdir -p "$T/.agents/skills/my-own-skill"; echo "mine" > "$T/.agents/skills/my-own-skill/SKILL.md"
 # A user's own byte-identical copy of a pack file, and a foreign login agent under our label: both must survive.
-mkdir -p "$T/.agents/skills/changelog" "$T/Library/LaunchAgents"
-cp "$ROOT/skills/changelog/changelog_render.py" "$T/.agents/skills/changelog/changelog_render.py"
+mkdir -p "$T/.agents/skills/leak-check" "$T/Library/LaunchAgents"
+cp "$ROOT/skills/leak-check/SKILL.md" "$T/.agents/skills/leak-check/SKILL.md"
 printf '<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>com.local.agentic-ready</string><key>ProgramArguments</key><array><string>/opt/other/tool</string></array></dict></plist>\n' \
     > "$T/Library/LaunchAgents/com.local.agentic-ready.plist"
 before="$(cd "$T" && find . -type f -exec shasum {} + | sort)"
@@ -75,7 +75,7 @@ grep -q '^Removed local-agent-tools: ' "$T/uninstall.log" || { cat "$T/uninstall
 [[ ! -e "$T/.agents/skills/local-agent-tools" ]] || fail "skill left behind"
 [[ ! -e "$T/.local/share/agentic-searxng" ]] || fail "web search left behind"
 for f in .claude/CLAUDE.md .codex/AGENTS.md .agents/skills/my-own-skill/SKILL.md \
-         .agents/skills/changelog/changelog_render.py Library/LaunchAgents/com.local.agentic-ready.plist; do
+         .agents/skills/leak-check/SKILL.md Library/LaunchAgents/com.local.agentic-ready.plist; do
     after_line="$(cd "$T" && shasum "./$f")"
     grep -qF "$after_line" <<<"$before" || fail "$f not restored byte for byte"
 done

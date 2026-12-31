@@ -17,6 +17,7 @@ import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -369,7 +370,9 @@ class MacFailureTests(unittest.TestCase):
 
     def driver(self, *replies):
         mod = self.load()
-        mod.time.sleep = lambda seconds: None
+        patch = mock.patch.object(mod.time, 'sleep', lambda seconds: None)  # the real, shared time module: put it back
+        patch.start()
+        self.addCleanup(patch.stop)
         drv = mod.Mac.__new__(mod.Mac)
         drv.session, sent, left = 's', [], list(replies)
 

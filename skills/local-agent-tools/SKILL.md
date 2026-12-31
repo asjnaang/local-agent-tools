@@ -14,7 +14,8 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
    `agentic-code symbol NAME PATH` or `agentic-code outline FILE` instead of
    whole-file reads; code you can describe but not name: `agentic-code search "what it does" PATH`; "who calls X / where is X defined": `agentic-code refs X PATH` (a distinctive name: `rg -n -w X`); a large, conflicted or CRLF diff: `agentic-code diff`. Run tests, builds and log producers through
    `agentic-run -- CMD`: full output stays on disk, the summary keeps the exit
-   status, error lines and tail. Do not hide failures behind output filters.
+   status, error lines and tail. Do not pipe it: its first line has the status and log
+   path; `rg` the log for more. Pipeline: `agentic-run -- bash -c 'set -o pipefail; A | B'`.
 2. Choose just the relevant workflow below; load one recipe for the task.
    A command missing or failing: `agentic-ready` checks the install
    (`--repair` fixes stale or broken files). Gaps you hit go in a field report via
@@ -24,7 +25,7 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
    (also `json`, `ocr`, `video`, `structural`, `desktop`). List defaults to five
    summaries; `show TOOL_ID` returns one recipe and its `requires` names.
    `doctor --profile PROFILE` checks those executables without starting tools or models.
-3. For media, run `~/.local/bin/agentic-media doctor` once per environment if
+3. `M` is `~/.local/bin/agentic-media` (type it out). For media, run `M doctor` once per environment if
    readiness is unknown. Missing optional tools do not justify installing them
    or starting a model. If the CLI is absent, report it and use available local
    tools; installation instructions belong in the project README.
@@ -57,18 +58,16 @@ priority over smaller output; preserve errors, coverage and truncation warnings.
 | Will a long context fit in local GPU memory? | `agentic-llm doctor --context N [--model ID]`; see [local-llm](../local-llm/SKILL.md). |
 | Before a commit, push or release; leaked personal or machine details | Read [leak-check](../leak-check/SKILL.md): `agentic-leaks install-hooks` once per repo; `agentic-leaks --history` before a push. |
 | Start of work with several steps | `agentic-usage lessons`: mistakes agents keep making on this machine, a few lines. |
-| Remove or replace a name or private detail in files, scans or history; is it really gone? | Read [privacy-cleanup](../privacy-cleanup/SKILL.md): `M find-all`, `M redact`. |
+| Remove or replace a name or private detail in files, scans or history; is it really gone? | `M find-all PATH --terms-file FILE` and `M redact FILE NEW --terms-file FILE`; see [leak-check](../leak-check/SKILL.md) › Files it cannot read. |
 | Session retro, token review or self-check | Read [token-retro](../token-retro/SKILL.md): `agentic-usage retro --harness H --cwd "$PWD" --save`. |
 | Apple Foundation Models or local semantic inference | Read [intelligence](references/intelligence.md): readiness, explicit on-device selection and evaluated alternatives. |
 | A long job for a local model (fix, build or convert something over many steps), or which local model suits which job | Read [local-llm](../local-llm/SKILL.md) › Which model for which job: `agentic-long` works on a copy until your check passes. |
-| A second look at a branch, plan or claim before you trust it | `agentic-challenge --range BASE..HEAD` (or `--plan FILE`, `--claim TEXT --source FILE`; `--request FILE` with what was asked): the local model tries to break it; open every cited line. |
+| A second look at a branch, plan or claim before you trust it | `agentic-challenge --range BASE..HEAD` (or `--plan FILE`, `--claim TEXT --source FILE`; `--request FILE` with what was asked, `--time-limit MINUTES` to stop and still report): the local model tries to break it; open every cited line. |
 | Local mlx-lm compact, classify, extract, rewrite | Read [local-compact](../local-compact/SKILL.md) or [local-llm](../local-llm/SKILL.md). |
-| Compare compact quality across models or agents | Read [local-compact-test](../local-compact-test/SKILL.md); inspect saved fixture scores and source artifacts. |
+| Compare compact quality across models or agents | Read `~/.local/share/agentic-llm/benchmarks/compact/cases/README.md` (`benchmarks/compact/cases/README.md` in a checkout); inspect saved fixture scores and source artifacts. |
 | Screen recording or other video, any length | Read [image workflow](../image-efficient/SKILL.md) step 4: `agentic-media frames` for an overview sheet, `index` + `search` to find moments by on-screen words, `--start/--end` to zoom. |
-| Make a captioned walkthrough video of a local web UI (demo, onboarding, change evidence) | Read [make-demo-video](../make-demo-video/SKILL.md): tour file, dry run at 10×, background take, `assemble.py`, `qa_frames.py`; read one contact sheet. |
 | Audio/video metadata or other installed media utilities | Read [media tools](references/media.md); preserve originals and sample relevant intervals. |
 | Create/edit PDF, document, spreadsheet or slides | Discover the installed artifact skill for that format; it owns rendering/layout verification. This router does not replace it. |
-| `changelog.json`, `CHANGELOG.md`, version sync, or `history/*.gz` | Read [changelog](../changelog/SKILL.md) and run `agentic-changelog` from the project root. |
 
 Tools are optional unless the selected task requires them. Reuse project-local
 dependencies first; `doctor` covers PATH and this pack's managed profiles, not

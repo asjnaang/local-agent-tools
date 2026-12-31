@@ -34,6 +34,12 @@ class InstallTests(unittest.TestCase):
                 patch.object(installer, 'build_runtime', side_effect=self.build):
             installer.main()
 
+    def test_a_skill_that_uses_the_media_shorthand_defines_it(self):
+        users = {path: text for path in (ROOT / 'skills').glob('*/SKILL.md') if re.search(r'`M [a-z]', text := path.read_text())}
+        self.assertIn(ROOT / 'skills/local-agent-tools/SKILL.md', users)
+        self.assertEqual([path.parent.name for path, text in users.items()
+                          if not re.search(r'agentic-media` \(`M`\)|`M` is `~/\.local/bin/agentic-media`', text)], [])
+
     def test_every_skill_is_mirrored_only_into_present_harnesses(self):
         (self.home / '.claude').mkdir()
         self.run_install()
@@ -42,7 +48,6 @@ class InstallTests(unittest.TestCase):
             self.assertEqual((mirror / name / 'SKILL.md').read_text(), (self.skills / name / 'SKILL.md').read_text())
         # Relative links from the entry skill must resolve inside the mirror too.
         self.assertTrue((mirror / 'local-agent-tools/references/code.md').is_file())
-        self.assertTrue((mirror / 'local-compact-test/cases/README.md').is_file())
         # Every skill another installed skill links to must be installed too.
         for name in installer.SKILLS:
             for link in re.findall(r'\]\((\.\./[^)#\s]+)', (mirror / name / 'SKILL.md').read_text()):
@@ -97,28 +102,11 @@ class InstallTests(unittest.TestCase):
         self.assertIn('name: local-agent-tools', entry.read_text())
         self.assertTrue((self.skills / 'local-llm/SKILL.md').is_file())
         self.assertTrue((self.skills / 'local-compact/SKILL.md').is_file())
-        self.assertTrue((self.skills / 'local-compact-test/SKILL.md').is_file())
-        self.assertTrue((self.skills / 'local-compact-test/cases/cases.json').is_file())
-        self.assertIn('name: changelog', (self.skills / 'changelog/SKILL.md').read_text())
-        self.assertTrue((self.skills / 'changelog/changelog.py').is_file())
-        self.assertTrue((self.skills / 'changelog/changelog_render.py').is_file())
-        self.assertTrue((self.skills / 'changelog/changelog_history.py').is_file())
-        self.assertTrue(os.access(self.bin / 'agentic-changelog', os.X_OK))
-        help_text = subprocess.run([str(self.bin / 'agentic-changelog'), '--help'],
-                                   capture_output=True, text=True)
-        self.assertEqual(help_text.returncode, 0, help_text.stderr)
-        self.assertIn('rotate', help_text.stdout)
         self.assertTrue((self.skills / 'computer-use/SKILL.md').is_file())
         self.assertIn('cua-driver', (self.skills / 'computer-use/SKILL.md').read_text())
         self.assertTrue(os.access(self.bin / 'computer-use', os.X_OK))
         self.assertIn('name: token-retro', (self.skills / 'token-retro/SKILL.md').read_text())
-        demo = self.skills / 'make-demo-video'
-        self.assertIn('name: make-demo-video', (demo / 'SKILL.md').read_text())
-        for part in ('scripts/demo-engine.cjs', 'scripts/assemble.py', 'scripts/qa_frames.py',
-                     'references/pipeline.md', 'examples/datasette/tour.cjs'):
-            self.assertTrue((demo / part).is_file(), part)
         self.assertTrue((self.skills / 'leak-check' / 'SKILL.md').is_file())
-        self.assertTrue((self.skills / 'privacy-cleanup' / 'SKILL.md').is_file())
         for command in ('agentic-run', 'agentic-code', 'agentic-usage', 'agentic-leaks', 'agentic-rules-bench',
                         'agentic-scout'):
             self.assertTrue(os.access(self.bin / command, os.X_OK), command)
@@ -189,18 +177,40 @@ class InstallTests(unittest.TestCase):
             self.run_install('--check')
         self.assertTrue(target.is_symlink())
 
+    def test_an_update_removes_skills_and_commands_no_longer_shipped_but_no_user_file(self):
+        self.run_install()
+        retired = [self.skills / 'old-skill/SKILL.md', self.skills / 'old-skill/scripts/run.py', self.bin / 'agentic-old']
+        edited = self.skills / 'other-old-skill/SKILL.md'
+        manifest = json.loads((self.runtime / 'installed-files.json').read_text())
+        for path in [*retired, edited]:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('shipped')
+            manifest[str(path)] = installer.sha(b'shipped')
+        cache = self.skills / 'old-skill/scripts/__pycache__'  # Python leaves this when the script runs
+        cache.mkdir()
+        (cache / 'run.cpython-313.pyc').write_bytes(b'compiled')
+        (self.runtime / 'installed-files.json').write_text(json.dumps(manifest))
+        edited.write_text('my change')
+        mine = self.bin / 'my-tool'
+        mine.write_text('mine')
+        self.run_install()
+        self.assertEqual([path for path in retired if path.exists()], [])
+        self.assertFalse((self.skills / 'old-skill').exists())
+        self.assertEqual((edited.read_text(), mine.read_text()), ('my change', 'mine'))
+        self.assertTrue((self.bin / 'agentic-media').is_file())
+
     def test_a_skill_folder_linked_to_the_users_copy_is_left_alone_and_the_rest_installs(self):
-        # The owner keeps make-demo-video in a private repo and links it in; an install must neither
+        # A user may keep a skill such as computer-use in their own repo and links it in; an install must neither
         # stop at that link nor write or prune through it.
         import io, shutil
         from contextlib import redirect_stderr
         (self.home / '.claude').mkdir()
         self.run_install()
         for skills in (self.skills, self.home / '.claude/skills'):
-            private = self.home / 'private' / skills.parent.name / 'make-demo-video'
-            shutil.copytree(skills / 'make-demo-video', private)  # identical, as on the owner's machine
-            shutil.rmtree(skills / 'make-demo-video')
-            (skills / 'make-demo-video').symlink_to(private, target_is_directory=True)
+            private = self.home / 'private' / skills.parent.name / 'computer-use'
+            shutil.copytree(skills / 'computer-use', private)  # identical, as right after an install
+            shutil.rmtree(skills / 'computer-use')
+            (skills / 'computer-use').symlink_to(private, target_is_directory=True)
         before = {p: p.read_bytes() for p in (self.home / 'private').rglob('*') if p.is_file()}
         stale = self.skills / 'pdf-efficient/SKILL.md'
         stale.write_bytes(stale.read_bytes().replace(b'pdf', b'PDF', 1))  # an outdated managed copy
@@ -210,12 +220,12 @@ class InstallTests(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             self.run_install()
-        self.assertIn('make-demo-video', err.getvalue())  # said, not silent
+        self.assertIn('computer-use', err.getvalue())  # said, not silent
         self.assertEqual(stale.read_bytes(), (ROOT / 'skills/pdf-efficient/SKILL.md').read_bytes())
-        self.assertTrue((self.skills / 'make-demo-video').is_symlink())
+        self.assertTrue((self.skills / 'computer-use').is_symlink())
         self.assertEqual({p: p.read_bytes() for p in (self.home / 'private').rglob('*') if p.is_file()}, before)
         manifest = json.loads((self.runtime / 'installed-files.json').read_text())
-        self.assertFalse([k for k in manifest if '/make-demo-video/' in k])  # never claimed, never uninstalled
+        self.assertFalse([k for k in manifest if '/computer-use/' in k])  # never claimed, never uninstalled
 
     def test_agent_setup_and_agent_usage_launchers_install_with_templates(self):
         self.run_install()

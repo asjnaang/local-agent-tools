@@ -27,6 +27,7 @@ compare screenshot sizes; each verdict needs two runs per side. Exit 1 when any 
 Starts nothing that outlives the run.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -101,7 +102,13 @@ def missing(driver):
     if sys.platform != 'darwin':
         return 'needs macOS'
     if driver == 'mac':
-        return None if shutil.which('cua-driver') else 'cua-driver not installed'
+        if not shutil.which('cua-driver'):
+            return 'cua-driver not installed'
+        try:
+            said = subprocess.run(['cua-driver', 'status'], capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return 'cua-driver does not answer'
+        return 'cua-driver is not running (open -n -g -a CuaDriver --args serve)' if 'not running' in said.stdout + said.stderr else None
     if driver == 'vscode':
         if not os.access(AGENT_BROWSER, os.X_OK):
             return 'agent-browser not installed (--profile browser)'
@@ -130,7 +137,8 @@ def agent(argv, scenario, folder, timeout=TASK_SECONDS):
 
 
 def web_case(task, work, args):
-    folder = work / 'web'
+    folder = work / 'web' / re.sub(r'\W+', '-', task['name'])  # its own: several web tasks run at a time
+    folder.mkdir(parents=True, exist_ok=True)
     page = task.get('page', 'fixture')
     fixture.reset(folder, {**fixture.PAGES[page], **task.get('start', {})})
     server, url = fixture.serve(folder, page=page)
@@ -142,7 +150,7 @@ def web_case(task, work, args):
             scenario['report'] = True
         if task.get('steps'):  # the shortest way is long, so 12 steps would leave no room to look around
             scenario['steps'] = task['steps']
-        argv = [WEB_AGENT, '--url', url, '--max-steps', args.max_steps, '--session', f'ui-suite-{os.getpid()}']
+        argv = [WEB_AGENT, '--url', url, '--max-steps', args.max_steps, '--session', f'ui-suite-{os.getpid()}-{folder.name[-24:]}']
         result = agent(argv + (['--eyes'] if args.eyes else []), scenario, folder)
     finally:
         server.shutdown()
@@ -359,6 +367,7 @@ class Stopping:
         self.server.stop()
 
 
+AT_ONCE = 3
 RUNNERS = {'web': web_case, 'mac': mac_case, 'vscode': vscode_case}
 
 
@@ -390,6 +399,8 @@ def main():
         for name in ('web', 'mac'):
             (work / name).mkdir()
         live.phase_start('ui', [t['name'] for t in tasks])
+        pool = ThreadPoolExecutor(AT_ONCE)  # web tasks have their own page, state and browser session; apps share the screen
+        started = {t['name']: pool.submit(web_case, t, work, args) for t in tasks if t['driver'] == 'web' and not missing('web')}
         for task in tasks:
             head = {'name': task['name'], 'tier': task['tier'], 'kind': task['driver']}
             reason = missing(task['driver'])
@@ -398,7 +409,7 @@ def main():
             if reason:
                 rows.append({**head, 'ok': False, 'skipped': reason})
             else:
-                r = RUNNERS[task['driver']](task, work, args)
+                r = started[task['name']].result() if task['name'] in started else RUNNERS[task['driver']](task, work, args)
                 if r.get('verdict') != 'PASS' and screen_locked(r):
                     r = {'verdict': 'SKIP', 'evidence': 'the screen was locked: macOS refuses UI input, so the '
                                                          'model was never tested (unlock it and rerun)'}

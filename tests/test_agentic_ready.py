@@ -92,6 +92,31 @@ class ReadyTests(unittest.TestCase):
         rows = {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}
         self.assertTrue(rows['tools current']['ok'])
 
+    def test_a_model_runtime_behind_its_lock_is_a_tip_and_not_a_failure(self):
+        src, llm = self.home / 'repo', self.home / '.local/share/agentic-llm'
+        (src / 'bin').mkdir(parents=True)
+        (src / 'bin/install_runtime.py').write_text('# installer\n')
+        (src / 'requirements-llm.lock').write_text('mlx-lm==2.0 \\\n    --hash=sha256:0\nnumpy==1.5 ; sys_platform == "darwin" \\\n'
+                                                   '    --hash=sha256:0\nnew-one==1.0\n')
+        runtime = self.home / '.local/share/agentic-media'
+        (runtime / 'bin').mkdir(parents=True)
+        (runtime / 'installed-files.json').write_text('{}')
+        (runtime / 'source-repo').write_text(str(src))
+        row = lambda: {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}.get('model runtime current')
+        self.assertIsNone(row())  # no model runtime: nothing to say
+        packages = llm / '.venv/lib/python3.13/site-packages'
+        packages.mkdir(parents=True)
+        (llm / '.venv/bin').mkdir()
+        (llm / '.venv/bin/python').write_text('')
+        self.assertIn('(mlx-lm, new-one)', row()['detail'])  # an install that was stopped: no packages yet
+        for name in ('mlx_lm-1.9', 'numpy-1.5', 'added_by_hand-1.0', 'new_one-1.0'):
+            (packages / f'{name}.dist-info').mkdir()
+        self.assertEqual((row()['ok'], row()['status']), (True, 'optional'))
+        self.assertIn('(mlx-lm)', row()['detail'])
+        self.assertIn('./install.sh --llm', row()['detail'])
+        (packages / 'mlx_lm-1.9.dist-info').rename(packages / 'mlx_lm-2.0.dist-info')
+        self.assertEqual((row()['status'], row()['detail']), ('ready', ''))
+
     def test_legacy_scheduled_check_cannot_repair_or_install_a_login_agent(self):
         result = self.run_ready('--repair', '--notify')
         self.assertEqual(result.returncode, 1)

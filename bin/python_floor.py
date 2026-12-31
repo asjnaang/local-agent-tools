@@ -6,6 +6,7 @@ It restarts the program on a newer Python, or says in one line what to do. Keep 
 and of every file that calls ensure(), readable by Python 3.9: that Python has to parse it first.
 """
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -110,3 +111,15 @@ def build_env(venv, locks):
     staged.rename(venv)
     shutil.rmtree(old, ignore_errors=True)
     print(f'Moved {venv.parent.name} to Python 3.13. If a server from it is running, restart it.')
+
+
+def outdated(venv, lock):
+    """The packages the lock pins that venv lacks or has in another version. Read from the folder names, so it starts
+    nothing. A pin for other machines only (`; sys_platform == ...`) may be missing."""
+    def plain(name):
+        return re.sub('[-_.]+', '-', name).lower()
+    folders = [folder.name[:-len('.dist-info')].rpartition('-') for folder in venv.glob('lib/python3*/site-packages/*.dist-info')]
+    found = {plain(name): version for name, _, version in folders}
+    with open(str(lock)) as stream:
+        pins = re.findall(r'^([\w.-]+)(?:\[[^\]]*\])?==([^\s;\\]+)[ \t]*(;?)', stream.read(), re.M)
+    return sorted(plain(name) for name, version, marker in pins if found.get(plain(name), version if marker else None) != version)

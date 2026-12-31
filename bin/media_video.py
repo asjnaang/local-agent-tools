@@ -18,6 +18,10 @@ from media_images import sheet_images
 SIGNATURE_WIDTH = 384  # wide enough that a changed line of text registers, small enough to compare fast
 VIDEO_SUFFIXES = {'.mov', '.mp4', '.m4v', '.mkv', '.webm', '.avi'}
 PIXEL_DELTA = 24       # gray-level change that counts, above video compression noise
+MOTION_FLOOR = 0.0005  # below this the picture counts as unchanged between samples; a slow drag
+                       # moves by less than min_change per sample but never by less than this
+MOTION_PERIOD = 12     # samples back a picture turning in place (a spinner) repeats itself;
+                       # 12 samples at 2 fps is 6 s, several turns of a fast spinner
 
 
 def _tool(name):
@@ -53,13 +57,18 @@ def changed_fraction(a, b):
     return sum(hist[PIXEL_DELTA + 1:]) / (a.width * a.height)
 
 
-def select_screens(path, fps, min_change, height, window=()):
+def select_screens(path, fps, min_change, height, window=(), spans=False):
     """Find distinct, settled screens in one streaming pass.
 
     Returns (screens, repeats, samples, overflow): screens are (sample index, change score) in
     order, repeats are (sample index, index into screens) for returns to an earlier screen.
     A changed frame only counts once the next sample matches it, so mid-transition frames,
     animations and half-drawn pages are skipped.
+
+    With spans=True, also returns motion spans as (first sample, last sample) pairs of runs of
+    consecutive samples that differ from each other; slow movement is one run from its first to
+    its last moving frame, while instant changes stay a single sample and still stretches stay
+    empty. The screens and repeats above are unaffected.
     """
     # Every frame is decoded: `-skip_frame noref` was ~25% faster, but most frames of a real recording
     # are B-frames, and a screen shown on one for a second was never seen.
@@ -71,6 +80,16 @@ def select_screens(path, fps, min_change, height, window=()):
     current = None   # index into screens of the screen on display now
     pending = None   # (sample, frame, score, earlier screen or None) waiting to prove it is settled
     n, overflow = 0, False
+    # Movement is measured against the last still picture, not the sample just before, so a slow
+    # drag's small steps add up instead of each reading as still. A span starts at the still
+    # picture's sample: that is when the picture stopped being true, not when the accumulated sum
+    # passed the threshold. The still picture follows the screen — once the picture stops changing
+    # it becomes the new still picture, and the movement has ended. A picture turning in place,
+    # like a spinner, never stops changing sample to sample, but it repeats a picture from a few
+    # seconds back; that repeat is what ends the movement, dated to the last sample that went
+    # somewhere new rather than to the sample that noticed.
+    motion, still_at, anchor, previous = [], 0, None, None  # (first, last) sample of each movement
+    recent = {}  # sample -> picture, for the last MOTION_PERIOD samples
 
     def confirm(candidate):
         nonlocal current
@@ -90,6 +109,31 @@ def select_screens(path, fps, min_change, height, window=()):
             if len(raw) < size:
                 break
             frame = Image.frombytes('L', (SIGNATURE_WIDTH, height), raw)
+            if spans:
+                if previous is None:
+                    anchor, previous = frame, frame
+                else:
+                    recent[n] = frame
+                    for old in [s for s in recent if s < n - MOTION_PERIOD]:
+                        del recent[old]
+                    # A picture turning in place never stops changing sample to sample, but a few
+                    # seconds later it shows a picture it has already shown: a drag is somewhere
+                    # else by then, a spinner is not. The repeat ends the movement, dated back to
+                    # the last sample that went somewhere new.
+                    turning = any(changed_fraction(frame, old) <= MOTION_FLOOR
+                                  for s, old in recent.items() if s < n)
+                    if changed_fraction(frame, previous) <= MOTION_FLOOR or turning:
+                        # The picture stopped going anywhere new: this is the new still picture,
+                        # and any movement has ended.
+                        anchor, still_at = frame, n
+                    elif changed_fraction(frame, anchor) > min_change:
+                        # The picture is changing and has moved away from the last still one: this is
+                        # movement, and it began at still_at, when that picture stopped being true.
+                        if motion and motion[-1][1] >= n - 3:
+                            motion[-1][1] = n  # a short pause inside the movement keeps it one run
+                        else:
+                            motion.append([still_at, n])
+                previous = frame
             if pending is not None:
                 settled = changed_fraction(frame, pending[1]) <= min_change
                 if settled:
@@ -120,7 +164,8 @@ def select_screens(path, fps, min_change, height, window=()):
         proc.wait()
     if n == 0:
         raise RuntimeError('ffmpeg produced no frames: ' + err.strip()[-300:])
-    return screens, repeats, n, overflow
+    return (screens, repeats, n, overflow, [tuple(m) for m in motion]) if spans \
+        else (screens, repeats, n, overflow)
 
 
 def budget(screens, repeats, max_frames):
