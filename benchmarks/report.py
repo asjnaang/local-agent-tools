@@ -98,6 +98,16 @@ def roster_picks(ram):
         return {}
 
 
+def in_use(servers, measured):
+    """The model this machine really runs: the first served one with saved runs. While its server is off, the one the last
+    report found; None without either, and the roster's pick for this memory stands in."""
+    try:
+        last = json.loads((HISTORY / 'report.json').read_text()).get('running')
+    except (OSError, ValueError, AttributeError):
+        last = None
+    return next((m for s in servers for m in s['models'] if m in measured), last if last in measured else None)
+
+
 def plural(n, word):
     return f'{n} {word}' + ('' if n == 1 else 's')
 
@@ -132,7 +142,7 @@ def checkup_suggestions():
              x.get('do') or '') for x in found if x.get('title')]
 
 
-def suggest(hw, sw, latest, picks, commit, views=None):
+def suggest(hw, sw, latest, picks, commit, views=None, running=None):
     """Ranked suggestions: (priority, title, because, command). Lower priority comes first."""
     out = []
     served = [m for s in sw['servers'] for m in s['models']]
@@ -199,7 +209,7 @@ def suggest(hw, sw, latest, picks, commit, views=None):
             out.append((4, f'{plural(len(bad), "trap case")} still fail',
                         ', '.join(bad[:6]) + '. These are the next tool fixes to look at.',
                         'python3 benchmarks/traps/run.py --verbose'))
-    agent = picks.get('agent', {}).get('recommended')
+    agent = running or picks.get('agent', {}).get('recommended')
     if not sw['servers'] and agent:  # no agent pick: this memory runs no local model
         out.append((5, 'Start a local model server before the next model suite',
                     'Nothing answered on the usual ports (8080, 1234, 11434, 8888) when this page was written. '
@@ -210,7 +220,7 @@ def suggest(hw, sw, latest, picks, commit, views=None):
                     f'{hw["ram_gb"]} GB of memory fits it; the server now lists: ' + ', '.join(served[:3]),
                     f'python3 benchmarks/record.py ui --model <served id> --repeat 2 --runtime "<flags>"'))
     note = picks.get('agent', {}).get('note')
-    if note:
+    if note and not running:
         out.append((6, 'UI agents will use the smaller text model', note, ''))
     ui = latest.get('ui')
     if not ui and sw['drivers'].get('agent-browser'):
@@ -539,12 +549,22 @@ def latest_config(rows):
     return sorted((r for r in rows if cfg(r) == last), key=lambda r: r['i'])
 
 
-def verdict(suite, rows, default, candidate):
+def same_tests():
+    """{(suite, suite_hash, prompt): (suite_hash, prompt, why)} from same-tests.json beside the saved runs: test versions a person
+    compared and found equal for the scores, such as a scorer edit no case reaches. Without an entry other versions never compare."""
+    try:
+        return {(e['suite'], *e['from']): (*e['to'], e['why']) for e in json.loads((HISTORY / 'same-tests.json').read_text())}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def verdict(suite, rows, default, candidate, same=None):
     """Can candidate replace default on this suite? Only runs on the same suite and prompt compare."""
     keys = {}
     for r in rows:
         if r['model'] in (default, candidate):
-            keys.setdefault((r['suite_hash'], r['prompt']), {}).setdefault(r['model'], []).append(r)
+            keys.setdefault((same or {}).get((suite, r['suite_hash'], r['prompt']), (r['suite_hash'], r['prompt']))[:2],
+                            {}).setdefault(r['model'], []).append(r)
     matched = [(k, v) for k, v in keys.items() if default in v and candidate in v]
     if not matched:
         return {'suite': suite, 'verdict': 'not comparable', 'tone': 'muted',
@@ -582,6 +602,9 @@ def verdict(suite, rows, default, candidate):
                    + ('' if better or ratio is None or ratio >= 1 else
                       f' (needs {int((1 - FASTER) * 100)} % and more than the {spread:g} s spread)' if spread is not None
                       else ' (needs two saved runs per side to measure the spread)')})
+    joined = {same[k][2] for r in d + c if (k := (suite, r['suite_hash'], r['prompt'])) in (same or {})}
+    if joined:
+        checks.append({'ok': True, 'label': 'Test versions checked as equal', 'detail': '; '.join(sorted(joined))})
     base = {'suite': suite, 'checks': checks, 'suite_hash': sh, 'prompt': ph,
             'default_stack': dl['stack'], 'candidate_stack': cl['stack'],
             'candidate_run': {k: cl[k] for k in ('runtime', 'stack', 'setup', 'verified')},
@@ -599,10 +622,13 @@ def verdict(suite, rows, default, candidate):
         return {**base, 'verdict': 'needs runs', 'tone': 'warn', 'why': 'A verdict needs two runs of each side.',
                 'next': record_cmd(suite, candidate, cl)}
     if not (checks[2]['ok'] and checks[3]['ok']):
-        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'The candidate misses cases the '
-                'default passes.', 'next': ''}
+        n = (cl['passed'] or 0) - (dl['passed'] or 0)
+        slow = '' if checks[4]['ok'] else f' It also takes {ratio:.1f}× as long.'
+        why = f'Passes {n} more in total, but loses {plural(len(lost), "case")} the default passes.' if n > 0 and lost else \
+            'The candidate misses cases the default passes.'
+        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': why + slow, 'next': ''}
     if not checks[4]['ok']:
-        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': 'Same facts, but too slow.', 'next': ''}
+        return {**base, 'verdict': 'keep default', 'tone': 'bad', 'why': (f'Passes {len(gained)} more and loses none, but' if gained else 'Same facts, but') + f' takes {ratio:.1f}× as long.', 'next': ''}
     if not better:
         return {**base, 'verdict': 'hold', 'tone': 'warn', 'why': 'Matches the default; nothing it does better '
                 'is outside run-to-run noise.', 'next': ''}
@@ -610,7 +636,7 @@ def verdict(suite, rows, default, candidate):
             'better on something.', 'next': ''}
 
 
-def promotions(suites, default):
+def promotions(suites, default, same=None):
     """Every measured model against the roster default, per model suite, and an overall call."""
     if not default:
         return []
@@ -622,7 +648,7 @@ def promotions(suites, default):
                     names.append(r['model'])
     out = []
     for cand in names:
-        per = [verdict(s, v['rows'], default, cand) for s, v in suites.items()
+        per = [verdict(s, v['rows'], default, cand, same) for s, v in suites.items()
                if v['kind'] == 'model' and any(r['model'] == cand for r in v['rows'])]
         # A suite with no checked run of the candidate gets the next command from one that has one, so it repeats
         # the checked config file and setup instead of an old unchecked runtime label.
@@ -646,7 +672,7 @@ def promotions(suites, default):
     return out
 
 
-def roles(hw, sw, suites):
+def roles(hw, sw, suites, running=None):
     served = [m for s in sw['servers'] for m in s['models']]
     try:
         import llm_roster
@@ -660,6 +686,8 @@ def roles(hw, sw, suites):
             pick = llm_roster.recommend(hw['ram_gb'] or 0, task, roster)
         except Exception:  # noqa: BLE001
             pick = {}
+        if running and (not measured_by or any(row['model'] == running for suite in measured_by for row in (suites.get(suite) or {'rows': []})['rows'])):
+            pick = {'recommended': running, 'note': 'The model this machine runs now' + (', with its own saved runs.' if measured_by else '. No suite measures this job.')}
         model = pick.get('recommended')
         evidence = []
         for suite in measured_by:
@@ -725,7 +753,9 @@ def suite_views(default=None):
 def collect():
     hw, sw, latest = hardware(), software(), history()
     picks, commit = roster_picks(hw['ram_gb']), head()
-    default = (picks.get('agent') or {}).get('recommended')
+    measured = {r.get('model') for path in HISTORY.glob('*.jsonl') for r in rows_of(path.stem)}
+    running = in_use(sw['servers'], measured)
+    default = running or (picks.get('agent') or {}).get('recommended')
     suites = suite_views(default)
     for suite, v in suites.items():  # advice on a model suite rests on the default's run; candidates go to promotions
         if v['kind'] == 'model' and suite in latest:
@@ -733,10 +763,10 @@ def collect():
     return {'written': datetime.datetime.now().astimezone().isoformat(timespec='seconds'), 'commit': commit,
             'machine': hw, 'software': {**sw, 'about': DRIVERS},
             'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
-            'default_agent': default, 'roles': roles(hw, sw, suites), 'suites': suites,
-            'promotions': promotions(suites, default), 'setups': setups(suites),
+            'default_agent': default, 'running': running, 'roles': roles(hw, sw, suites, running), 'suites': suites,
+            'promotions': promotions(suites, default, same_tests()), 'setups': setups(suites),
             'failing': {s: failing(r) for s, r in latest.items()},  # model suites: the default's latest run
-            'suggestions': suggest(hw, sw, latest, picks, commit, suites) + saturated(suites, default)}
+            'suggestions': suggest(hw, sw, latest, picks, commit, suites, running) + saturated(suites, default)}
 
 
 def saturated(suites, default):

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -293,6 +294,38 @@ class StackTests(unittest.TestCase):
         ui = [s for s in p['suites'] if s['suite'] == 'ui'][0]
         self.assertEqual(ui['verdict'], 'unverified')
         self.assertIn('--recipe benchmarks/models/m.json', ui['next'])
+
+    def test_the_default_is_the_model_that_runs_not_the_rosters_pick(self):
+        servers = [{'models': ['never measured']}, {'models': ['runs']}]
+        self.assertEqual(self.report.in_use(servers, {'runs', 'older'}), 'runs')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.report, 'HISTORY', Path(tmp)):
+            self.assertIsNone(self.report.in_use([], {'runs'}))  # nothing serves: the roster's pick stands in
+            (Path(tmp) / 'report.json').write_text('{"running": "runs"}')
+            self.assertEqual(self.report.in_use([], {'runs'}), 'runs')  # its server is off for a while
+            self.assertIsNone(self.report.in_use([], {'other'}))
+        hw, sw = {'ram_gb': 64}, {'servers': servers}
+        suites = {'ask': {'rows': [self.report.norm_row(0, model_row('runs', 10, {'a': True}))]}}
+        jobs = {r['task']: r['model'] for r in self.report.roles(hw, sw, suites, 'runs')}
+        self.assertEqual(jobs['agent'], 'runs')
+        self.assertNotEqual(jobs['vision'], 'runs')  # no saved picture run of it: the roster's pick stays
+
+    def test_a_model_that_passes_more_but_loses_a_case_is_not_called_worse(self):
+        def row(i, m, seconds, cases):
+            return self.report.norm_row(i, {**model_row(m, seconds, cases), 'verified': True, 'repeat': 2})
+        rows = [row(0, 'D', 10, {'a': True, 'b': False, 'c': False}), row(1, 'C', 30, {'a': False, 'b': True, 'c': True})]
+        got = self.report.verdict('ask', rows, 'D', 'C')
+        self.assertEqual(got['verdict'], 'keep default')
+        self.assertIn('Passes 1 more in total, but loses 1 case the default passes. It also takes 3.0× as long.', got['why'])
+
+    def test_other_test_versions_compare_only_when_checked_as_equal(self):
+        rows = [self.report.norm_row(i, {**model_row(m, 10, {'a': True}), 'suite_hash': h, 'verified': True, 'repeat': 2,
+                                         'config': {'prompt_hash': 'p', 'suite_hash': h}}) for i, (m, h) in enumerate([('D', 'old'), ('C', 'new')])]
+        self.assertEqual(self.report.verdict('ui', rows, 'D', 'C')['verdict'], 'not comparable')
+        same = {('ui', 'old', 'p'): ('new', 'p', 'only a comment changed')}
+        got = self.report.verdict('ui', rows, 'D', 'C', same)
+        self.assertNotEqual(got['verdict'], 'not comparable')
+        self.assertIn('only a comment changed', [c['detail'] for c in got['checks']])
+        self.assertEqual(self.report.verdict('eyes', rows, 'D', 'C', same)['verdict'], 'not comparable')  # named for one suite only
 
     def test_page_shows_the_stack_under_each_model_and_verdict(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
