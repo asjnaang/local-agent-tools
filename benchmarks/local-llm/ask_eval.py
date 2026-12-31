@@ -9,6 +9,7 @@ answer for required facts and forbidden guesses. Prints one line per case and a 
 Run it after changing the model, the server flags or ask-local.sh; an agent can read the result
 instead of trusting the local model blindly. Needs the sidekick on SIDEKICK_PORT (default 8080).
 """
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -24,6 +25,9 @@ ASK = ROOT / 'scripts/ask-local.sh'
 _spec = importlib.util.spec_from_file_location('traps_run', ROOT / 'benchmarks/traps/run.py')
 traps = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(traps)
+sys.path.insert(0, str(ROOT / 'benchmarks'))
+import harder_text  # noqa: E402
+
 live = traps.live  # live progress page under temp/ (benchmarks/live.py)
 
 
@@ -126,12 +130,16 @@ def main():
     passed, total, start, rows = 0, 0, time.time(), []
     live.phase_start('ask')
     with tempfile.TemporaryDirectory() as temp:
-        for name, question, files, facts, forbidden, *flags in cases(Path(temp)):
+        def ask(case):
+            t = time.time()
+            result = subprocess.run([str(ASK), *(case[5] if len(case) > 5 else []), case[1], *map(str, case[2])], capture_output=True,
+                                    text=True, timeout=900, env=os.environ)
+            return result, time.time() - t
+        pool = ThreadPoolExecutor(harder_text.AT_ONCE)
+        for (name, question, files, facts, forbidden, *flags), asked in [(c, pool.submit(ask, c)) for c in cases(Path(temp))]:
             flags = flags[0] if flags else []
             live.item_start(name + (' ' + ' '.join(flags) if flags else ''))
-            t = time.time()
-            result = subprocess.run([str(ASK), *flags, question, *map(str, files)], capture_output=True,
-                                    text=True, timeout=900, env=os.environ)
+            result, took = asked.result()
             answer = result.stdout.strip()
             low = re.sub(r'[*`]', '', answer).lower()  # **not** and `name` are plain words to the reader
             missing = [f.__name__ if callable(f) else f for f in facts
@@ -144,14 +152,20 @@ def main():
             total += 1
             note = (f' missing={missing}' if missing else '') + (f' guessed={wrong}' if wrong else '')
             rows.append({'name': name + (' ' + ' '.join(flags) if flags else ''), 'ok': ok,
-                         'seconds': round(time.time() - t, 1), 'missing': missing, 'guessed': wrong,
+                         'seconds': round(took, 1), 'missing': missing, 'guessed': wrong,
                          'exit': result.returncode, 'answer': answer[:2000]})
             live.item_end(rows[-1]['name'], 'pass' if ok else 'fail', rows[-1]['seconds'], note.strip())
-            print(f"{'ok  ' if ok else 'FAIL'} {time.time() - t:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
+            print(f"{'ok  ' if ok else 'FAIL'} {took:5.1f}s {name}{' ' + ' '.join(flags) if flags else ''}{note}")
             if result.stderr.strip():
                 print('     stderr: ' + result.stderr.strip()[:400])
             if verbose or not ok:
                 print('     ' + answer[:400].replace('\n', '\n     '))
+    live.item_start('harder questions')
+    for row in harder_text.run('ask', ASK):
+        rows.append(row)
+        passed, total = passed + row['ok'], total + 1
+        live.item_end(row['name'], 'pass' if row['ok'] else 'fail', row['seconds'])
+        print(f"{'ok  ' if row['ok'] else 'FAIL'} {row['seconds']:5.1f}s {row['name']}" + ('' if row['ok'] else f"  want {row['expected']!r}: {row['answer'][-90:]!r}"))
     seconds = round(time.time() - start)
     print(f'passed={passed}/{total} seconds={seconds}')
     live.phase_end(f'passed {passed} of {total} in {seconds} s')

@@ -343,6 +343,8 @@ class Checker:
                 self.note(name, f'{where}text between tags', re.sub(r'<[^>]*>', '', text))
             for number, line in enumerate(text.splitlines(), 1):
                 self.note(name, f'{where}line {number}', line)
+            if b'\0' in data:  # such as a Git bundle: a list of refs, then packed objects
+                self.miss(name, f'{where}binary data', 'starts as text, then goes on in an unknown format')
         else:
             self.note(name, f'{where}binary data', pdf_strings(data), near=False)
             if name.rsplit('/', 1)[-1] not in ('.DS_Store', 'index'):  # these hold file names, read above

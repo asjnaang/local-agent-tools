@@ -19,12 +19,14 @@ class AnswerGradingTests(unittest.TestCase):
         case = ('missing answer', 'What value?', [], ['truncated'], [])
         with patch.object(ask_eval, 'cases', return_value=[case]), \
                 patch.object(ask_eval.subprocess, 'run', return_value=result), \
+                patch.object(ask_eval.harder_text, 'run', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ask_eval.main(), 1)
 
     def grade(self, case, result):
         with patch.object(ask_eval, 'cases', return_value=[case]), \
                 patch.object(ask_eval.subprocess, 'run', return_value=result), \
+                patch.object(ask_eval.harder_text, 'run', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()):
             return ask_eval.main()
 

@@ -229,8 +229,50 @@ def changes_and_back(r):
             [f'{k} {other}', f'{k}: {other}'], [f'{k} {values[k]}', f'{keys[keys.index(k) - 1]} {other}'])
 
 
+def counter_at_the_notice(r):
+    start, step, at = r.randint(20, 60), r.choice([3, 4, 6]), r.choice([3, 5, 7])
+
+    def what(t):
+        return start + step * int(t / 2), at <= t < at + 2
+
+    def draw(t):
+        im, g = page('Import')
+        n, notice = what(t)
+        g.text((80, 140), f'Rows: {n}', fill='black', font=font(48))
+        if notice:
+            g.rounded_rectangle([700, 560, 1220, 660], 12, fill='#991b1b')
+            g.text((730, 590), 'Row skipped', fill='white', font=font(36))
+        return im
+    first = start + step * (at // 2)
+    return (draw, what, 10, 'A red notice appears once. What number stands after "Rows:" at the moment the notice appears? Start your answer with the number.',
+            lambda a: first_number(a) == first, [str(first)], [str(start), str(first + step)])
+
+
+def order_of_finishing(r):
+    names = r.sample(['photos.zip', 'notes.txt', 'music.zip', 'plans.pdf', 'map.png'], 4)
+    ends = dict(zip(names, r.sample([3, 5, 7, 9], 4)))   # two seconds apart
+    begun = {n: r.randint(5, 45) for n in names}
+    order = sorted(names, key=ends.get)
+
+    def what(t):
+        return tuple(t >= ends[n] for n in names)
+
+    def draw(t):
+        im, g = page('Uploads')
+        for i, n in enumerate(names):
+            part = min(100, int(begun[n] + (100 - begun[n]) * t / ends[n]))
+            g.text((80, 120 + i * 140), n, fill='black', font=font(34))
+            g.rectangle([360, 120 + i * 140, 960, 160 + i * 140], outline='black', width=2)
+            g.rectangle([360, 120 + i * 140, 360 + part * 6, 160 + i * 140], fill='#2563eb')
+            g.text((990, 120 + i * 140), 'Done' if part == 100 else f'{part} %', fill='black', font=font(34))
+        return im
+    return (draw, what, 11, 'Four files are uploaded at the same time. In which order do they finish? Reply only with the four names, the first to finish first.',
+            lambda a: order_named(names, a) == order, [', '.join(order)], [', '.join(names) if names != order else ', '.join(order[::-1]), ', '.join([order[1], order[0], *order[2:]])])
+
+
 CLIPS = [('control', order_of_clicks), ('control', drag_a_card), ('control', typed_text), ('control', nothing_wrong), ('harder', repeated_notice),
-         ('harder', short_error), ('harder', longest_loading), ('harder', row_that_vanishes), ('harder', click_without_effect), ('harder', changes_and_back)]
+         ('harder', short_error), ('harder', longest_loading), ('harder', row_that_vanishes), ('harder', click_without_effect), ('harder', changes_and_back),
+         ('harder', counter_at_the_notice), ('harder', order_of_finishing)]
 QUICK = ('drag a card', 'repeated notice', 'longest loading', 'click without effect', 'changes and back')
 
 
@@ -271,11 +313,11 @@ def main(argv=None):
     media_watch.clips = lambda events, begin, stop, length: [(begin, stop)]  # the whole clip: this measures the model, not what `watch` skips
     with tempfile.TemporaryDirectory() as tmp:
         def ask(c):
-            path = Path(tmp) / 'clip.mp4'
+            path = Path(tmp) / f"{c['name'].replace(' ', '-')}.mp4"  # its own file: several clips are asked at a time
             film(c, path)
             got = media_watch.watch(str(path), c['question'])
             return ' '.join(x['answer'] for x in got['answers']) or media_watch.NOTHING
-        return run_cases('video', cases, ask, a.json_out, a.seed)
+        return run_cases('video', cases, ask, a.json_out, a.seed, at_once=3)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / 'bin'))
 import harnesses  # noqa: E402
 import python_floor  # noqa: E402
 MODULES = ('llm.py', 'llm_client.py', 'llm_common.py', 'llm_compact.py', 'llm_eval.py', 'llm_generate.py', 'llm_roster.py', 'llm_suite.py', 'llm_eyes.py', 'llm_context.py')
-SKILLS = ('local-llm', 'local-compact', 'local-compact-test')
+SKILLS = ('local-llm', 'local-compact')
 
 
 def sha(data):
@@ -100,10 +100,7 @@ def main():
     suite = ROOT / 'benchmarks/compact/cases'
     for item in suite.rglob('*'):
         if item.is_file():
-            relative = item.relative_to(suite)
-            content = item.read_bytes()
-            assets[runtime / 'benchmarks/compact/cases' / relative] = content
-            assets[skillsdir / 'local-compact-test/cases' / relative] = content
+            assets[runtime / 'benchmarks/compact/cases' / item.relative_to(suite)] = item.read_bytes()
     # Keep the harness mirrors made by install_runtime.py in step: a stale mirror is the copy
     # those agents actually load.
     harnesses.mirror(assets, skillsdir, Path.home())

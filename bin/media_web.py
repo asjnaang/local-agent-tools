@@ -6,6 +6,7 @@ match cites the page URL and the character offset that `web TARGET --offset N` r
 """
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,23 @@ SEARXNG_WAIT = 45  # seconds for a cold SearXNG to answer (it loads its engines 
 def local_searxng_url():
     """Where the SearXNG set up by --with-websearch listens (AGENTIC_SEARXNG_PORT moves it)."""
     return 'http://127.0.0.1:' + str(os.environ.get('AGENTIC_SEARXNG_PORT') or 8888)
+
+
+def port_hint(base):
+    """What to do when another app holds the port of the SearXNG that --with-websearch sets up; '' for any other address and
+    when a SearXNG does answer there, because then the port is not the problem."""
+    if base != local_searxng_url():
+        return ''
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + '/healthz', timeout=2) as response:
+            if response.read(16).strip().upper() == b'OK':
+                return ''
+    except (OSError, http.client.HTTPException):
+        pass
+    hint = f' Another app seems to use port {urllib.parse.urlsplit(base).port}: set AGENTIC_SEARXNG_PORT to a free port'
+    if (searxng_home() / 'bin/searxng_serve.py').is_file():
+        return hint + '; the local SearXNG then starts there.'
+    return hint + ' and keep it set. ' + SEARXNG_SETUP
 
 
 def searxng_home():
@@ -315,15 +333,20 @@ def web_search(query, limit=8, chars=240, time_range=None, language=None, url=No
                 raise
             with opener.open(request, timeout=60) as response:
                 data = json.load(response)
+        if not isinstance(data, dict):
+            raise ValueError('not a SearXNG reply')
     except urllib.error.HTTPError as error:
-        if error.code == 403:
+        hint = port_hint(base)
+        if error.code == 403 and not hint:
             raise ValueError(f'SearXNG at {base} refused format=json (HTTP 403): add json to search: formats: '
                              'in its settings.yml and restart it') from None
-        raise ValueError(f'HTTP {error.code} from SearXNG at {base}') from None
-    except (urllib.error.URLError, OSError) as error:
-        raise ConnectionError(f'No SearXNG at {base} ({getattr(error, "reason", error)}). {SEARXNG_SETUP}') from None
+        raise ValueError(f'HTTP {error.code} from SearXNG at {base}.{hint}') from None
+    except (OSError, http.client.HTTPException) as error:
+        # Anything but a URLError came after the connection was made, so something is listening there.
+        hint = '' if isinstance(error, urllib.error.URLError) else port_hint(base)
+        raise ConnectionError(f'No SearXNG at {base} ({str(getattr(error, "reason", error)).strip()}).{hint or " " + SEARXNG_SETUP}') from None
     except ValueError:
-        raise ValueError(f'SearXNG at {base} did not answer JSON. {SEARXNG_SETUP}') from None
+        raise ValueError(f'SearXNG at {base} did not answer JSON.{port_hint(base) or " " + SEARXNG_SETUP}') from None
     pages, order = {}, []
     for row in data.get('results') or []:
         link = row.get('url')
