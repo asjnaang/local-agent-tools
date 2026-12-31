@@ -196,9 +196,9 @@ class ChallengeTests(unittest.TestCase):
         cut, _ = self.run_against(lambda handler: handler.send(json.dumps(
             {'choices': [{'message': {'content': half}, 'finish_reason': 'length'}]})))
         self.assertEqual(json.loads(cut.stdout)['cut_off'], 1)
-        # the part is asked again in halves, or named as not reviewed
         asked, before = json.loads(cut.stdout), json.loads(plain.stdout)
-        self.assertTrue(asked['not_reviewed'] or asked['parts_reviewed'] > before['parts_reviewed'], asked)
+        self.assertEqual(asked['parts_reviewed'], before['parts_reviewed'] + 1, asked)  # asked again as two halves
+        self.assertEqual(asked['not_reviewed'], [])
 
     def test_a_part_leaves_room_for_the_answer_in_dense_text(self):
         with tempfile.TemporaryDirectory() as tmp:
