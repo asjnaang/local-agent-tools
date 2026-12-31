@@ -14,5 +14,5 @@
 - [ ] Installer changes: `scripts/check-fresh-install.sh` passes
 - [ ] No personal data (paths, names, emails, screenshots); `tests/test_public_hygiene.py` passes
 - [ ] New dependencies are pinned with hashes and pass `scripts/check-licenses.py`
-- [ ] Commits signed off (`git commit -s`); I have the right to contribute this under MIT
+- [ ] I have the right to contribute this under MIT
 - [ ] Changelog entry added as `changelog.d/<topic>.md`

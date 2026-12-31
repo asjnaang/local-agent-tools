@@ -55,8 +55,7 @@ them before the restart; `tests/test_python_floor.py` checks it.
    If something slipped into a commit, say so in the PR before it merges: history rewrites are
    the maintainer's call.
 3. **Licences**: this project is MIT. By contributing you agree your contribution is licensed
-   under MIT (inbound = outbound) and that you have the right to submit it: sign off each
-   commit (`git commit -s`, [Developer Certificate of Origin](https://developercertificate.org/)).
+   under MIT (inbound = outbound) and that you have the right to submit it. No sign-off line is needed.
    New dependencies must be permissively licensed (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 is
    reviewed case by case; no GPL/AGPL in the default install), pinned with hashes in
    `requirements.lock`, and pass `scripts/check-licenses.py`. Don't copy code you don't own.
