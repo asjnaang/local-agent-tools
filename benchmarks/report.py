@@ -153,11 +153,8 @@ def suggest(hw, sw, latest, picks, commit, views=None, running=None):
     for suite, row in latest.items():
         regs = row.get('regressions') or []
         cases = (views or {}).get(suite, {}).get('cases')
-        if cases is not None:  # same three kinds the page shows: got worse, flaky, not passed yet
-            bad = [c for c in cases if c['s'] in ('fail', 'flaky')]
-            kinds = {'worse': [c for c in bad if not c['never']],
-                     'flaky': [c for c in bad if c['never'] and c['s'] == 'flaky'],
-                     'never': [c for c in bad if c['never'] and c['s'] != 'flaky']}
+        if cases is not None:  # same three kinds the page shows: got worse, unsteady, not passed yet
+            kinds = {k: [c for c in cases if c['state'] == k] for k in ('worse', 'flaky', 'never')}
         else:  # no case view: fall back to what record.py wrote on the row
             names = [r.split(': fails')[0] for r in regs]
             kinds = {'worse': [] if all('no earlier pass' in r for r in regs) else [{'name': n} for n in names],
@@ -173,13 +170,10 @@ def suggest(hw, sw, latest, picks, commit, views=None, running=None):
         rest = sum(len(v) for k, v in kinds.items() if k != kind)
         if kind == 'worse':
             title = f'{name}: {plural(n, "case")} got worse in the last run'
-            reps = [c for c in group if c.get('s') == 'flaky']
-            because = f'Passed before, {"fail" if n > 1 else "fails"} now: {listed}.' + (
-                (' It still passed some repeats, so rerun it before you look closer.' if n == 1 else
-                 f' {plural(len(reps), "case")} still passed some repeats, so rerun first.') if reps else '')
+            because = f'Passed before, {"miss" if n > 1 else "misses"} every try now: {listed}.'
         elif kind == 'flaky':
-            title = f'{name}: {plural(n, "case")} passed only some repeats'
-            because = f'{listed} never fully passed with this model. Rerun {them} to see whether {them} settle.'
+            title = f'{name}: {plural(n, "unsteady case")}'
+            because = f'{listed}: some tries pass and some miss, so one run cannot tell a loss from chance. Rerun {them} to see.'
         else:
             title = f'{name}: {plural(n, "case")} not passed yet'
             because = (f'This model has not passed {listed} in any saved run.'
@@ -711,16 +705,46 @@ def roles(hw, sw, suites, running=None):
 
 
 def shown_row(rows, kind, default):
-    """The run a suite's status rests on. For a model suite that is the default model's latest run on the newest
-    suite version, because a candidate's run says how that candidate did, not where this setup stands."""
-    newest = rows[-1]
-    if kind != 'model' or not default:
-        return newest
-    mine = [r for r in rows if r['model'] == default and r['suite_hash'] == newest['suite_hash']]
-    return mine[-1] if mine else newest
+    """The run a suite's status rests on. For a model suite that is the default model's latest run, on an older test version
+    too, because a candidate's run says how that candidate did, not where this setup stands."""
+    mine = [r for r in rows if r['model'] == default] if kind == 'model' and default else []
+    return (mine or rows)[-1]
 
 
-def suite_views(default=None):
+def why_not_passing(name, runs, kind):
+    """Why a case is not fully passing in the last of these runs of one model; None when it passes. One missed try is as likely
+    chance as a loss, so a model's case 'got worse' only when it passed before and at least its last two tries all missed."""
+    seen = [(r['cases'][name]['s'], r['repeat'] or 1) for r in runs if name in r['cases']]
+    if seen[-1][0] not in ('fail', 'flaky'):
+        return None
+    if seen[-1][0] == 'flaky':
+        return 'flaky'
+    if not any(s in ('pass', 'flaky') for s, _ in seen):
+        return 'never'
+    missed = 0
+    for s, tries in reversed(seen):
+        if s != 'fail':
+            break
+        missed += tries
+    return 'worse' if kind != 'model' or missed > 1 else 'flaky'
+
+
+def decisions():
+    """The owner's own choice of model per job, from decisions.json beside the saved runs; None without a usable one."""
+    try:
+        d = json.loads((HISTORY / 'decisions.json').read_text())
+        jobs = [{k: str(j[k] if k in ('job', 'use') else j.get(k, '')) for k in ('job', 'use', 'why', 'sure')} for j in d['jobs']]
+        return {'date': str(d.get('date', '')), 'summary': str(d.get('summary', '')), 'jobs': jobs} if jobs else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def version(suite, r, same):
+    """The suite version of a run; versions checked as equal (same_tests) count as one."""
+    return (same or {}).get((suite, r['suite_hash'], r['prompt']), (r['suite_hash'],))[0]
+
+
+def suite_views(default=None, same=None):
     out = {}
     for suite in SUITE_ORDER:
         raw = rows_of(suite)
@@ -740,10 +764,11 @@ def suite_views(default=None):
                        if kind != 'model' or r['model'] == last['model'])
             first = min((r['date'] for r in rows if name in r['cases'] and r['date']), default=None)
             cases.append({'name': name, **c, 'hist': hist, 'detail': details.get(name),
-                          'never': c['s'] in ('fail', 'flaky') and not ever, 'since': first,
+                          'never': c['s'] in ('fail', 'flaky') and not ever,
+                          'state': why_not_passing(name, [r for r in mine if r['i'] <= last['i']], kind), 'since': first,
                           'hint': case_hint(suite, c, details.get(name))})
         prev = next((r for r in reversed(rows[:last['i']]) if r['model'] == last['model']
-                     and r['suite_hash'] == last['suite_hash']), None)
+                     and version(suite, r, same) == version(suite, last, same)), None)
         out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases, 'shown': last['i'],
                       'prev': prev['i'] if prev else None, 'case_seconds': case_seconds(rows),
                       'groups': groups(rows) if kind == 'model' else []}
@@ -756,7 +781,8 @@ def collect():
     measured = {r.get('model') for path in HISTORY.glob('*.jsonl') for r in rows_of(path.stem)}
     running = in_use(sw['servers'], measured)
     default = running or (picks.get('agent') or {}).get('recommended')
-    suites = suite_views(default)
+    same = same_tests()
+    suites = suite_views(default, same)
     for suite, v in suites.items():  # advice on a model suite rests on the default's run; candidates go to promotions
         if v['kind'] == 'model' and suite in latest:
             latest[suite] = rows_of(suite)[v['shown']]
@@ -764,19 +790,19 @@ def collect():
             'machine': hw, 'software': {**sw, 'about': DRIVERS},
             'models_for_this_memory': {k: v.get('recommended') for k, v in picks.items()},
             'default_agent': default, 'running': running, 'roles': roles(hw, sw, suites, running), 'suites': suites,
-            'promotions': promotions(suites, default, same_tests()), 'setups': setups(suites),
+            'promotions': promotions(suites, default, same), 'decisions': decisions(), 'setups': setups(suites),
             'failing': {s: failing(r) for s, r in latest.items()},  # model suites: the default's latest run
-            'suggestions': suggest(hw, sw, latest, picks, commit, suites, running) + saturated(suites, default)}
+            'suggestions': suggest(hw, sw, latest, picks, commit, suites, running) + saturated(suites, default, same)}
 
 
-def saturated(suites, default):
+def saturated(suites, default, same=None):
     """A model suite the default passes in full cannot rank a better model on accuracy, only on speed."""
     out = []
     for suite, v in suites.items():
         if v['kind'] != 'model':
             continue
         now = v['rows'][-1]
-        mine = [r for r in v['rows'] if r['model'] == default and r['suite_hash'] == now['suite_hash']]
+        mine = [r for r in v['rows'] if r['model'] == default and version(suite, r, same) == version(suite, now, same)]
         if not mine:
             continue
         last = mine[-1]

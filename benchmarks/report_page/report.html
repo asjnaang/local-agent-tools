@@ -294,6 +294,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
 
   <section class="panel" id="p-promote" role="tabpanel" aria-labelledby="t-promote" data-panel="promote" tabindex="0">
   <div class="phead"><h2 id="promote">Is there a better model than the default?</h2><p class="sub" id="promote-sub"></p></div>
+  <div id="promote-choice"></div>
   <div id="promote-box"></div>
   <div class="legend" id="promote-legend"></div>
   <details style="margin-top:22px"><summary>How a model wins</summary>
@@ -314,6 +315,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
 
   <section class="panel" id="p-roles" role="tabpanel" aria-labelledby="t-roles" data-panel="roles" tabindex="0">
   <div class="phead"><h2 id="roles">Models by job</h2><p class="sub">The model this machine runs for each job, or the roster's pick for its memory where none is measured, and what the suites found.</p></div>
+  <div id="choice-box"></div>
   <div id="roles-box" class="grid g2"></div>
   </section>
 
@@ -510,12 +512,12 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     return '<div class="bar">' + seg(c('pass'), n, 'g') + seg(c('flaky'), n, 'w') + seg(c('fail'), n, 'b') + seg(c('skip'), n, 's') + '</div>';
   }
   function shownRow(v) { return v.rows[v.shown != null ? v.shown : v.rows.length - 1]; }  // model suites: the default's latest run
-  // A failing case is one of three things: it passed before and fails now (worse), it passed only some repeats
-  // and never fully (flaky), or this model has not passed it yet (never).
+  // A failing case is one of three things, decided in report.py: it passed before and missed its last two or more tries
+  // (worse), some tries pass and some miss (flaky, shown as unsteady), or this model has never passed it (never).
   function tally(cases) {
     var t = {worse: 0, flaky: 0, never: 0, skipped: 0};
     (cases || []).forEach(function (c) {
-      if (c.s === 'fail' || c.s === 'flaky') t[!c.never ? 'worse' : c.s === 'flaky' ? 'flaky' : 'never']++;
+      if (c.state) t[c.state]++;
       else if (c.s === 'skip') t.skipped++; });
     t.bad = t.worse + t.flaky + t.never; return t;
   }
@@ -525,7 +527,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     return tally(all);
   }
   function badWords(t) {
-    return [t.worse ? plural(t.worse, 'case') + ' got worse' : '', t.flaky ? plural(t.flaky, 'flaky case') : '',
+    return [t.worse ? plural(t.worse, 'case') + ' got worse' : '', t.flaky ? plural(t.flaky, 'unsteady case') : '',
       t.never ? plural(t.never, 'case') + ' not passed yet' : ''].filter(Boolean);
   }
   var VERDICT = {unverified: ['Unchecked', 'warn', 'skip'], promote: ['Better', 'good', 'pass'], hold: ['Same', 'skip', 'skip'], 'keep default': ['Worse', 'bad', 'fail'],
@@ -609,7 +611,19 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
         '<span class="end">' + chip(status, tone) + '</span><span class="chev" aria-hidden="true">›</span></a>';
     }).join('');
   }
+  // The owner's own choice (decisions.json beside the saved runs): it goes above what the suites suggest.
+  function renderChoice() {
+    var d = R.decisions;
+    $('choice-box').innerHTML = !d ? '' : '<div class="card" style="margin-bottom:18px"><div class="job">Your choice' + (d.date ? ' · ' + day(d.date) : '') + '</div>' +
+      (d.summary ? '<p style="margin:6px 0 12px"><b>' + esc(d.summary) + '</b></p>' : '') +
+      '<div class="tablewrap" style="box-shadow:none;border-radius:0"><table><thead><tr><th>Job</th><th>Use</th><th>Why</th><th>How sure</th></tr></thead><tbody>' + d.jobs.map(function (j) {
+        return '<tr><td><b>' + esc(j.job) + '</b></td><td>' + esc(j.use) + '</td><td>' + esc(j.why) + '</td><td>' + esc(j.sure) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div>';
+    $('promote-choice').innerHTML = d && d.summary ? '<div class="card" style="margin-bottom:18px"><b>Your choice:</b> ' + esc(d.summary) +
+      ' <button type="button" class="link" data-goto="roles">See it per job</button></div>' : '';
+  }
   function renderRoles() {
+    renderChoice();
     var roles = R.roles || [];
     if (!roles.length) { $('roles-box').innerHTML = '<div class="card"><p class="empty">The model roster could not be read on this machine.</p></div>'; return; }
     $('roles-box').innerHTML = roles.map(function (r) {
@@ -741,7 +755,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
           '<span class="said">' + esc(d.verdict.reason || '') + (d.verdict.by ? ' (' + esc(d.verdict.by === 'rules' ? 'rule' : 'judge: ' + short(d.verdict.by)) + ')' : '') + '</span>';
         if (c.hint) top += '<div style="font-size:13px;font-weight:600;margin-top:2px">' + esc(c.hint) + '</div>';
         return '<tr><td style="min-width:180px"><b>' + esc(c.name) + '</b>' + (c.tier || c.kind ? '<div class="small muted">' + esc([c.kind, c.tier].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
-          '<td><span class="cell ' + c.s + '">' + esc(res) + '</span>' + (c.s === 'fail' || c.s === 'flaky' ? '<div class="small muted nowrap" style="margin-top:3px">' + (!c.never ? 'passed before' : c.s === 'flaky' ? 'never fully passed' : 'not passed yet') + '</div>' : '') + '</td>' +
+          '<td><span class="cell ' + c.s + '">' + esc(res) + '</span>' + (c.s === 'fail' || c.s === 'flaky' ? '<div class="small muted nowrap" style="margin-top:3px">' + ({worse: 'got worse', flaky: 'unsteady', never: 'not passed yet'}[c.state] || '') + '</div>' : '') + '</td>' +
           '<td class="hide-sm"><span class="hist">' + c.hist.map(function (h) {
             var r = v.rows[h.i]; return '<i class="' + h.s + '" title="' + esc(day(r.date) + (r.model ? ' · ' + short(r.model) : '') + ' · ' + WORD[h.s]) + '"></i>'; }).join('') + '</span></td>' +
           '<td class="num">' + (model ? (c.sec != null ? dur(c.sec) : '') : (c.t != null ? c.t : '')) + '</td>' +

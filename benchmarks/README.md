@@ -71,11 +71,14 @@ window down to about 600 px without scrolling sideways.
   something) and the command that would settle a missing one.
 - **Next steps:** ranked, each with its reason and a command to copy. A failing case is named as one of
   three kinds, the same words the Overview uses: it got worse (it passed before for this model), it passed
-  only some repeats, or this model has not passed it yet. A model suite the default passes in full is
+  only some tries (unsteady), or this model has never passed it. One missed try counts as unsteady; a case
+  got worse only when at least its last two tries all missed. A model suite the default passes in full is
   flagged as too easy to rank models on accuracy.
 - **Models by job:** the roster's pick for this machine's memory per job (UI agents and cited answers,
   eyes, video, compact), whether a local server has it loaded, its licence and size, and its score per
-  suite with a link to how the other models did.
+  suite with a link to how the other models did. To show your own choice above it, save
+  `temp/benchmarks/decisions.json`: `{"date": "2026-01-31", "summary": "...", "jobs": [{"job": "Clicks",
+  "use": "model A", "why": "...", "sure": "3 runs each"}]}`. It is only shown; it switches no model.
 - **Results:** pick a suite to see every model and setup on its newest version, best first, with runs,
   passes and time, a case-by-case table, and older suite versions folded away.
 - **Cases:** filters for failing, flaky and skipped, each case's history for the shown model, and for
