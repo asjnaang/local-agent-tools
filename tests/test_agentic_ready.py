@@ -167,6 +167,17 @@ class ReadyTests(unittest.TestCase):
         self.assertFalse(self.bridge_rows(None, 'org/new')['model']['ok'])
         self.assertFalse(self.bridge_rows(['org/new'], 'org/new', path='/v1')['base URL']['ok'])
 
+    def test_a_bridge_nobody_set_up_is_not_a_failure(self):
+        agent = self.home / 'Library/LaunchAgents/com.local.sidekick.plist'
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        agent.touch()
+        def items():
+            return [r['item'] for r in json.loads(self.run_ready('--json').stdout)['rows']]
+        self.assertIn('local LLM server', items())
+        self.assertNotIn('local-llm MCP bridge', items())
+        (self.home / '.claude.json').write_text('{"mcpServers": {"local-llm": {}}}')
+        self.assertIn('local-llm MCP bridge', items())  # set up, and its program is gone: that is a failure
+
     def test_a_server_that_wants_a_key_is_not_judged(self):
         self.assertNotIn('model', self.bridge_rows(['org/new'], 'org/new', code=401))
 

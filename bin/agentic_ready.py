@@ -176,9 +176,10 @@ def check():
         except OSError as error:
             add('local LLM server', False, f'not answering on :8080 ({error}); log '
                 '~/Library/Logs/local-sidekick.log', 'sidekick')
-        code, _ = sh(['mlx-mcp-server', '--help'], timeout=20)
-        add('local-llm MCP bridge', code == 0, '' if code == 0 else
-            'broken; run scripts/local-sidekick.sh bridge', None)
+        if bridge_entry() is not None or shutil.which('mlx-mcp-server'):  # the server is useful without it
+            code, _ = sh(['mlx-mcp-server', '--help'], timeout=20)
+            add('local-llm MCP bridge', code == 0, '' if code == 0 else
+                'broken; run scripts/local-sidekick.sh bridge', None)
     rows += check_bridge()
     return rows
 
@@ -197,13 +198,20 @@ def refused(url):
     return False
 
 
+def bridge_entry():
+    """The local-llm entry Claude Code reads, or None."""
+    try:
+        return json.loads((HOME / '.claude.json').read_text())['mcpServers']['local-llm']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def check_bridge():
     """The local-llm entry Claude Code reads: a URL or model the server does not have makes every call a 404."""
     try:
-        entry = json.loads((HOME / '.claude.json').read_text())['mcpServers']['local-llm']
-        env = entry.get('env') or {}
+        env = bridge_entry().get('env') or {}
         base, model = env.get('MLX_BASE_URL', '').rstrip('/'), env.get('MLX_DEFAULT_MODEL', '')
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except AttributeError:
         return []
     fix = '; run scripts/local-sidekick.sh bridge, then restart Claude Code'
 
