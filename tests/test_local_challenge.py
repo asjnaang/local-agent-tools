@@ -110,13 +110,14 @@ class ChallengeTests(unittest.TestCase):
     def run_against(self, then, *args):
         """(result, seconds) of a review of a long plan whose second request is answered by THEN(handler)."""
         class Model(http.server.BaseHTTPRequestHandler):
-            asked = 0
+            asked, sizes = 0, []
 
             def do_GET(self):
-                self.send(json.dumps({'data': [{'id': 'm', 'context_length': 12000}]}))
+                self.send(json.dumps({'data': [{'id': 'm', 'context_length': 13000}]}))
 
             def do_POST(self):
-                self.rfile.read(int(self.headers['Content-Length']))
+                sent = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                Model.sizes.append(sum(len(m['content']) for m in sent['messages']))
                 Model.asked += 1
                 if Model.asked == 2:
                     return then(self)
@@ -141,6 +142,7 @@ class ChallengeTests(unittest.TestCase):
             done = subprocess.run([sys.executable, str(ROOT / 'scripts/local-challenge.py'), '--plan', str(plan), '--model', 'm',
                                    '--json', *args], capture_output=True, text=True, timeout=40,
                                   env={**os.environ, 'LOCAL_LLM_URL': f'http://127.0.0.1:{server.server_port}/v1'})
+        self.sizes = Model.sizes
         return done, time.monotonic() - started
 
     def test_the_limit_ends_a_reply_that_never_comes_or_trickles(self):
@@ -177,6 +179,37 @@ class ChallengeTests(unittest.TestCase):
             self.assertEqual(report['parts_reviewed'], 1)
             self.assertIn(named, report['stopped_by'])
             self.assertTrue(report['not_reviewed'])
+
+    def test_a_reply_cut_off_at_the_token_limit_is_counted_and_said(self):
+        def cut_off(handler):
+            handler.send(json.dumps({'choices': [{'message': {'content': ''}, 'finish_reason': 'length'}]}))
+        done, _ = self.run_against(cut_off)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)['cut_off'], 1)
+        self.assertIn('cut off at the token limit', done.stderr)
+
+    def test_a_cut_off_reply_never_counts_its_part_as_reviewed(self):
+        """The cut-off list does not parse, but the "[]" quoted inside it does: it read as "no findings"."""
+        half = '[{"severity": "major", "file": "plan.md", "quote": "x = []", "problem": "the rest was cut'
+        plain, _ = self.run_against(lambda handler: handler.send(json.dumps(
+            {'choices': [{'message': {'content': '[]'}, 'finish_reason': 'stop'}]})))
+        cut, _ = self.run_against(lambda handler: handler.send(json.dumps(
+            {'choices': [{'message': {'content': half}, 'finish_reason': 'length'}]})))
+        self.assertEqual(json.loads(cut.stdout)['cut_off'], 1)
+        asked, before = json.loads(cut.stdout), json.loads(plain.stdout)
+        self.assertEqual(asked['parts_reviewed'], before['parts_reviewed'] + 1, asked)  # asked again as two halves
+        self.assertEqual(asked['not_reviewed'], [])
+
+    def test_a_part_leaves_room_for_the_answer_in_dense_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            small = Path(tmp, 'small.md')  # many small files fill a part to its limit; a long plan alone fills half
+            small.write_text('one line of a file\n' * 40)
+            done, _ = self.run_against(lambda handler: handler.send(json.dumps({'choices': [{'message': {'content': '[]'}}]})),
+                                       '--source', *[str(small)] * 20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        fullest = max(self.sizes) / (13000 - tool.REPLY_TOKENS - 1500)  # characters a token; dense code runs 2.8
+        self.assertGreater(fullest, 2)
+        self.assertLess(fullest, 2.7)
 
     def test_a_large_change_is_reviewed_in_parts_and_a_cut_is_named(self):
         parts = [('a', '1| ' + 'x' * 90), ('b', '1| ' + 'y' * 90), ('c', '1| ' + 'z' * 500)]

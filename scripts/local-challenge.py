@@ -286,6 +286,7 @@ def show(report):
           f"dropped without source {report['dropped_without_source']}, "
           f"not shown {report['more']}"
           + (f"; cut short: {', '.join(report['cut_short'])}" if report['cut_short'] else '')
+          + (f"; {report['cut_off']} replies cut off at the token limit" if report.get('cut_off') else '')
           + (f"; stopped early: {report['stopped_by']}" if report['stopped_by'] else '')
           + (f"; skipped: {', '.join(report['skipped'])}" if report['skipped'] else ''))
     print('Findings are leads: open each cited line before acting on it.')
@@ -314,7 +315,7 @@ def main():
         model = args.model or llm_client.pick_model('agent', url=url, think=True)
         context = llm_client.context_limit(model, url=url) or DEFAULT_CONTEXT
         request = Path(args.request).read_text(errors='replace')[:6000] if args.request else ''
-        size = (context - REPLY_TOKENS - 1500) * 3 - len(REVIEW) - len(request) - len(args.claim or '')
+        size = (context - REPLY_TOKENS - 1500) * 5 // 2 - len(REVIEW) - len(request) - len(args.claim or '')
         if size < 6000:
             raise ValueError(f'the {context}-token context of {model} is too small to review with')
         facts, skipped = None, []
@@ -334,6 +335,8 @@ def main():
         if not parts:
             raise ValueError('nothing to review')
 
+        cut_off = []
+
         def chat(system, user):
             left = deadline - time.monotonic()
             if left <= 0:
@@ -344,11 +347,15 @@ def main():
                     max_tokens=REPLY_TOKENS, temperature=0.2, think=True, timeout=900, job='think'))
             except (OSError, ValueError, http.client.HTTPException, LookupError, TypeError) as error:  # also a broken reply
                 raise Stopped(f'the model server failed ({type(error).__name__}: {error})') from None
+            if reply.get('finish_reason') == 'length':
+                cut_off.append(1)
+                say('a reply was cut off at the token limit')
+                return ''  # half a list can still hold a readable "[]": ask again in smaller parts
             return llm_client.strip_noise(reply['text'])
 
         def say(text):
             print(f'agentic-challenge: {text}; {(time.monotonic() - started) / 60:.1f} min', file=sys.stderr, flush=True)
-        report = {**challenge(parts, request, facts, chat, size, say), 'skipped': skipped, 'model': model}
+        report = {**challenge(parts, request, facts, chat, size, say), 'skipped': skipped, 'model': model, 'cut_off': len(cut_off)}
         failed = report['stopped_by'] and report['stopped_by'] != LIMIT
         if failed and not report['parts_reviewed']:
             raise ValueError(report['stopped_by'])

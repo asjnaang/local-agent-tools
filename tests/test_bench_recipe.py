@@ -266,6 +266,7 @@ class Verify(unittest.TestCase):
     def test_splash_configs_send_what_the_tools_send(self):
         models = json.loads((ROOT / 'skills/local-agent-tools/references/llm-roster.json').read_text())['models']
         jobs = next(m for m in models if m.get('served_id') == 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL')['jobs']
+        self.assertEqual(jobs['think']['thinking_token_budget'], 2048)  # low effort alone does not end thinking
         for job in ('ask', 'think', 'ui', 'long'):
             self.assertEqual(recipe.load(ROOT / f'benchmarks/models/qwen4-35b-a3b-splash-{job}.json')['request'], jobs[job])
 
@@ -274,7 +275,7 @@ class ModelConfigs(unittest.TestCase):
     def test_every_model_has_its_own_complete_config(self):
         files = sorted(recipe.MODELS.glob('*.json'))
         self.assertGreaterEqual(len(files), 5)
-        known = {'temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty', 'max_tokens',
+        known = {'temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty', 'max_tokens', 'thinking_token_budget',
                  'enable_thinking', 'chat_template_kwargs'}
         for path in files:
             rec = recipe.load(path)
