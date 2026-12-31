@@ -86,12 +86,26 @@ class ContextEstimate(unittest.TestCase):
             self.assertIn('DOES NOT FIT', llm_context.fit_text(small))
             with self.assertRaises(FileNotFoundError):
                 llm_context.context_fit('nobody/missing-model', 1000, Path(temp) / 'hub', budget=budget)
+            bare = Path(temp) / 'bare'  # counted as 0 bytes, any model would fit
+            bare.mkdir()
+            (bare / 'config.json').write_text(json.dumps(HYBRID))
+            with self.assertRaisesRegex(FileNotFoundError, 'no .safetensors weights'):
+                llm_context.context_fit(str(bare), 1000, Path(temp) / 'hub', budget=budget)
+            shards = {f'layer.{n}': f'model-0000{n}-of-00003.safetensors' for n in (1, 2, 3)}
+            (bare / 'model.safetensors.index.json').write_text(json.dumps({'weight_map': shards}))
+            (bare / shards['layer.1']).write_bytes(b'0' * 1000)  # a download that stopped after the first file
+            with self.assertRaisesRegex(FileNotFoundError, '2 of its 3 weight files are missing'):
+                llm_context.context_fit(str(bare), 1000, Path(temp) / 'hub', budget=budget)
+            for name in shards.values():
+                (bare / name).write_bytes(b'0' * 1000)
+            self.assertEqual(llm_context.context_fit(str(bare), 1000, Path(temp) / 'hub', budget=budget)['weights_bytes'], 3000)
 
     def test_cli_prints_json_with_a_summary_and_exits_on_the_fit(self):
         with tempfile.TemporaryDirectory() as temp:
             snap = Path(temp) / 'model'
             snap.mkdir()
             (snap / 'config.json').write_text(json.dumps(HYBRID))
+            (snap / 'model.safetensors').write_bytes(b'0' * 1000)
             run = lambda n: subprocess.run([sys.executable, str(ROOT / 'bin/llm.py'), 'doctor', '--context', str(n),
                                             '--model', str(snap)], capture_output=True, text=True)
             ok = run(8192)

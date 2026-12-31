@@ -1,4 +1,5 @@
 """What the three seeing suites (screens, clicks, video) share: reading answers, and running cases one at a time."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -14,6 +15,9 @@ WORDS.update(once=1, twice=2)
 
 def first_number(answer):
     """The number an answer starts with, as digits or a word; the questions ask for it first."""
+    worked_out = re.match(r'\W*\d+(?:\s*\+\s*\d+)+\s*=\W*(\d+)', answer)   # "25 + 35 = 60" says 60
+    if worked_out:
+        return int(worked_out[1])
     found = re.search(r'\d+|\b(?:' + '|'.join(WORDS) + r')\b', answer.lower())
     return None if not found else int(found[0]) if found[0].isdigit() else WORDS[found[0]]
 
@@ -24,21 +28,26 @@ def order_named(options, answer):
     return sorted((o for o in options if at[o]), key=lambda o: at[o].start())
 
 
-def run_cases(suite, cases, answer_for, json_out=None, seed='0', **extra):
+def run_cases(suite, cases, answer_for, json_out=None, seed='0', at_once=1, **extra):
     """Each case: {name, tier, right, grade}. ANSWER_FOR(case) returns the model's answer. An error fails that case
-    and the run goes on. Exit status 1 when any case fails."""
+    and the run goes on. AT_ONCE questions are open at a time. Exit status 1 when any case fails."""
     live.phase_start(suite, [c['name'] for c in cases])
     rows, start = [], time.time()
-    for c in cases:
-        live.item_start(c['name'])
+
+    def ask(c):
         began, error = time.time(), None
         try:
             answer = answer_for(c)
         except Exception as exc:  # noqa: BLE001
             answer, error = '', f'{type(exc).__name__}: {exc}'[:200]
+        return answer, error, round(time.time() - began, 1)
+    pool = ThreadPoolExecutor(at_once)
+    for c, asked in [(c, pool.submit(ask, c)) for c in cases]:
+        live.item_start(c['name'])
+        answer, error, took = asked.result()
         ok = error is None and bool(c['grade'](answer))
         rows.append({'name': c['name'], 'tier': c['tier'], 'ok': ok, 'answer': str(answer)[:300], 'expected': str(c['right']),
-                     'seconds': round(time.time() - began, 1), **({'error': error} if error else {})})
+                     'seconds': took, **({'error': error} if error else {})})
         live.item_end(c['name'], 'pass' if ok else 'fail', rows[-1]['seconds'])
         print(f"{'pass' if ok else 'FAIL'}  {c['name']}: {(error or str(answer))[:110]!r}" + ('' if ok else f"  want {c['right']!s:.60}"), flush=True)
     passed, seconds = sum(r['ok'] for r in rows), round(time.time() - start, 1)

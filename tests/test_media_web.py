@@ -2,6 +2,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -332,6 +333,63 @@ class WebSearchTest(unittest.TestCase):
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
         return home, port, {'AGENTIC_SEARXNG_HOME': str(home), 'AGENTIC_SEARXNG_PORT': str(port)}
+
+    def test_another_app_on_the_port_is_named_with_the_setting_that_moves_it(self):
+        from urllib.parse import urlsplit
+        home = self.tmp / 'searxng-home'
+        (home / 'bin').mkdir(parents=True)
+
+        def ask(port, own=True):
+            extra = {'AGENTIC_SEARXNG_HOME': str(home), **({'AGENTIC_SEARXNG_PORT': str(port)} if own else {})}
+            code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}', extra=extra)
+            self.assertEqual(code, 1)
+            return out['error']
+        for status, body in ((404, 'no such page'), (403, 'log in'), (502, 'bad gateway'), (200, '<html>an app</html>'), (200, '[]')):
+            server = Server(body, content_type='text/plain', status=status)
+            self.addCleanup(server.close)
+            port = urlsplit(server.url).port
+            error = ask(port)
+            self.assertIn(f'Another app seems to use port {port}: set AGENTIC_SEARXNG_PORT', error)
+            self.assertIn('--with-websearch', error)  # not set up yet, so the port alone would not help
+            self.assertNotIn('AGENTIC_SEARXNG_PORT', ask(port, own=False))  # your own SearXNG: the setting would not move it
+        # Apps that speak another protocol: one hangs up, one answers in its own words.
+        (home / 'bin/searxng_serve.py').write_text('')
+        for reply in (b'', b'-ERR unknown command\r\n'):
+            with socket.create_server(('127.0.0.1', 0)) as other:
+                port = other.getsockname()[1]
+
+                def serve():
+                    try:
+                        while True:
+                            client = other.accept()[0]
+                            client.recv(65536)
+                            client.sendall(reply)
+                            client.close()
+                    except OSError:
+                        pass  # closed at the end of the test
+                threading.Thread(target=serve, daemon=True).start()
+                error = ask(port)
+            self.assertIn(f'Another app seems to use port {port}: set AGENTIC_SEARXNG_PORT', error)
+            self.assertNotIn('--with-websearch', error)
+
+    def test_a_searxng_that_refuses_a_search_is_not_taken_for_another_app(self):
+
+        class Limited(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                healthy = self.path == '/healthz'
+                self.send_response(200 if healthy else 429)
+                self.end_headers()
+                self.wfile.write(b'OK' if healthy else b'too many requests')
+
+            def log_message(self, *args):
+                pass
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Limited)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+        code, out, _ = self.search('x', url=f'http://127.0.0.1:{port}', extra={'AGENTIC_SEARXNG_PORT': str(port)})
+        self.assertEqual((code, out['error']), (1, f'HTTP 429 from SearXNG at http://127.0.0.1:{port}.'))
 
     def test_a_server_that_never_answers_is_stopped(self):
         home, port, env = self.stand_in('import os, pathlib, time\n'

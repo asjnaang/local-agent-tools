@@ -63,6 +63,7 @@ def plan(include_linked=False):
                       if i['action'] != 'none']
     # The Read hook would call a removed agentic-guard on every Read: take it out (backup kept).
     steps['guard'] = agent_setup.guard_plan(HOME, HOME / '.local/bin/agentic-guard', remove=True)
+    steps['handoff'] = agent_setup.handoff_setup(HOME, HOME / '.local/bin/agentic-handoff', remove=True)
     plist = HOME / f'Library/LaunchAgents/{AGENT}.plist'
     import agentic_ready  # only a plist this tool wrote (our label, our launcher) is removed
     steps['login_agent'] = str(plist) if plist.exists() and agentic_ready.owns_agent_plist(plist) else None
@@ -106,6 +107,7 @@ def apply(steps):
     agent_setup.apply_rules(steps['rules'], home=HOME)
     if steps['guard']['action'] == 'remove':
         steps['guard'] = agent_setup.apply_guard(HOME, HOME / '.local/bin/agentic-guard', remove=True)
+    steps['handoff'] = agent_setup.handoff_setup(HOME, HOME / '.local/bin/agentic-handoff', remove=True, apply=True)
     for name in steps['bytecode']:  # first: it would keep the emptied bin folder from being tidied
         shutil.rmtree(name, ignore_errors=True)
     for name in list(steps['delete']):
@@ -154,7 +156,8 @@ def main():
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],
                'rules': [{k: v for k, v in i.items() if k != 'new'} for i in steps['rules']],
-               'login_agent_removed': steps['login_agent'], 'web_search_removed': steps['searxng'], 'read_guard': steps['guard']['action']}
+               'login_agent_removed': steps['login_agent'], 'web_search_removed': steps['searxng'], 'read_guard': steps['guard']['action'],
+               'idle_handoff': [i['action'] for i in steps['handoff']]}
     print(json.dumps(summary, indent=2))
     if args.dry_run:
         print('Dry run: nothing changed. Run without --dry-run to uninstall.', file=sys.stderr)

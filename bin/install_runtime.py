@@ -139,17 +139,23 @@ def skill_roots(skillsdir):
     return {skillsdir, *(d for entry in harnesses.HARNESSES for d in harnesses.skill_dirs(entry, Path.home()))}
 
 
-def prune_mirrors(previous, hashes):
-    """Delete skill copies this installer made earlier but no longer needs (a harness now covered
-    by another folder). Only unchanged files inside a known harness skill folder are removed."""
+def prune_retired(previous, hashes, skillsdir, bindir):
+    """Delete skill copies and commands this installer made earlier but no longer ships (a retired skill,
+    or a harness now covered by another folder). Only unchanged files in those folders are removed."""
     home = Path.home()
-    folders = {d for entry in harnesses.HARNESSES for d in harnesses.skill_dirs(entry, home)}
+    folders = {d for entry in harnesses.HARNESSES for d in harnesses.skill_dirs(entry, home)} | {skillsdir, bindir}
     for name, digest in previous.items():
         path = Path(name)
         if name in hashes or not any(path.is_relative_to(d) for d in folders) or linked_skill(path, folders):
             continue  # a linked skill folder is the user's copy: never delete through it
         if path.is_file() and not path.is_symlink() and sha(path.read_bytes()) == digest:
             path.unlink()
+            cache = path.parent / '__pycache__'
+            if path.suffix == '.py' and cache.is_dir() and not cache.is_symlink():  # left when the script ran
+                for compiled in cache.glob(f'{path.stem}.*.pyc'):
+                    compiled.unlink()
+                if not any(cache.iterdir()):
+                    cache.rmdir()
             for parent in path.parents:
                 if parent in folders or any(parent.iterdir()):
                     break
@@ -182,14 +188,12 @@ def main():
     tools_launcher = bindir / 'agentic-tools'
     assets[tools_launcher] = python_floor.launcher(
         python, [runtime / 'bin/toolbox.py', '--data-dir', skillsdir / 'local-agent-tools/references'])
-    changelog_launcher = bindir / 'agentic-changelog'
-    changelog_script = skillsdir / 'changelog' / 'changelog.py'
-    assets[changelog_launcher] = python_floor.launcher(python, [changelog_script], stdlib=True)
     # Stdlib context tools: they still start, on another Python, when the media environment is gone.
     context_launchers = []
     for command, module in (('agentic-run', 'agentic_run.py'), ('agentic-code', 'agentic_code.py'),
                             ('agentic-usage', 'agentic_usage.py'), ('agent-usage', 'agentic_usage.py'),
                             ('agent-setup', 'agent_setup.py'), ('agentic-guard', 'agentic_guard.py'),
+                            ('agentic-handoff', 'agentic_handoff.py'),
                             ('agentic-ready', 'agentic_ready.py'), ('agentic-leaks', 'agentic_leaks.py'),
                             ('agentic-rules-bench', 'agentic_rules_bench.py'),
                             ('agentic-scout', 'model_scout.py')):
@@ -244,17 +248,6 @@ def main():
             workflow = workflow.replace('~/.local/bin/agentic-media', shlex.quote(str(launcher)))
             workflow = workflow.replace('~/.local/bin/agentic-tools', shlex.quote(str(tools_launcher)))
         assets[skillsdir / name / 'SKILL.md'] = workflow.encode()
-    for item in sorted((ROOT / 'skills' / 'changelog').glob('*.py')):
-        assets[skillsdir / 'changelog' / item.name] = item.read_bytes()
-    demo = ROOT / 'skills/make-demo-video'  # engine, assembler, QA, references and the example tours
-    for folder in ('scripts', 'references', 'examples'):
-        for item in sorted((demo / folder).rglob('*')):
-            if item.is_file() and '__pycache__' not in item.parts:
-                assets[skillsdir / 'make-demo-video' / item.relative_to(demo)] = item.read_bytes()
-    suite = ROOT / 'benchmarks/compact/cases'
-    for item in suite.rglob('*'):
-        if item.is_file():
-            assets[skillsdir / 'local-compact-test/cases' / item.relative_to(suite)] = item.read_bytes()
     references = ROOT / 'skills/local-agent-tools/references'
     # Only distributable references/locks, never node_modules or generated data.
     files = [*references.glob('*.md'), references / 'catalog.json', references / 'llm-roster.json']
@@ -329,13 +322,13 @@ def main():
         try:
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(content)
-            os.chmod(staged, 0o755 if target in (launcher, tools_launcher, changelog_launcher,
+            os.chmod(staged, 0o755 if target in (launcher, tools_launcher,
                                                  cu_launcher, native, *context_launchers, *executables) else 0o644)
             os.replace(staged, target)
         finally:
             if os.path.exists(staged):
                 os.unlink(staged)
-    prune_mirrors(previous, hashes)
+    prune_retired(previous, hashes, skillsdir, bindir)
     write_record(marker, hashes)
     journal.unlink()
     print(json.dumps({'installed': str(launcher), 'installed_tools': str(tools_launcher),

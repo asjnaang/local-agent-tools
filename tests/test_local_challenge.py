@@ -1,11 +1,15 @@
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -63,7 +67,7 @@ class ChallengeTests(unittest.TestCase):
 
     def test_an_unreadable_reply_is_not_a_clean_review(self):
         report, _ = self.review('')
-        self.assertEqual((report['parts_reviewed'], report['not_reviewed']), (0, ['shop.py']))
+        self.assertEqual((report['parts_reviewed'], report['not_reviewed']), (0, ['shop.py:10-12']))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             tool.show({**report, 'model': 'm', 'seconds': 1, 'skipped': []})
@@ -77,6 +81,102 @@ class ChallengeTests(unittest.TestCase):
         long = '\n'.join(f'{n}| line number {n}' for n in range(200))
         report, asked = self.review('', [], [], parts=[('a.py', long)])
         self.assertEqual((report['parts_reviewed'], len(asked)), (2, 3))
+
+    def test_a_stop_keeps_what_was_found_and_names_the_rest(self):
+        parts = [('a', '1| first line'), ('b', '7| second line\n8| more'), ('c', '1| third line')]
+        steps = [json.dumps([finding('first line'), finding('first lin')]), tool.Stopped]
+
+        def chat(system, user):
+            step = steps.pop(0)  # nothing more is asked after the stop: that would fail here
+            if step is tool.Stopped:
+                raise step(tool.LIMIT)
+            return step
+        said = []
+        report = tool.challenge(parts, '', None, chat, 20, said.append)
+        self.assertEqual(([f['file'] for f in report['findings']], report['parts_reviewed']), (['a', 'a'], 1))
+        self.assertEqual((report['not_reviewed'], report['stopped_by']), (['b:7-8', 'c:1-1'], tool.LIMIT))
+        self.assertEqual(said, ['part 1 of 3: a; 0 findings so far'])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.show({**report, 'model': 'm', 'seconds': 1, 'skipped': []})
+        self.assertEqual(out.getvalue().count('not checked: the time limit was reached'), 2)
+        self.assertIn('NOT REVIEWED, the time limit was reached', out.getvalue())
+        self.assertIn('stopped early: the time limit was reached', out.getvalue())
+        packet = tool.packet(report, parts, '')
+        self.assertIn('Not reviewed: b:7-8, c:1-1', packet)
+        self.assertIn('stopped early: the time limit was reached', packet)
+        self.assertEqual(packet.count('(not checked: '), 2)
+
+    def run_against(self, then, *args):
+        """(result, seconds) of a review of a long plan whose second request is answered by THEN(handler)."""
+        class Model(http.server.BaseHTTPRequestHandler):
+            asked = 0
+
+            def do_GET(self):
+                self.send(json.dumps({'data': [{'id': 'm', 'context_length': 12000}]}))
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                Model.asked += 1
+                if Model.asked == 2:
+                    return then(self)
+                self.send(json.dumps({'choices': [{'message': {'content': '[]'}, 'finish_reason': 'stop'}]}))
+
+            def send(self, body, status=200):
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def log_message(self, *args):
+                pass
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Model)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp, 'plan.md')
+            plan.write_text('one line of the plan\n' * 1200)
+            started = time.monotonic()
+            done = subprocess.run([sys.executable, str(ROOT / 'scripts/local-challenge.py'), '--plan', str(plan), '--model', 'm',
+                                   '--json', *args], capture_output=True, text=True, timeout=40,
+                                  env={**os.environ, 'LOCAL_LLM_URL': f'http://127.0.0.1:{server.server_port}/v1'})
+        return done, time.monotonic() - started
+
+    def test_the_limit_ends_a_reply_that_never_comes_or_trickles(self):
+        over = threading.Event()
+        self.addCleanup(over.set)
+
+        def trickle(handler):
+            handler.send_response(200)
+            handler.end_headers()
+            with contextlib.suppress(OSError):  # until the command is gone
+                while not over.wait(0.3):  # each byte starts a socket timeout again
+                    handler.wfile.write(b' ')
+        for slow in (lambda handler: over.wait(30), trickle):
+            done, seconds = self.run_against(slow, '--time-limit', '0.05')
+            self.assertLess(seconds, 9)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            report = json.loads(done.stdout)
+            self.assertEqual((report['parts_reviewed'], report['stopped_by']), (1, tool.LIMIT))
+            self.assertRegex(report['not_reviewed'][0], r'plan\.md:[1-9]\d+-\d+')
+            self.assertRegex(report['not_reviewed'][-1], r'plan\.md:\d+-1200$')
+            self.assertIn('part 1 of ', done.stderr)
+
+    def test_a_server_that_fails_halfway_does_not_lose_the_report(self):
+        def break_off(handler):
+            handler.send_response(200)
+            handler.send_header('Content-Length', '500')
+            handler.end_headers()
+            handler.wfile.write(b'{"choices": [')
+        for how, named in ((lambda handler: handler.send('broken', 500), 'HTTP Error 500'), (break_off, 'IncompleteRead'),
+                           (lambda handler: handler.send('{"error": "out of memory"}'), 'KeyError')):
+            done, _ = self.run_against(how, '--time-limit', '1e12')
+            self.assertEqual(done.returncode, 2, done.stderr)
+            report = json.loads(done.stdout)
+            self.assertEqual(report['parts_reviewed'], 1)
+            self.assertIn(named, report['stopped_by'])
+            self.assertTrue(report['not_reviewed'])
 
     def test_a_large_change_is_reviewed_in_parts_and_a_cut_is_named(self):
         parts = [('a', '1| ' + 'x' * 90), ('b', '1| ' + 'y' * 90), ('c', '1| ' + 'z' * 500)]

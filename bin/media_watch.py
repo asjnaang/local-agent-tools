@@ -1,9 +1,12 @@
 """Watch a video with an on-device video-language model and answer a question, clip by clip.
 
 Frame differences say what changed, not what the user did or what went wrong. Here a local
-video model (MLX, default Qwen3.6-35B-A3B) watches short clips cut around the moments the screen
-changes and answers one focused question per clip; static stretches are skipped. Only the short
-answers come back, so the cloud agent reads a few lines instead of the video.
+video model (MLX, default Qwen3.6-35B-A3B) watches clips cut around the moments the screen
+changes or something moves and answers one focused question per clip: a clip starts about a second
+before the first moving frame and runs three seconds past the last one, so a slow drag is seen
+from where it started; a movement longer than one clip continues in the next one. Static
+stretches are skipped. Only the short answers come back, so the cloud agent reads a few lines
+instead of the video.
 
 The model runs in the agentic-llm runtime (or `AGENTIC_VLM_PYTHON`) with downloads disabled:
 weights must already be on this Mac (`agentic-llm models --recommended --apply`). The default
@@ -68,7 +71,9 @@ def clips(events, begin, stop, length):
         else:
             first = max(begin, t - 1, spans[-1][1] if spans else begin)  # clips never overlap
             spans.append([first, min(stop, t + 3, first + length)])
-    return [(round(a, 2), round(b, 2)) for a, b in spans if b - a >= 1]
+    # A span shorter than a second is only kept when it is the last one: it carries the final
+    # event's movement up to the end of the video, and dropping it would lose that movement.
+    return [(round(a, 2), round(b, 2)) for i, (a, b) in enumerate(spans) if b - a >= 1 or i == len(spans) - 1]
 
 
 def clip_prompt(question, start, end):
@@ -139,9 +144,15 @@ def watch(filename, question, start=None, end=None, length=20.0, fps=2.0, width=
     began = time.monotonic()
     window = (['-ss', f'{begin:.3f}'] if begin else []) + ['-t', f'{stop - begin:.3f}']
     height = max(2, round(info['height'] * SIGNATURE_WIDTH / info['width'] / 2) * 2)
-    found, repeats, _, _ = select_screens(src, 2.0, min_change, height, window)
-    changes = [begin + n / 2.0 for n, _ in found[1:]] + [begin + n / 2.0 for n, _ in repeats]
-    spans = clips(changes, begin, stop, length) or [(begin, min(stop, begin + length))]
+    found, repeats, _, _, motion = select_screens(src, 2.0, min_change, height, window, spans=True)
+    # A clip covers a whole movement, not just the settled screen after it: every moving sample is
+    # an event, so clips() stretches over the movement and continues it in the next clip when it
+    # is longer than one clip. Instant changes are one sample long and keep their short clip.
+    changes = [begin + n / 2.0 for a, b in motion for n in range(a, b + 1)]
+    changes += [begin + n / 2.0 for n, _ in found[1:]] + [begin + n / 2.0 for n, _ in repeats]
+    # A clip shorter than half a sampling step holds no frame, and ffmpeg refuses an empty one.
+    spans = [(a, b) for a, b in clips(changes, begin, stop, length) if b - a >= 0.5 / fps] \
+        or [(begin, min(stop, begin + length))]
     answers, failed, quiet = [], [], 0
     with tempfile.TemporaryDirectory(prefix='agentic-watch-') as temp:
         jobs = []
