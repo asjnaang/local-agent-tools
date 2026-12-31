@@ -1,0 +1,1 @@
+- `agentic-ready` no longer reports the optional MCP bridge as broken on a Mac that runs the local model server without it.
