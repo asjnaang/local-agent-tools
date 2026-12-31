@@ -283,7 +283,7 @@ def ask(url, model, png, question):
               for p in (png if isinstance(png, list) else [png])]
     body = {'model': model, 'temperature': 0, 'max_tokens': 1500, 'stream': False, 'enable_thinking': False,
             'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': question}, *images]}]}
-    llm_client.log_request(body)
+    body = llm_client.with_recipe(body)
     req = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=300) as reply:
         text = json.load(reply)['choices'][0]['message'].get('content') or ''
@@ -315,7 +315,7 @@ def main(argv=None):
     url = eyes_client.eyes_url()
     model = os.environ.get('ASK_MODEL') or eyes_client.model(url)
     rows = [{'name': c[0], 'png': c[1], 'question': c[2], 'grade': c[3], 'right': c[4][0], 'tier': c[6]} for c in cases]
-    return run_cases('eyes', rows, lambda c: ask(url, model, c['png'], c['question']), args.json_out, args.seed, model=model, font=font_path())
+    return run_cases('eyes', rows, lambda c: ask(url, model, c['png'], c['question']), args.json_out, args.seed, at_once=3, model=model, font=font_path())
 
 
 if __name__ == '__main__':

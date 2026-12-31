@@ -19,7 +19,7 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-SUITES = (('clicks', ['eyes/clicks.py', '--quick'], 16), ('eyes', ['eyes/run.py', '--tier', 'harder'], 8),
+SUITES = (('clicks', ['eyes/clicks.py', '--quick'], 16), ('eyes', ['eyes/run.py', '--tier', 'harder'], 13),
           ('hard', ['hard/run.py', '--quick', '--case-seconds', '120'], 12), ('video', ['eyes/video.py', '--quick'], 5),
           ('ui-hard', ['ui/run.py', '--hard', '--only', 'harder:'], 8))
 TEXT = ('hard', 'ui-hard')

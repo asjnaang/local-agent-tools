@@ -35,6 +35,21 @@ class RunTests(unittest.TestCase):
         self.assertEqual(numbers, [11, 51, 171, 211])  # first and last matches survive the cap
         self.assertNotIn(21, numbers)  # "0 failed" is a counter, not an error
 
+    def test_a_failure_shows_through_a_pipe_and_success_adds_nothing(self):
+        def piped(code, pipe, *options):
+            command = [sys.executable, str(SCRIPT), *options, "--", "sh", "-c", f"seq 1 90; exit {code}"]
+            return subprocess.run(["sh", "-c", f'"$@" {pipe}', "sh", *command], env=self.env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60).stdout
+        for pipe in ("| tail -2", "| head -2", "| grep nothing", "2>&1 | tail -1", "2>&1 | head -1"):
+            with self.subTest(pipe=pipe):
+                self.assertIn("FAILED exit=3", piped(3, pipe))
+        self.assertEqual(piped(0, "2>&1 | tail -1").strip(), "90: 90")
+        self.assertEqual(self.run_tool("--", "true").stderr, "")
+        failed = self.run_tool("--json", "--", "false")
+        self.assertEqual((json.loads(failed.stdout)["exit"], failed.stderr), (1, ""))
+        slow = self.run_tool("--timeout", "1", "--", "sleep", "9")
+        self.assertEqual((slow.returncode, slow.stderr), (124, "TIMEOUT exit=124\n"))
+
     def test_repetitive_passing_lines_in_tail_collapse_but_failure_lines_stay(self):
         suite = ("import sys\nfor i in range(1500): print(f'tests/test_m{i // 50}.py::test_{i} PASSED [{i // 15:3d}%]')\n"
                  "for i in range(8): print(f'E   assert {i} == 120')\n"

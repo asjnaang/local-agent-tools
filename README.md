@@ -174,13 +174,9 @@ and the task.
 | [pdf-efficient](skills/pdf-efficient/SKILL.md) | Index first, then search and read only the pages needed |
 | [image-efficient](skills/image-efficient/SKILL.md) | Metadata, crops, diffs, on-device OCR, optional local vision |
 | [local-llm](skills/local-llm/SKILL.md), [local-compact](skills/local-compact/SKILL.md) | Bounded text jobs and session handoffs on a local MLX model |
-| [local-compact-test](skills/local-compact-test/SKILL.md) | Compare compact quality across models and providers |
 | [computer-use](skills/computer-use/SKILL.md) | Native macOS apps through Cua Driver |
-| [changelog](skills/changelog/SKILL.md) | `changelog.json`, `CHANGELOG.md`, version sync, history archives |
 | [token-retro](skills/token-retro/SKILL.md) | Review a recorded agent session for avoidable work |
-| [make-demo-video](skills/make-demo-video/SKILL.md) | Capture and verify a scripted UI walkthrough |
 | [leak-check](skills/leak-check/SKILL.md) | Keep personal and machine details out of git in any repository (`agentic-leaks`) |
-| [privacy-cleanup](skills/privacy-cleanup/SKILL.md) | Remove a name or private detail from files, scans, metadata and git history, and prove it is gone |
 | [model-scout](skills/model-scout/SKILL.md) | Check the Hugging Face top models against this machine and skip what was already checked (`agentic-scout`) |
 
 </details>

@@ -30,8 +30,8 @@ expected-facts JSON using `agentic-llm eval --compact FILE --expected FILE`.
 It reports exact and formatting-tolerant fact recall, unexpected content and
 gaps without starting a model or contacting a provider. A passing fixture does
 not establish a frontier-quality percentage.
-For multi-case and cross-provider comparisons, read the sibling
-[local-compact-test](../local-compact-test/SKILL.md) skill.
+For multi-case and cross-provider comparisons, read
+`~/.local/share/agentic-llm/benchmarks/compact/cases/README.md`.
 
 The ledger owns file and test status. Inspect originals for any decision that
 the next session will act on; a local model cannot establish correctness or

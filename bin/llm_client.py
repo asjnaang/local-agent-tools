@@ -141,7 +141,12 @@ def with_request(body, extra):
     for ours, other in (('enable_thinking', 'reasoning_effort'), ('reasoning_effort', 'enable_thinking')):
         if ours in asked and other not in asked:  # one thinking setting, the last one: templates reject both
             kwargs.pop(other, None)
-    return {**body, **extra, 'chat_template_kwargs': kwargs}
+    merged = {**body, **extra, 'chat_template_kwargs': kwargs}
+    if not kwargs:
+        del merged['chat_template_kwargs']
+    if {'enable_thinking', 'reasoning_effort'} & set(asked) and 'enable_thinking' not in extra:
+        merged.pop('enable_thinking', None)  # the picture tools set it at the top level
+    return merged
 
 
 def job_request(model, job):

@@ -153,6 +153,12 @@ def context_fit(model: str, context: int, cache: Path, kv_bits=None, venv_python
     if kv_bits:
         source = '--kv-bits'
     weights = weights_size(folder)
+    index = folder / 'model.safetensors.index.json'
+    named = set(json.loads(index.read_text()).get('weight_map', {}).values()) if index.is_file() else set()
+    missing = sorted(name for name in named if not (folder / name).is_file())
+    if missing or not weights:  # what is not there would count as 0 bytes, so any model would fit
+        what = f'{len(missing)} of its {len(named)} weight files are missing' if missing else 'it has no .safetensors weights'
+        raise FileNotFoundError(f'{model}: {what}, so its memory use is unknown; download the weights first')
     if budget is None:
         budget, budget_source = gpu_budget(venv_python, ram_gb)
     else:
