@@ -412,9 +412,9 @@ class VersionTests(unittest.TestCase):
         flaky = model_row('D', 10, {'a': True, 'b': False})
         flaky['cases']['b']['passes'] = 1  # passed one of its two repeats
         report, suites = self.views([flaky])
-        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case passed only some repeats'])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 unsteady case'])
         report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), flaky])
-        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case passed only some repeats'])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 unsteady case'])
         report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), model_row('D', 10, {'a': True, 'b': False})])
         self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case got worse in the last run'])
 
@@ -426,6 +426,10 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(report.saturated(suites, 'D'), [])
         report, suites = self.views([model_row('D', 10, {'a': True, 'b': True})])
         self.assertEqual(len(report.saturated(suites, 'D')), 1)
+        rows, same = [model_row('D', 10, {'a': True}), model_row('C', 10, {'a': True}, suite_hash='s2')], {('ask', 's1', 'p1'): ('s2', 'p1', 'same cases')}
+        report, suites = self.views(rows, same=same)
+        self.assertEqual(report.saturated(suites, 'D'), [])  # the newer tests may be harder
+        self.assertEqual(len(report.saturated(suites, 'D', same)), 1)  # unless they were checked as equal
 
     def test_report_tells_never_passed_from_got_worse_and_groups_versions(self):
         with tempfile.TemporaryDirectory() as d:

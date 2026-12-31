@@ -172,7 +172,7 @@ def suggest(hw, sw, latest, picks, commit, views=None, running=None):
             title = f'{name}: {plural(n, "case")} got worse in the last run'
             because = f'Passed before, {"miss" if n > 1 else "misses"} every try now: {listed}.'
         elif kind == 'flaky':
-            title = f'{name}: {plural(n, "case")} passed only some repeats'
+            title = f'{name}: {plural(n, "unsteady case")}'
             because = f'{listed}: some tries pass and some miss, so one run cannot tell a loss from chance. Rerun {them} to see.'
         else:
             title = f'{name}: {plural(n, "case")} not passed yet'
@@ -739,6 +739,11 @@ def decisions():
         return None
 
 
+def version(suite, r, same):
+    """The suite version of a run; versions checked as equal (same_tests) count as one."""
+    return (same or {}).get((suite, r['suite_hash'], r['prompt']), (r['suite_hash'],))[0]
+
+
 def suite_views(default=None, same=None):
     out = {}
     for suite in SUITE_ORDER:
@@ -749,7 +754,6 @@ def suite_views(default=None, same=None):
         rows = [norm_row(i, r) for i, r in enumerate(raw)]
         last = shown_row(rows, kind, default)
         order = list(last['cases'])
-        version = lambda r: (same or {}).get((suite, r['suite_hash'], r['prompt']), (r['suite_hash'],))[0]  # noqa: B023, E731
         details = answer_details(last) if kind == 'model' else {}
         cases = []
         for name in order:
@@ -764,7 +768,7 @@ def suite_views(default=None, same=None):
                           'state': why_not_passing(name, [r for r in mine if r['i'] <= last['i']], kind), 'since': first,
                           'hint': case_hint(suite, c, details.get(name))})
         prev = next((r for r in reversed(rows[:last['i']]) if r['model'] == last['model']
-                     and version(r) == version(last)), None)
+                     and version(suite, r, same) == version(suite, last, same)), None)
         out[suite] = {'title': title, 'what': what, 'kind': kind, 'rows': rows, 'cases': cases, 'shown': last['i'],
                       'prev': prev['i'] if prev else None, 'case_seconds': case_seconds(rows),
                       'groups': groups(rows) if kind == 'model' else []}
@@ -788,17 +792,17 @@ def collect():
             'default_agent': default, 'running': running, 'roles': roles(hw, sw, suites, running), 'suites': suites,
             'promotions': promotions(suites, default, same), 'decisions': decisions(), 'setups': setups(suites),
             'failing': {s: failing(r) for s, r in latest.items()},  # model suites: the default's latest run
-            'suggestions': suggest(hw, sw, latest, picks, commit, suites, running) + saturated(suites, default)}
+            'suggestions': suggest(hw, sw, latest, picks, commit, suites, running) + saturated(suites, default, same)}
 
 
-def saturated(suites, default):
+def saturated(suites, default, same=None):
     """A model suite the default passes in full cannot rank a better model on accuracy, only on speed."""
     out = []
     for suite, v in suites.items():
         if v['kind'] != 'model':
             continue
         now = v['rows'][-1]
-        mine = [r for r in v['rows'] if r['model'] == default and r['suite_hash'] == now['suite_hash']]
+        mine = [r for r in v['rows'] if r['model'] == default and version(suite, r, same) == version(suite, now, same)]
         if not mine:
             continue
         last = mine[-1]
