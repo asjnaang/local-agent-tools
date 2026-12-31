@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -81,6 +80,7 @@ class DocExtract(unittest.TestCase):
             [case] = [c for c in ask_eval.cases(Path(tmp)) if c[0] == 'doc: extract']
         with patch.object(ask_eval, 'cases', return_value=[case]), \
                 patch.object(ask_eval.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, answer, '')), \
+                patch.object(ask_eval.harder_text, 'run', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()):
             return ask_eval.main() == 0
 
