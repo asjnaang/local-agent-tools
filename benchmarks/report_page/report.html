@@ -313,7 +313,7 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
   </section>
 
   <section class="panel" id="p-roles" role="tabpanel" aria-labelledby="t-roles" data-panel="roles" tabindex="0">
-  <div class="phead"><h2 id="roles">Models by job</h2><p class="sub">The model the roster picks for each job on this machine's memory, and what the suites measured for it.</p></div>
+  <div class="phead"><h2 id="roles">Models by job</h2><p class="sub">The model this machine runs for each job, or the roster's pick for its memory where none is measured, and what the suites found.</p></div>
   <div id="roles-box" class="grid g2"></div>
   </section>
 
@@ -443,7 +443,8 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
       '</div>' + chip(label, tone, status === 'running') + '</div>';
     h += '<div class="bar" style="height:8px;margin-top:16px">' + seg(passed, total, 'g') + seg(failed, total, 'b') +
       seg(skipped + count(function (s) { return s === 'stopped' || s === 'not run'; }), total, 's') + seg(running ? 1 : 0, total, 'r') + '</div>';
-    h += '<div class="live-nums"><div><b>' + done + '<span style="font-size:15px;color:var(--muted)"> / ' + total + '</span></b><span>finished</span></div><div><b>' + left +
+    var counted = done || status === 'running';  // some suites report only their total
+    if (counted) h += '<div class="live-nums"><div><b>' + done + '<span style="font-size:15px;color:var(--muted)"> / ' + total + '</span></b><span>finished</span></div><div><b>' + left +
       '</b><span>left</span></div><div><b style="color:var(--good)">' + passed + '</b><span>passed</span></div><div><b style="color:' +
       (failed ? 'var(--bad)' : 'inherit') + '">' + failed + '</b><span>failed' + (skipped ? ' · ' + skipped + ' skipped' : '') + '</span></div></div>';
     if (status === 'running' && running) {
@@ -460,8 +461,8 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
       var its = p.items || [], ok = its.filter(function (i) { return i.status === 'pass'; }).length;
       return '<div><div style="display:flex;justify-content:space-between;gap:8px;align-items:center">' +
         '<h3 style="font-size:15px">' + esc(p.label) + '</h3>' + chip(p.status, toneOf(p.status)) + '</div>' +
-        '<div class="small muted">' + (p.summary ? esc(p.summary) : ok + ' of ' + its.length + ' passed so far') + '</div>' +
-        '<ul class="items">' + its.map(function (i) {
+        '<div class="small muted">' + (p.summary ? esc(p.summary) : counted ? ok + ' of ' + its.length + ' passed so far' : 'This suite reports only its total.') + '</div>' +
+        '<ul class="items">' + (counted ? its : []).map(function (i) {
           var right = i.status === 'running' ? dur(since(i.started)) : i.seconds != null ? dur(i.seconds) : '';
           var end = i.ended && ['queued', 'running'].indexOf(i.status) < 0 ? clock(i.ended) : '';
           return '<li>' + icon(i.status) + '<span>' + esc(i.name) + '</span><span class="small muted nowrap" title="' + esc(end ? 'finished ' + end : '') + '">' + esc(right) +
@@ -548,8 +549,14 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
     var won = Object.keys(wins).map(stitle), allLost = Object.keys(losses).filter(function (k) { return losses[k] === ran[k]; }).map(stitle);
     var why = plural(P.length, 'other model') + ' measured against it, and none passes every check.';
     if (won.length) why += ' Some do better on <b>' + esc(won.join(', ')) + '</b>';
-    if (allLost.length) why += (won.length ? ', but every one' : ' Every one') + ' does worse on <b>' + esc(allLost.join(', ')) + '</b>';
+    if (allLost.length) why += (won.length ? ', but every one' : ' Every one') + ' loses a case or is too slow on <b>' + esc(allLost.join(', ')) + '</b>';
     if (won.length || allLost.length) why += '.';
+    P.forEach(function (p) {  // passing more and still losing is worth saying: it may suit a job where time does not matter
+      var more = p.suites.filter(function (s) { return s.verdict === 'keep default' && s.candidate && s.candidate.passed > s.default.passed; });
+      if (!more.length) return;
+      var t = more.map(function (s) { return s.candidate.seconds / s.default.seconds; }).filter(isFinite);
+      why += ' ' + mname(p.candidate) + ' passes more in total on <b>' + esc(more.map(function (s) { return stitle(s.suite) + ' (' + s.candidate.passed + ' against ' + s.default.passed + ')'; }).join(', ')) +
+        '</b>' + (t.length ? ', at ' + Math.min.apply(null, t).toFixed(1) + ' to ' + Math.max.apply(null, t).toFixed(1) + ' times the time' : '') + '.'; });
     el.innerHTML = '<div class="k">Is the default still the best?</div><div class="big">Yes. Keep ' + mname(def) + '</div>' +
       '<p class="why">' + why + '</p><p style="margin-top:12px"><button type="button" class="link" data-goto="promote">Compare the models</button></p>';
   }
@@ -776,8 +783,8 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
       line('Chip', hw.chip + (hw.cores ? ', ' + hw.cores + ' cores' : '')) + line('Memory', hw.ram_gb + ' GB') + line('Free disk', hw.free_disk_gb + ' GB') +
       line('System', hw.os) + line('Python', hw.python) + '</div></div>' +
       '<div><div class="sect" style="margin-top:0"><h3 style="font-size:17px">Models</h3></div><div class="list">' + servers + '</div>' +
-      '<div class="list flat" style="margin-top:14px">' + Object.keys(picks).sort(function (a, b) { return (a !== 'agent') - (b !== 'agent'); }).map(function (k) {
-        return line(k.charAt(0).toUpperCase() + k.slice(1) + ' pick', picks[k] ? short(picks[k]) : 'none'); }).join('') + '</div></div>' +
+      '<div class="list flat" style="margin-top:14px">' + line('In use', R.running ? short(R.running) : 'none measured') + Object.keys(picks).sort(function (a, b) { return (a !== 'agent') - (b !== 'agent'); }).map(function (k) {
+        return line(k.charAt(0).toUpperCase() + k.slice(1) + ' pick of the roster', picks[k] ? short(picks[k]) : 'none'); }).join('') + '</div></div>' +
       '<div><div class="sect" style="margin-top:0"><h3 style="font-size:17px">Tools the suites use</h3></div><div class="list">' + drivers + '</div></div>';
     $('intro').innerHTML = '<div class="meta">' + [hw.chip, hw.ram_gb ? hw.ram_gb + ' GB memory' : '', hw.os, hw.free_disk_gb != null ? hw.free_disk_gb + ' GB free' : '']
       .filter(Boolean).map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div><div class="meta small" style="margin-top:4px"><span>Updated ' + when(R.written) + '</span>' +
