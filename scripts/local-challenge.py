@@ -350,6 +350,7 @@ def main():
             if reply.get('finish_reason') == 'length':
                 cut_off.append(1)
                 say('a reply was cut off at the token limit')
+                return ''  # half a list can still hold a readable "[]": ask again in smaller parts
             return llm_client.strip_noise(reply['text'])
 
         def say(text):

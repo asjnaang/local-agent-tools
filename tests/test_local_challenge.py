@@ -188,6 +188,18 @@ class ChallengeTests(unittest.TestCase):
         self.assertEqual(json.loads(done.stdout)['cut_off'], 1)
         self.assertIn('cut off at the token limit', done.stderr)
 
+    def test_a_cut_off_reply_never_counts_its_part_as_reviewed(self):
+        """The cut-off list does not parse, but the "[]" quoted inside it does: it read as "no findings"."""
+        half = '[{"severity": "major", "file": "plan.md", "quote": "x = []", "problem": "the rest was cut'
+        plain, _ = self.run_against(lambda handler: handler.send(json.dumps(
+            {'choices': [{'message': {'content': '[]'}, 'finish_reason': 'stop'}]})))
+        cut, _ = self.run_against(lambda handler: handler.send(json.dumps(
+            {'choices': [{'message': {'content': half}, 'finish_reason': 'length'}]})))
+        self.assertEqual(json.loads(cut.stdout)['cut_off'], 1)
+        # the part is asked again in halves, or named as not reviewed
+        asked, before = json.loads(cut.stdout), json.loads(plain.stdout)
+        self.assertTrue(asked['not_reviewed'] or asked['parts_reviewed'] > before['parts_reviewed'], asked)
+
     def test_a_part_leaves_room_for_the_answer_in_dense_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             small = Path(tmp, 'small.md')  # many small files fill a part to its limit; a long plan alone fills half
