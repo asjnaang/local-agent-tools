@@ -4,8 +4,8 @@
     agentic-ready                 check everything, print one line per item
     agentic-ready --repair        also fix what is safe: reinstall stale or broken files from a
                                   clean repo checkout, restart the local LLM login agent
-    agentic-ready --cached --quiet   for agent session-start hooks: print only problems, from
-                                  the last status (rechecks when it is over 6 hours old)
+    agentic-ready --cached --quiet   for agent session-start hooks: print only problems and exit 0;
+                                  a good status is reused for 6 hours, a failure is checked again
 
 Also refreshes what this machine can run locally (machine_profile.py).
 Never downloads models, installs new tools or edits rules; those are reported with the command
@@ -304,7 +304,8 @@ def main():
     elif args.cached and STATE.exists():
         try:
             status = json.loads(STATE.read_text())
-            if time.time() - status['checked'] < 6 * 3600:
+            # a failure may be over by now, and a full check takes under a second
+            if time.time() - status['checked'] < 6 * 3600 and all(r['ok'] for r in status['rows']):
                 rows, actions = status['rows'], status.get('repairs', [])
         except (ValueError, KeyError, OSError):
             rows = None
@@ -334,7 +335,8 @@ def main():
     if bad and args.notify:
         sh(['osascript', '-e', f'display notification "{len(bad)} problem(s); run agentic-ready" '
             'with title "local-agent-tools"'])
-    return 1 if bad else 0
+    # a session-start hook that exits 1 shows the owner an empty error, and the agent never sees the lines above
+    return 1 if bad and not (args.cached and args.quiet) else 0
 
 
 if __name__ == '__main__':

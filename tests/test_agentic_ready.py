@@ -46,6 +46,23 @@ class ReadyTests(unittest.TestCase):
         result = self.run_ready('--cached', '--quiet')
         self.assertEqual((result.returncode, result.stdout), (0, ''))  # healthy: zero tokens
 
+    def test_cached_checks_a_saved_failure_again(self):
+        self.run_ready()
+        state = self.home / '.local/state/agentic-tools/ready.json'
+        status = json.loads(state.read_text())
+        status['rows'] = [{'item': 'over long ago', 'ok': False, 'detail': '', 'repair': None}]
+        state.write_text(json.dumps(status))
+        result = self.run_ready('--cached', '--quiet')
+        self.assertNotIn('over long ago', result.stdout)
+        self.assertIn('FAIL launchers', result.stdout)  # what is wrong now
+
+    def test_session_start_form_exits_0_so_that_the_agent_gets_the_message(self):
+        result = self.run_ready('--cached', '--quiet')
+        self.assertIn('FAIL launchers', result.stdout)
+        self.assertEqual(result.returncode, 0)
+        for other in (['--quiet'], ['--cached'], ['--cached', '--quiet', '--json']):
+            self.assertEqual(self.run_ready(*other).returncode, 1, other)
+
     def test_core_json_reports_optional_features_without_counting_them_as_failures(self):
         result = self.run_ready('--core', '--json')
         self.assertEqual(result.returncode, 1)
