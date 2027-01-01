@@ -24,6 +24,8 @@ jobs:
           uv pip sync --require-hashes --python .venv/bin/python requirements.lock
       - name: Unit tests
         run: .venv/bin/python -m unittest discover -s tests
+      - name: The tests leave the real results folder alone
+        run: test ! -e temp/benchmarks
       - name: Changelog entries are files in changelog.d, not new CHANGELOG.md lines
         if: github.event_name == 'pull_request'
         env:

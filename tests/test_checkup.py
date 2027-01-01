@@ -235,7 +235,9 @@ class ReportTest(unittest.TestCase):
 
     def test_results_folder_is_gitignored(self):
         self.assertIn('temp/', (ROOT / '.gitignore').read_text().splitlines())
-        self.assertEqual(checkup.OUT, Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks'))
+        self.assertEqual(checkup.OUT, checkup.results_dir())
+        if 'AGENTIC_BENCH_DIR' not in os.environ:
+            self.assertEqual(checkup.OUT.parts[-2:], ('temp', 'benchmarks'))
 
 
 class NudgeTest(unittest.TestCase):
