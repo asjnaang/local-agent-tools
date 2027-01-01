@@ -1,0 +1,1 @@
+- A session no longer starts with an empty hook error when `agentic-ready` finds a problem: the agent now gets the message, and a saved failure is checked again instead of being repeated for 6 hours.
