@@ -38,7 +38,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
+sys.path.insert(0, str(ROOT / 'benchmarks'))
+from results_dir import results_dir  # noqa: E402
+HISTORY = results_dir()
 PRICES_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing'
 PRICES_READ = '2026-12-18'
 # model: (input, 5m cache write, 1h cache write, cache read, output) in USD per million tokens

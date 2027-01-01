@@ -25,6 +25,8 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'benchmarks'))
+from results_dir import results_dir  # noqa: E402
 BEAT_SECONDS = 5
 KEEP_PREVIOUS = 8
 _OWN = {'session': False, 'phase': None, 'beat': None, 'hooked': False}
@@ -36,7 +38,7 @@ def enabled():
 
 
 def folder():
-    return Path(os.environ.get('BENCH_LIVE_DIR') or Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks') / 'live')
+    return Path(os.environ.get('BENCH_LIVE_DIR') or results_dir() / 'live')
 
 
 def now():
@@ -236,7 +238,7 @@ def phase_start(suite, names=None, auto_next=False):
 
 
 def _history_names(suite):
-    path = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks') / f'{suite}.jsonl'
+    path = results_dir() / f'{suite}.jsonl'
     try:
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     except (OSError, ValueError):
