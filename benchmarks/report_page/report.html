@@ -283,8 +283,8 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
   <div class="phead"><h2 id="summary">Overview</h2><p class="sub">Which model to keep, what needs a look and what to run next. Each answer opens the tab with the detail.</p></div>
   <div id="verdict" class="card verdict-card"></div>
   <div id="glance" class="tiles"></div>
-  <div class="sect"><h3>Suites</h3><span class="small muted">Latest saved run of each. A case passes only when every repeat passed.</span></div>
   <div id="summary-choice"></div>
+  <div class="sect"><h3>Suites</h3><span class="small muted">Latest saved run of each. A case passes only when every repeat passed.</span></div>
   <div id="summary-box" class="list suites"></div>
   </section>
 
@@ -620,8 +620,11 @@ tr.best td { background:color-mix(in srgb,var(--good-bg) 45%,transparent); }
       '<div class="tablewrap" style="box-shadow:none;border-radius:0"><table><thead><tr><th>Job</th><th>Use</th><th>Why</th><th>How sure</th></tr></thead><tbody>' + d.jobs.map(function (j) {
         return '<tr><td><b>' + esc(j.job) + '</b></td><td>' + esc(j.use) + '</td><td>' + esc(j.why) + '</td><td>' + esc(j.sure) + '</td></tr>'; }).join('') +
       '</tbody></table></div></div>';
-    $('promote-choice').innerHTML = $('summary-choice').innerHTML = d && d.summary ? '<div class="card" style="margin-bottom:18px"><b>Your choice:</b> ' + esc(d.summary) +
+    $('promote-choice').innerHTML = d && d.summary ? '<div class="card" style="margin-bottom:18px"><b>Your choice:</b> ' + esc(d.summary) +
       ' <button type="button" class="link" data-goto="roles">See it per job</button></div>' : '';
+    $('summary-choice').innerHTML = !d ? '' : '<div class="sect"><h3>Which model does what</h3><span class="small muted">Your choice. <button type="button" class="link" data-goto="roles">See why</button></span></div>' +
+      '<div class="tablewrap"><table><thead><tr><th>Job</th><th>Use</th></tr></thead><tbody>' + d.jobs.map(function (j) {
+        return '<tr><td><b>' + esc(j.job) + '</b></td><td>' + esc(j.use) + '</td></tr>'; }).join('') + '</tbody></table></div>';
   }
   function renderRoles() {
     renderChoice();
