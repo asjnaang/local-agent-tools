@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -162,7 +163,7 @@ def sentences(steps, applied):
     if parts:
         what = ', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]
         setup = ROOT / 'install.sh'
-        again = ' To install it again: %s' % (tilde(setup) if setup.is_file() else './install.sh in your clone')
+        again = ' To install it again: %s' % (shlex.quote(str(setup)) if setup.is_file() else './install.sh in your clone')
         yield ('Removed local-agent-tools: %s.' % what + again) if applied else 'Would remove local-agent-tools: %s.' % what
     else:
         yield 'Nothing to remove: local-agent-tools is not installed here.'

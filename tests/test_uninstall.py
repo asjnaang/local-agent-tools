@@ -2,11 +2,13 @@
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,9 +114,18 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(rest, ['Kept the note in /r/two, a shared file; --include-linked removes it there too.',
                                 'Kept the note in /r/three: block edited by hand; remove it yourself'])
 
+    def test_the_way_back_is_a_command_also_with_a_space_in_the_path(self):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import uninstall
+        steps = {'delete': ['a'], 'journals': [], 'remove_dirs': [], 'keep_edited': [], 'keep_data': [], 'login_agent': None,
+                 'searxng': None, 'guard': {'action': 'none'}, 'rules': []}
+        with tempfile.TemporaryDirectory(prefix='my tools ') as temp, patch.object(uninstall, 'ROOT', Path(temp)):
+            Path(temp, 'install.sh').touch()
+            [line] = uninstall.sentences(steps, True)
+            self.assertEqual(shlex.split(line.partition('install it again: ')[2]), [str(Path(temp, 'install.sh'))])
+
     def test_file_edited_after_planning_is_kept(self):
         import importlib.util
-        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
             runtime = home / '.local/share/agentic-media'

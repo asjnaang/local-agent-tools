@@ -18,6 +18,7 @@ class SetupUiTests(unittest.TestCase):
 
     def run_ui(self, *args, data):
         env = {**os.environ, 'HOME': str(self.home), 'NO_COLOR': '1'}
+        env.pop('CODEX_HOME', None)  # it says where Codex lives, also outside this test's home
         result = subprocess.run([sys.executable, str(UI), *args], input=json.dumps(data, indent=2),
                                 capture_output=True, text=True, env=env, check=True)
         return result.stdout
