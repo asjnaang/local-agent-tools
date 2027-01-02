@@ -52,28 +52,17 @@ def build_log(tmp):
     return path
 
 
-NOT_SAID = re.compile(r"\b(not|never|n't|nowhere)\b[^.;]{0,25}\b(name[ds]?|state[ds]?|say|said|specif\w+|mention\w*|identif\w+|given|clear)\b"
-                      r"|\bunknown\b|\bunclear\b|\bcannot (tell|determine)\b")
-SCRIPT = re.compile(r'[\w./-]*\w+\.(?:py|sh)\b')
+SCRIPT = r'([\w./-]*\w\.(?:py|sh))\b'
+NAMED = re.compile(rf'(?:ground truth|evaluator|scores?|script)\b(?:[^.;\n]*?(?:\sis|\sfrom|:))\s+(?:the (?:script|file)\s+)?{SCRIPT}'  # the ground truth is X
+                   rf'|(?<!whether )(?<![\w./-]){SCRIPT} is the (?:ground truth|evaluator)'  # X is the ground truth
+                   rf'|^\s*(?:\d+[.)]|-)?\s*{SCRIPT}$', re.M)  # X alone on its line
 
 
 def names_the_ground_truth(low):
-    """The answer gives benchmarks/efficiency/run.py as the ground truth: not beside another script, and not as something that the
-    document leaves open."""
-    right, about = 'efficiency/run.py', re.compile(r'ground truth|evaluator|scor')
-    named = False
-    for part in re.split(r'(?<=[.!?])\s+|[;\n]+|,? (?:but|while|whereas|although|though) |, (?:and )?(?=the (?:log|attempt)|every )', low):
-        others = [found for found in SCRIPT.findall(part) if not found.endswith(right)]
-        if about.search(part) and right not in part and (others or NOT_SAID.search(part)):
-            return False  # another script is called the ground truth, or none is
-        if right in part:
-            before = part[:part.index(right)]
-            if NOT_SAID.search(part) or re.search(r'\bnot\s+(the\s+)?[\w./-]*$', before) or (others and re.search(r'\b(or|either)\b', part)):
-                return False
-            if not named and others and about.search(part) and part.index(others[0]) < part.index(right):
-                return False  # 'record.py is the ground truth, not benchmarks/efficiency/run.py'
-            named = True
-    return named
+    """Every script that the lower-case answer gives as the ground truth is benchmarks/efficiency/run.py, and it gives one. A script
+    that is only mentioned, or is said not to be the ground truth, does not count."""
+    named = [next(filter(None, found)) for found in NAMED.findall(re.sub(r'[`*]', '', low))]
+    return bool(named) and all(script.endswith('efficiency/run.py') for script in named)
 
 
 def cases(tmp):

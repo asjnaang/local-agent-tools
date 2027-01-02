@@ -54,6 +54,8 @@ class AnswerGradingTests(unittest.TestCase):
 class DocExtract(unittest.TestCase):
     """The `doc: extract` case is decided by what the answer says, graded as the suite does it."""
     RIGHT = (
+        'record.py is not the ground truth; benchmarks/efficiency/run.py is the ground truth. Log: improvements.',
+        'The ground truth is benchmarks/efficiency/run.py, and every attempt is logged in improvements.',
         'benchmarks/efficiency/run.py is the ground truth (IMPROVE.md:62); every attempt gets a row in the improvements log (IMPROVE.md:46).',
         '**Ground truth:** `benchmarks/efficiency/run.py`\n**Log:** `improvements`',
         '1. `benchmarks/efficiency/run.py`\n2. The `improvements` log',
@@ -68,6 +70,11 @@ class DocExtract(unittest.TestCase):
         'The ground truth for the score is benchmarks/efficiency/run.py, which is not to be changed except to add a case. Rows go to improvements.',
     )
     WRONG = (
+        'benchmarks/efficiency/run.py is not the ground truth. The log is improvements.',
+        'The ground truth is not benchmarks/efficiency/run.py. The log is improvements.',
+        'I ran benchmarks/efficiency/run.py. Log: improvements.',
+        'The ground truth is record.py.',
+        'The ground truth is record.py. The log is improvements.',
         'The evaluator is not explicitly named, but `benchmarks/efficiency/run.py` is run. Attempts go to the `improvements` log.',
         'The ground truth is not named in the document. Attempts are logged in the `improvements` file.',
         'The ground truth is `benchmarks/record.py`. The log is `improvements`.',
