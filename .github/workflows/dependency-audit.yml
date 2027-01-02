@@ -27,4 +27,8 @@ jobs:
             # CVE-2026-137940 has no fixed Pillow release yet; remove once one ships.
             pip-audit -r "$lock" --require-hashes --disable-pip --ignore-vuln CVE-2026-137940 || failed=1
           done
+          # CVE-2026-145808 is in `transformers serve`, which the setup never runs; mlx-optiq does not accept the fixed release yet.
+          for lock in docs/setups/*.next.lock; do
+            pip-audit -r "$lock" --require-hashes --disable-pip --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808 || failed=1
+          done
           exit "$failed"

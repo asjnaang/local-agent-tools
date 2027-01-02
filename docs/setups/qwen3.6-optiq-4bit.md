@@ -8,6 +8,11 @@ This record keeps the exact versions that were measured, so it falls behind on u
 not for daily use. Three of its packages have published security advisories: filelock 4.2.12 (fixed in 4.3.0),
 pypdf 7.1.1 (7.2.0) and transformers 5.12.1 (5.25.0).
 
+[The next lock](qwen3.6-optiq-4bit.next.lock) is the same setup with filelock 4.7.0 and pypdf 7.4.2, and nothing else
+changed. It has not been measured yet: run the suites of step 4 with it, and it replaces the record when they hold.
+transformers has to wait, because no mlx-optiq release up to 0.9.7 (January 2, 2027) accepts 5.13 or newer. Its advisory is about
+`transformers serve`, which this setup never starts.
+
 Two files belong to it: [the package lock](qwen3.6-optiq-4bit.lock) (every package of the engine, with hashes) and
 [the weight checksums](qwen3.6-optiq-4bit.sha256).
 
