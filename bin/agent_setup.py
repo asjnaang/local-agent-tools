@@ -592,13 +592,13 @@ def apply_guard(home, command, remove=False, stamp=None):
 HANDOFF = "agentic-handoff"
 
 
-def handoff_setup(home, command, open_with=None, remove=False, apply=False, stamp=None):
+def handoff_setup(home, command, open_with=None, remove=False, apply=False, stamp=None, codex_home=None):
     """The idle-handoff hooks (bin/agentic_handoff.py) of Claude Code and Codex: what setup would do per file, or did with apply.
     Linked or invalid files are left alone. Codex cannot be woken by a hook, so it gets the prompt hook only."""
     quoted = shlex.quote(str(command))
     timer = {"type": "command", "command": f"{quoted} wait", "timeout": 3600, "asyncRewake": True}
     plans = []
-    for settings in (home / ".claude/settings.json", home / ".codex/hooks.json"):
+    for settings in (home / ".claude/settings.json", (codex_home or home / ".codex") / "hooks.json"):
         plan = {"file": str(settings), "action": "unchanged", "reason": None}
         plans.append(plan)
         if not settings.parent.is_dir():
@@ -699,7 +699,8 @@ def main():
                   + (f" ({result['reason']})" if result.get("reason") else ""))
             return 0
         if args.command == "handoff":
-            for result in handoff_setup(home, home / ".local/bin/agentic-handoff", args.open, args.remove, args.apply):
+            for result in handoff_setup(home, home / ".local/bin/agentic-handoff", args.open, args.remove, args.apply,
+                                        codex_home=codex_home):
                 print(f"{result['action']}: {result['file']}" + (f" ({result['reason']})" if result["reason"] else ""))
             return 0
         if args.command == "links-plan":

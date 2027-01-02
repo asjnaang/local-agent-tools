@@ -18,6 +18,12 @@ eyes_suite = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eyes_suite)
 
 
+def setUpModule():
+    quiet = patch.dict(os.environ, BENCH_LIVE='0')  # these run whole suites: no live progress in the real results folder
+    quiet.start()
+    unittest.addModuleCleanup(quiet.stop)
+
+
 class CaseTests(unittest.TestCase):
     def test_each_case_accepts_its_right_answer_and_rejects_the_likely_wrong_one(self):
         for seed in map(str, range(12)):

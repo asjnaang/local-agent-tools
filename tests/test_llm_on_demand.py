@@ -24,6 +24,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self): self.send(b'{"data": [{"id": "m:no-think"}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        open(sys.argv[2] + '.asked', 'a').write(f"{body.get('name')}\n")
         if body.get('die'): os._exit(3)
         if body.get('stream'):
             self.send_response(200); self.send_header('Transfer-Encoding', 'chunked'); self.end_headers()
@@ -50,7 +51,7 @@ def alive(pid):
 
 
 class OnDemand(unittest.TestCase):
-    IDLE = 1.0
+    IDLE, FRONT = 1.0, ()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -65,7 +66,7 @@ class OnDemand(unittest.TestCase):
 
     def launch(self, *extra):
         self.front = subprocess.Popen(
-            [sys.executable, str(ROOT / 'bin/llm_on_demand.py'), '--port', str(self.port), '--idle', str(self.IDLE),
+            [sys.executable, str(ROOT / 'bin/llm_on_demand.py'), '--port', str(self.port), '--idle', str(self.IDLE), *self.FRONT,
              '--state', str(self.dir / 'state.json'), '--', sys.executable, str(self.dir / 'server.py'), '{port}',
              str(self.starts), *extra], stderr=subprocess.DEVNULL)
         self.addCleanup(self.front.wait)
@@ -95,6 +96,23 @@ class OnDemand(unittest.TestCase):
                 return True
             time.sleep(0.05)
         return False
+
+    def asked(self):
+        file = self.dir / 'starts.asked'
+        return [name for name in file.read_text().split() if name != 'None'] if file.exists() else []
+
+    def post(self, **body):
+        """A connection whose request is sent and whose answer nobody has read yet."""
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+        self.addCleanup(c.close)
+        c.request('POST', '/v1/chat/completions', json.dumps(body))
+        return c
+
+    def until(self, names, within=10):
+        end = time.time() + within
+        while self.asked() != names and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.asked(), names)
 
     def test_starts_on_a_post_stops_when_idle_and_starts_again(self):
         self.assertEqual(self.pids(), [])
@@ -183,6 +201,44 @@ class OnDemand(unittest.TestCase):
         self.launch('--other-model')
         self.assertEqual(self.call('GET', '/v1/models')[0], 200)
         self.assertEqual(len(self.pids()), 2)
+
+    def test_a_client_that_leaves_while_the_server_starts_is_dropped(self):
+        (self.dir / 'server.py').write_text('import time; time.sleep(1.5)\n' + STAND_IN)
+        self.post(name='gone').close()
+        time.sleep(0.3)
+        self.assertEqual(self.post(name='stays').getresponse().status, 200)
+        self.assertEqual(self.asked(), ['stays'])
+
+
+class Queue(OnDemand):
+    """One request at a time, the others wait in the front. The tests above must hold too."""
+    FRONT = ('--at-once', '1')
+
+    def test_a_request_whose_client_left_the_queue_never_reaches_the_server(self):
+        first = self.post(name='first', sleep=2.5)
+        self.until(['first'])
+        gone = self.post(name='gone')
+        time.sleep(0.2)
+        last = self.post(name='last')
+        time.sleep(0.2)
+        self.assertEqual(self.asked(), ['first'], 'the others wait in the front')
+        gone.close()
+        self.assertEqual(first.getresponse().status, 200)
+        self.assertEqual(json.loads(last.getresponse().read())['echo']['name'], 'last')
+        self.assertEqual(self.asked(), ['first', 'last'])
+
+    def test_waiting_requests_are_answered_in_order(self):
+        waiting = [self.post(name='0', sleep=1)]
+        self.until(['0'])
+        for name in '123':
+            waiting.append(self.post(name=name))
+            time.sleep(0.15)
+        self.assertEqual([c.getresponse().status for c in waiting], [200] * 4)
+        self.assertEqual(self.asked(), list('0123'))
+
+    def test_a_failed_request_gives_its_turn_back(self):
+        self.assertEqual(self.post(name='a', die=1).getresponse().status, 502)
+        self.assertEqual(self.post(name='b').getresponse().status, 200)
 
 
 class Start(unittest.TestCase):
@@ -276,6 +332,7 @@ class SplashEngine(unittest.TestCase):
         run, args, entry = self.start(SIDEKICK_ENGINE='splash')
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(args[args.index('--port') + 1], '8080')
+        self.assertEqual(args[args.index('--at-once') + 1], '0')
         server = args[args.index('--') + 1:]
         self.assertTrue(server[0].endswith('/splash'))
         self.assertEqual(server[server.index('--model') + 1], entry['served_id'])

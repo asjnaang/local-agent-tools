@@ -58,9 +58,10 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402  live progress page under temp/ (benchmarks/live.py)
 import recipe as recipes  # noqa: E402  each model's own config and what really serves it
+from results_dir import results_dir  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
+HISTORY = results_dir()
 SUITES = {  # name: (script relative to the repo, extra args, kind)
     'efficiency': ('benchmarks/efficiency/run.py', [], 'strict'),
     'traps': ('benchmarks/traps/run.py', ['--group', 'tool'], 'tokens'),

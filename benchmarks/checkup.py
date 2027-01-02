@@ -31,7 +31,9 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp/benchmarks')
+sys.path.insert(0, str(ROOT / 'benchmarks'))
+from results_dir import results_dir  # noqa: E402
+OUT = results_dir()
 REPORT = 'report.html'
 sys.path.insert(0, str(ROOT / 'bin'))
 
