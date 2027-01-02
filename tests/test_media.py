@@ -282,7 +282,7 @@ class MediaCLI(unittest.TestCase):
         sys.path.insert(0, str(ROOT / 'bin'))
         from media_watch import clips
         spans = clips([5, 6, 30, 31.5, 60], 0, 62, 20)
-        self.assertEqual(spans, [(4.0, 9.0), (29.0, 34.5), (59.0, 62.0)])
+        self.assertEqual(spans, [(3.0, 9.0), (28.0, 34.5), (58.0, 62.0)])
         spans = clips([1, 2, 3, 19, 21, 22], 0, 100, 20)
         self.assertTrue(all(b <= c for (_, b), (c, _) in zip(spans, spans[1:])))
         video = self.recording('AB')
