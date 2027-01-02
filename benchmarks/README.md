@@ -15,7 +15,7 @@ never committed) and fails on any regression against a reference run.
 | `traps-model` | The local model on direct and trap tasks, text and media (simple/medium/hard) | a model server | ~1 min/run |
 | `ui` | The local UI agents on 19 real tasks: web pages (14, headless) and Calculator (5); scored on saved app state, which also catches collateral damage. Each row splits model time from the rest | a model server; agent-browser for web; macOS and cua-driver for Calculator | ~1-2 min/task |
 | `ui-vscode` | 3 VS Code tasks in VS Code's own web server (`code serve-web`) and a headless browser, so no window takes focus; the first run fetches the VS Code server into `~/.cache` | as `ui`, plus VS Code | ~1-2 min/task |
-| `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, 0 = native) | as `ui`, plus `agentic-llm eyes start` | slower |
+| `ui-eyes` | `ui` with the vision model checking each step; screenshot size from `AGENTIC_EYES_MAX_SIDE` (default 1280, native above 1920 px; 0 = always native) | as `ui`, plus `agentic-llm eyes start` | slower |
 | `quick.py` | Is a model worth the full suites? 49 cases from the five suites below; stops once too many are missed | as `ui-hard` and `eyes` | ~5 min on a fast model |
 | `hard` | 44 seeded questions through `ask-local --think`, one exact answer each, computed and never typed in | a model server | ~2 to 4 min/run |
 | `ui-hard` | 38 web tasks on `ui/hard.html` and `ui/harder.html`: opening dialogs, short notices, look-alikes, lists that reorder, results from the command line, and faults to report | as `ui`, web part | ~13 min/run |

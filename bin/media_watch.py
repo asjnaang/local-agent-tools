@@ -2,7 +2,7 @@
 
 Frame differences say what changed, not what the user did or what went wrong. Here a local
 video model (MLX, default Qwen3.6-35B-A3B) watches clips cut around the moments the screen
-changes or something moves and answers one focused question per clip: a clip starts about a second
+changes or something moves and answers one focused question per clip: a clip starts about two seconds
 before the first moving frame and runs three seconds past the last one, so a slow drag is seen
 from where it started; a movement longer than one clip continues in the next one. Static
 stretches are skipped. Only the short answers come back, so the cloud agent reads a few lines
@@ -28,6 +28,7 @@ from media_video import SIGNATURE_WIDTH, _tool, probe, seconds, select_screens, 
 DEFAULT_MODEL = 'mlx-community/Qwen3.6-35B-A3B-4bit'
 REUSABLE_MODELS = {DEFAULT_MODEL, 'mlx-community/Qwen3-VL-8B-Instruct-4bit'}
 NOTHING = 'nothing'
+LEAD_IN = 2  # seconds: a slow movement starts before enough of the screen has changed to be noticed
 FRAME_WIDTH = 640  # frames sent to the running server; measured on scored clips
 NO_GPU_HINT = ('MLX cannot see the GPU: this shell is sandboxed (Codex and Claude Code sandboxes block Metal and loopback). Re-run this command outside the sandbox (approve the escalation prompt), not a reinstall.')  # same text as llm_common.NO_GPU_HINT (separate runtime)
 
@@ -63,13 +64,14 @@ def video_model():
 
 
 def clips(events, begin, stop, length):
-    """Group change times into clips of at most `length` seconds, 1 s of lead-in, 3 s after the last change."""
+    """Group change times into clips of at most `length` seconds, 2 s of lead-in, 3 s after the last change."""
+    lead_in = min(LEAD_IN, length - 4)  # the shortest clips keep room for the change itself
     spans = []
     for t in sorted(events):
         if spans and t + 3 <= spans[-1][0] + length:
             spans[-1][1] = min(stop, max(spans[-1][1], t + 3))
         else:
-            first = max(begin, t - 1, spans[-1][1] if spans else begin)  # clips never overlap
+            first = max(begin, t - lead_in, spans[-1][1] if spans else begin)  # clips never overlap
             spans.append([first, min(stop, t + 3, first + length)])
     # A span shorter than a second is only kept when it is the last one: it carries the final
     # event's movement up to the end of the video, and dropping it would lose that movement.

@@ -15,7 +15,7 @@ from media_common import bounded, source
 def _image(path):
     with Image.open(path) as im:
         im = im.convert('RGB')
-        eyes_client.fit(im)  # AGENTIC_EYES_MAX_SIDE, default 1280
+        eyes_client.fit(im)
         buffer = BytesIO()
         im.save(buffer, format='JPEG', quality=85)
     return buffer.getvalue(), 'image/jpeg'

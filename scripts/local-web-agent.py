@@ -377,7 +377,7 @@ EYES = ('The tester just did this in a web app: {did}. The first screenshot is b
 
 
 def shot(session):
-    """Viewport screenshot bytes, scaled to AGENTIC_EYES_MAX_SIDE (default 1280 px, 0 = native size)."""
+    """Viewport screenshot bytes, scaled by eyes_client.max_side()."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix='agentic-eyes-') as folder:  # screenshots never stay on disk
         path = os.path.join(folder, 'shot.png')

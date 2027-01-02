@@ -100,8 +100,8 @@ model does not always say when it is done.
   does. Without `visible` the model points at controls that are not on the screen.
 - **Large video frames.** `agentic-media watch` sends 640-pixel frames, two a second. Zoom in with `--start` and `--end` for small
   text, instead of sending every frame larger.
-- **A 4K screenshot of a dense table at the default size.** `look` shrinks it to 1280 pixels and the model picks the wrong row. Crop
-  first, or set `AGENTIC_EYES_MAX_SIDE=0`.
+- **A dense table shrunk to 1280 pixels.** The model picks the wrong row. `look` shrinks only screenshots up to 1920 pixels; for a dense
+  one, crop first or set `AGENTIC_EYES_MAX_SIDE=0`.
 - **Asking `watch` about small, pale or very slow movement.** It needs enough pixels to change between two samples a second. Measured on
   1280x800 recordings: a dark 40-pixel square crossing the board in up to 80 seconds is covered from before it starts, a 30-pixel one
   is never seen as movement, and a pale 80-pixel one only when it crosses in about 3 seconds.

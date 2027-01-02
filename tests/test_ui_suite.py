@@ -237,16 +237,18 @@ class EyesSizeTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / 'bin'))
         import eyes_client
         from PIL import Image
-        cases = {None: 1280, '0': 0, '2560': 2560, 'big': 1280, '12': 1280, '99999': 1280}
-        for value, want in cases.items():
-            with self.subTest(value=value):
+        laptop, large = (1920, 1200), (3024, 1964)
+        cases = [(None, laptop, 1280), (None, large, 0), ('1280', large, 1280), ('0', laptop, 0), ('2560', large, 2560),
+                 ('big', laptop, 1280), ('12', large, 0), ('99999', laptop, 1280)]
+        for value, size, want in cases:
+            with self.subTest(value=value, size=size):
                 env = {k: v for k, v in os.environ.items() if k != 'AGENTIC_EYES_MAX_SIDE'}
                 if value is not None:
                     env['AGENTIC_EYES_MAX_SIDE'] = value
                 with unittest.mock.patch.dict(os.environ, env, clear=True):
-                    self.assertEqual(eyes_client.max_side(), want)
-                    im = eyes_client.fit(Image.new('RGB', (3024, 1964)))
-                    self.assertEqual(max(im.size), want or 3024)
+                    self.assertEqual(eyes_client.max_side(max(size)), want)
+                    im = eyes_client.fit(Image.new('RGB', size))
+                    self.assertEqual(max(im.size), want or max(size))
 
 
 class VSCodeCleanupTests(unittest.TestCase):
