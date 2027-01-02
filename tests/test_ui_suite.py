@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import unittest.mock
 import urllib.error
 import urllib.request
@@ -34,6 +35,12 @@ DAMAGE = {  # task: a state that reaches the goal but breaks something else, whi
     'web: a room and a place in the queue': {'event': 'Retro 19 Birch 15:00-16:00', 'priority': {'backup': 7, 'export': 11, 'index': 6, 'mail': 3, 'sync': 4}},
     'web: basket and archive': {'basket': ['Walnut desk 80 cm'], 'archived': ['Garden', 'Recipes']},
 }
+
+
+def setUpModule():
+    quiet = patch.dict(os.environ, BENCH_LIVE='0')  # these run whole suites: no live progress in the real results folder
+    quiet.start()
+    unittest.addModuleCleanup(quiet.stop)
 
 
 def post(url, state):

@@ -46,6 +46,23 @@ class ReadyTests(unittest.TestCase):
         result = self.run_ready('--cached', '--quiet')
         self.assertEqual((result.returncode, result.stdout), (0, ''))  # healthy: zero tokens
 
+    def test_cached_checks_a_saved_failure_again(self):
+        self.run_ready()
+        state = self.home / '.local/state/agentic-tools/ready.json'
+        status = json.loads(state.read_text())
+        status['rows'] = [{'item': 'over long ago', 'ok': False, 'detail': '', 'repair': None}]
+        state.write_text(json.dumps(status))
+        result = self.run_ready('--cached', '--quiet')
+        self.assertNotIn('over long ago', result.stdout)
+        self.assertIn('FAIL launchers', result.stdout)  # what is wrong now
+
+    def test_session_start_form_exits_0_so_that_the_agent_gets_the_message(self):
+        result = self.run_ready('--cached', '--quiet')
+        self.assertIn('FAIL launchers', result.stdout)
+        self.assertEqual(result.returncode, 0)
+        for other in (['--quiet'], ['--cached'], ['--cached', '--quiet', '--json']):
+            self.assertEqual(self.run_ready(*other).returncode, 1, other)
+
     def test_core_json_reports_optional_features_without_counting_them_as_failures(self):
         result = self.run_ready('--core', '--json')
         self.assertEqual(result.returncode, 1)
@@ -166,6 +183,23 @@ class ReadyTests(unittest.TestCase):
     def test_a_base_url_nobody_answers_or_ending_in_v1_fails(self):
         self.assertFalse(self.bridge_rows(None, 'org/new')['model']['ok'])
         self.assertFalse(self.bridge_rows(['org/new'], 'org/new', path='/v1')['base URL']['ok'])
+
+    def test_a_bridge_nobody_set_up_is_not_a_failure(self):
+        agent = self.home / 'Library/LaunchAgents/com.local.sidekick.plist'
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        agent.touch()
+        path = os.environ['PATH']
+        self.addCleanup(os.environ.__setitem__, 'PATH', path)
+        os.environ['PATH'] = '/usr/bin:/bin'  # this machine may have the bridge
+
+        def rows():
+            return {r['item']: r for r in json.loads(self.run_ready('--json').stdout)['rows']}
+        self.assertIn('local LLM server', rows())
+        self.assertNotIn('local-llm MCP bridge', rows())
+        (self.home / '.claude.json').write_text('{"mcpServers": {"local-llm": {}}}')
+        row = rows()['local-llm MCP bridge']  # set up, and its program is gone
+        self.assertFalse(row['ok'])
+        self.assertIn('local-sidekick.sh bridge', row['detail'])
 
     def test_a_server_that_wants_a_key_is_not_judged(self):
         self.assertNotIn('model', self.bridge_rows(['org/new'], 'org/new', code=401))

@@ -29,8 +29,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'benchmarks'))
+from results_dir import results_dir  # noqa: E402
 sys.path.insert(0, str(ROOT / 'bin'))
-HISTORY = Path(os.environ.get('AGENTIC_BENCH_DIR') or ROOT / 'temp' / 'benchmarks')
+HISTORY = results_dir()
 CALIBRATION = ROOT / 'benchmarks' / 'fixtures' / 'judge-calibration.json'
 LABELS = ('harness', 'setup', 'model', 'unsure')
 UI_MAX_STEPS = 12
