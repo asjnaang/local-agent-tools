@@ -10,6 +10,8 @@
 #    OpenAI + Anthropic APIs and native MTP (multi-token prediction) on 127.0.0.1:8080.
 #  - Memory: bin/llm_on_demand.py holds the port, starts the server with the first request and stops it after
 #    SIDEKICK_IDLE seconds without one (default 900; 0 keeps the model loaded, as before).
+#  - Queue: with SIDEKICK_AT_ONCE=N that port hands the server N requests at a time and drops a waiting one whose client has
+#    left. Default 1 for optiq, which answers the 35B model one at a time anyway; 0, no limit, for the other engines.
 #    SIDEKICK_CACHE_GB (default 4) caps saved prompts.
 #  - Model: mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit (~23 GB): MoE with ~3B active parameters per token and a
 #    bundled MTP head (optiq/mtp.safetensors); its card reports ~1.4x decode with --mtp. ":no-think" disables
@@ -43,6 +45,7 @@ HUB_VERSION="2.4.0"   # huggingface_hub, for the splash download
 PORT="${SIDEKICK_PORT:-8080}"
 EXTRA="${SIDEKICK_EXTRA:-}"
 IDLE="${SIDEKICK_IDLE:-900}"
+AT_ONCE="${SIDEKICK_AT_ONCE:-}"
 CACHE_BYTES=$(( ${SIDEKICK_CACHE_GB:-4} * 1024 * 1024 * 1024 ))
 FRONT="$HOME/.local/share/agentic-llm/bin/llm_on_demand.py"   # a copy, so moving this checkout breaks nothing
 SERVED="$MODEL"; [ "$ENGINE" = optiq ] && SERVED="$MODEL:no-think"
@@ -105,7 +108,8 @@ write_agent() {
     local py="$VENV/bin/python"
     [ "$ENGINE" = optiq ] && py="$(sed -n '1s/^#! *//p' "$OPTIQ")"
     [ -x "$py" ] || py=/usr/bin/python3
-    set -- "$py" "$FRONT" --port "$PORT" --idle "$IDLE" -- "$@"
+    [ -n "$AT_ONCE" ] || { [ "$ENGINE" = optiq ] && AT_ONCE=1 || AT_ONCE=0; }
+    set -- "$py" "$FRONT" --port "$PORT" --idle "$IDLE" --at-once "$AT_ONCE" -- "$@"
   fi
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>'
