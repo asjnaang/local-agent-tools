@@ -51,7 +51,7 @@ Never silently use a remote model, download weights, accept terms or evict model
   server alone changes nothing. The default's file records how it runs today; changing it is a candidate like any other.
 - **Results and machine details never enter git,** except the short summary in `BENCHMARKS.md`: by RAM tier, single
   runs marked, no raw rows. Update it there, not in the README, setup docs or skills. `record.py` writes to `temp/benchmarks/`
-  (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
+  of the main checkout, also from a worktree (gitignored); `record.py show` lists older runs. Never commit benchmark rows, model answers, logs,
   screenshots, paths, usernames, hostnames, emails, serials or hardware details (chip, RAM of your
   Mac); describe hardware only as a RAM tier. Install the leak hooks once:
   `python3 bin/agentic_leaks.py install-hooks` (the `leak-check` skill; see CONTRIBUTING.md).

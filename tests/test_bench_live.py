@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -294,6 +295,38 @@ class StackTests(unittest.TestCase):
         self.assertEqual(ui['verdict'], 'unverified')
         self.assertIn('--recipe benchmarks/models/m.json', ui['next'])
 
+    def test_the_default_is_the_model_that_runs_not_the_rosters_pick(self):
+        servers = [{'models': ['never measured']}, {'models': ['runs']}]
+        self.assertEqual(self.report.in_use(servers, {'runs', 'older'}), 'runs')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.report, 'HISTORY', Path(tmp)):
+            self.assertIsNone(self.report.in_use([], {'runs'}))  # nothing serves: the roster's pick stands in
+            (Path(tmp) / 'report.json').write_text('{"running": "runs"}')
+            self.assertEqual(self.report.in_use([], {'runs'}), 'runs')  # its server is off for a while
+            self.assertIsNone(self.report.in_use([], {'other'}))
+        hw, sw = {'ram_gb': 64}, {'servers': servers}
+        suites = {'ask': {'rows': [self.report.norm_row(0, model_row('runs', 10, {'a': True}))]}}
+        jobs = {r['task']: r['model'] for r in self.report.roles(hw, sw, suites, 'runs')}
+        self.assertEqual(jobs['agent'], 'runs')
+        self.assertNotEqual(jobs['vision'], 'runs')  # no saved picture run of it: the roster's pick stays
+
+    def test_a_model_that_passes_more_but_loses_a_case_is_not_called_worse(self):
+        def row(i, m, seconds, cases):
+            return self.report.norm_row(i, {**model_row(m, seconds, cases), 'verified': True, 'repeat': 2})
+        rows = [row(0, 'D', 10, {'a': True, 'b': False, 'c': False}), row(1, 'C', 30, {'a': False, 'b': True, 'c': True})]
+        got = self.report.verdict('ask', rows, 'D', 'C')
+        self.assertEqual(got['verdict'], 'keep default')
+        self.assertIn('Passes 1 more in total, but loses 1 case the default passes. It also takes 3.0× as long.', got['why'])
+
+    def test_other_test_versions_compare_only_when_checked_as_equal(self):
+        rows = [self.report.norm_row(i, {**model_row(m, 10, {'a': True}), 'suite_hash': h, 'verified': True, 'repeat': 2,
+                                         'config': {'prompt_hash': 'p', 'suite_hash': h}}) for i, (m, h) in enumerate([('D', 'old'), ('C', 'new')])]
+        self.assertEqual(self.report.verdict('ui', rows, 'D', 'C')['verdict'], 'not comparable')
+        same = {('ui', 'old', 'p'): ('new', 'p', 'only a comment changed')}
+        got = self.report.verdict('ui', rows, 'D', 'C', same)
+        self.assertNotEqual(got['verdict'], 'not comparable')
+        self.assertIn('only a comment changed', [c['detail'] for c in got['checks']])
+        self.assertEqual(self.report.verdict('eyes', rows, 'D', 'C', same)['verdict'], 'not comparable')  # named for one suite only
+
     def test_page_shows_the_stack_under_each_model_and_verdict(self):
         page = (ROOT / 'benchmarks/report_page/report.html').read_text()
         self.assertIn("stackBox(g.stack, 'How it ran'", page)
@@ -312,14 +345,14 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(a['tested'], 'a/model')
         self.assertIn('agent', a['picks'])
 
-    def views(self, rows, default='D'):
+    def views(self, rows, default='D', same=None):
         with tempfile.TemporaryDirectory() as d:
             old = os.environ.get('AGENTIC_BENCH_DIR')
             os.environ['AGENTIC_BENCH_DIR'] = d
             try:
                 report = load('report_views', 'benchmarks/report.py')
                 (Path(d) / 'ask.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
-                return report, report.suite_views(default)
+                return report, report.suite_views(default, same)
             finally:
                 if old is None:
                     os.environ.pop('AGENTIC_BENCH_DIR')
@@ -340,17 +373,49 @@ class VersionTests(unittest.TestCase):
         self.assertEqual({c['name']: c['s'] for c in v['cases']}, {'a': 'pass', 'b': 'pass'})
         self.assertEqual(self.advice(report, suites), [])
 
+    def test_the_default_is_shown_when_a_candidate_ran_on_a_newer_test_version(self):
+        rows = [model_row('D', 10, {'a': True, 'b': True}), model_row('C', 10, {'a': True, 'b': False}, suite_hash='s2')]
+        for same in (None, {('ask', 's1', 'p1'): ('s2', 'p1', 'same cases')}):
+            v = self.views(rows, same=same)[1]['ask']
+            self.assertEqual(v['rows'][v['shown']]['model'], 'D')
+        v = self.views(rows[1:])[1]['ask']  # never measured here: the only run there is
+        self.assertEqual(v['rows'][v['shown']]['model'], 'C')
+
+    def test_the_earlier_run_is_found_on_a_version_checked_as_equal(self):
+        rows = [model_row('D', 10, {'a': True}), model_row('D', 10, {'a': True}, suite_hash='s2')]
+        self.assertIsNone(self.views(rows)[1]['ask']['prev'])
+        self.assertEqual(self.views(rows, same={('ask', 's1', 'p1'): ('s2', 'p1', 'same cases')})[1]['ask']['prev'], 0)
+
+    def test_one_missed_try_is_unsteady_and_two_in_a_row_got_worse(self):
+        good, bad = (model_row('D', 10, {'a': ok}, repeat=1) for ok in (True, False))
+        state = lambda *rows: self.views(list(rows))[1]['ask']['cases'][0]['state']  # noqa: E731
+        self.assertEqual([state(good), state(good, bad), state(good, bad, bad), state(bad, bad)], [None, 'flaky', 'worse', 'never'])
+        self.assertEqual(state(good, bad, model_row('C', 10, {'a': False}, repeat=1)), 'flaky')  # another model's miss does not count
+        self.assertEqual(state(good, model_row('D', 10, {'a': False})), 'worse')  # one run of two tries, both missed
+
+    def test_the_owners_choice_per_job_is_read_and_a_broken_file_is_ignored(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, AGENTIC_BENCH_DIR=d):
+            report, path = load('report_choice', 'benchmarks/report.py'), Path(d) / 'decisions.json'
+            self.assertIsNone(report.decisions())
+            for text in ('{', '[]', '{"jobs": [{"job": "x"}]}', '{"jobs": [3]}', '{"jobs": []}'):
+                path.write_text(text)
+                self.assertIsNone(report.decisions(), text)
+            path.write_text(json.dumps({'date': '2026-01-02', 'jobs': [{'job': 'Clicks', 'use': 'D', 'why': 'faster', 'extra': 1}]}))
+            self.assertEqual(report.decisions(), {'date': '2026-01-02', 'summary': '', 'jobs': [{'job': 'Clicks', 'use': 'D', 'why': 'faster', 'sure': ''}]})
+
     def test_never_passed_counts_only_this_models_own_runs(self):
         report, suites = self.views([model_row('C', 10, {'a': True, 'b': True}), model_row('D', 10, {'a': True, 'b': False})])
         self.assertEqual({c['name']: c['never'] for c in suites['ask']['cases']}, {'a': False, 'b': True})
         self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case not passed yet'])
 
-    def test_advice_tells_a_flaky_case_from_one_that_got_worse(self):
+    def test_advice_tells_an_unsteady_case_from_one_that_got_worse(self):
         flaky = model_row('D', 10, {'a': True, 'b': False})
         flaky['cases']['b']['passes'] = 1  # passed one of its two repeats
         report, suites = self.views([flaky])
-        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case passed only some repeats'])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 unsteady case'])
         report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), flaky])
+        self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 unsteady case'])
+        report, suites = self.views([model_row('D', 10, {'a': True, 'b': True}), model_row('D', 10, {'a': True, 'b': False})])
         self.assertEqual(self.advice(report, suites), ['Local model: cited answers: 1 case got worse in the last run'])
 
     def test_a_suite_is_not_too_easy_when_the_default_skipped_cases(self):
@@ -361,6 +426,10 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(report.saturated(suites, 'D'), [])
         report, suites = self.views([model_row('D', 10, {'a': True, 'b': True})])
         self.assertEqual(len(report.saturated(suites, 'D')), 1)
+        rows, same = [model_row('D', 10, {'a': True}), model_row('C', 10, {'a': True}, suite_hash='s2')], {('ask', 's1', 'p1'): ('s2', 'p1', 'same cases')}
+        report, suites = self.views(rows, same=same)
+        self.assertEqual(report.saturated(suites, 'D'), [])  # the newer tests may be harder
+        self.assertEqual(len(report.saturated(suites, 'D', same)), 1)  # unless they were checked as equal
 
     def test_report_tells_never_passed_from_got_worse_and_groups_versions(self):
         with tempfile.TemporaryDirectory() as d:

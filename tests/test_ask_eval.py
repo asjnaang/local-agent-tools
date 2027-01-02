@@ -1,6 +1,7 @@
 """The local-model trust check grades the answer returned to callers."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +11,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks/local-llm'))
 import ask_eval
+
+
+def setUpModule():
+    quiet = patch.dict(os.environ, BENCH_LIVE='0')  # these run whole suites: no live progress in the real results folder
+    quiet.start()
+    unittest.addModuleCleanup(quiet.stop)
 
 
 class AnswerGradingTests(unittest.TestCase):

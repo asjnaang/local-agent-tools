@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """Run a local model server only while it is used.
 
-  llm_on_demand.py --port 8080 --idle 900 --state FILE -- SERVER ARGS... --port {port}
+  llm_on_demand.py --port 8080 --idle 900 --at-once 1 --state FILE -- SERVER ARGS... --port {port}
 
 Listens on 127.0.0.1:PORT. The first POST starts SERVER on a free port ({port}) and waits for it; after
 IDLE seconds with no POST running, SERVER is stopped, so its weights, saved prompts and buffers all go back
 to the Mac. (`optiq serve --idle-timeout` keeps them: its batch loop still holds the model, 0.8.4 to 0.9.1.)
 GET requests never start the server or keep it awake: while it is stopped /v1/models is answered from
-the last list it gave (STATE), and any other GET gets 503. Standard library only."""
+the last list it gave (STATE), and any other GET gets 503.
+
+A server works through every request it was given, also when the client has given up, and the next one waits for that. So with
+--at-once N only N POSTs are with SERVER at a time and the others wait here in order; one whose client has left is dropped before
+SERVER sees it. 0 (the default) lets all through, for a server that works on many at once. Standard library only."""
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import http.client
 import http.server
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import socketserver
@@ -32,8 +38,39 @@ def log(text):
     print(f'[on-demand] {text}', file=sys.stderr, flush=True)
 
 
+class ClientLeft(Exception):
+    pass
+
+
+class Turns:
+    """First come, first served: AT_ONCE requests at a time, 0 for no limit."""
+    def __init__(self, at_once):
+        self.at_once, self.busy, self.waiting, self.changed = at_once, 0, deque(), threading.Condition()
+
+    def take(self, left):
+        """Wait for a turn; ClientLeft as soon as LEFT() says that nobody waits for the answer any more."""
+        me = object()
+        with self.changed:
+            self.waiting.append(me)
+            try:
+                while self.at_once and (self.waiting[0] is not me or self.busy >= self.at_once):
+                    self.changed.wait(0.5)
+                    if left():
+                        raise ClientLeft
+                self.busy += 1
+            finally:
+                self.waiting.remove(me)
+                self.changed.notify_all()
+
+    def give_back(self):
+        with self.changed:
+            self.busy -= 1
+            self.changed.notify_all()
+
+
 class Backend:
-    def __init__(self, command, idle, state, start_timeout=300):
+    def __init__(self, command, idle, state, start_timeout=300, at_once=0):
+        self.turns = Turns(at_once)
         self.command, self.idle, self.state, self.start_timeout = command, idle, Path(state), start_timeout
         self.lock = threading.Lock()   # guards process start and stop, and the request count
         self.process, self.port, self.active, self.last = None, None, 0, time.monotonic()
@@ -178,13 +215,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return self.fail(400, 'unreadable request body')
         try:
-            self.backend.enter()
-        except OSError as error:
-            return self.fail(503, str(error))
+            self.backend.turns.take(self.client_left)
+        except ClientLeft:
+            return self.drop()
         try:
-            self.forward(data)
+            try:
+                self.backend.enter()
+            except OSError as error:
+                return self.fail(503, str(error))
+            try:
+                if self.client_left():  # while the server started, which takes a minute for a big model
+                    return self.drop()
+                self.forward(data)
+            finally:
+                self.backend.leave()
         finally:
-            self.backend.leave()
+            self.backend.turns.give_back()
+
+    def client_left(self):
+        """The client closed its connection: there is something to read, and it is the end."""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
+
+    def drop(self):
+        self.close_connection = True
+        log('dropped a request before the model server saw it: its client had left')
 
     def forward(self, data):
         self.close_connection = True
@@ -233,12 +290,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--port', type=int, required=True)
     p.add_argument('--idle', type=float, default=900)
+    p.add_argument('--at-once', type=int, default=0, metavar='N', help='POSTs the server gets at a time; the others wait here (0: no limit)')
     p.add_argument('--state', default=str(Path.home() / '.local/share/agentic-llm/on-demand.json'))
     p.add_argument('command', nargs='+', help='the server command after --, with {port} where its port goes')
     a = p.parse_args(argv)
-    if a.idle <= 0 or not any('{port}' in w for w in a.command):
-        p.error('--idle must be above 0 and the command must contain {port}')
-    backend = Backend(a.command, a.idle, a.state)
+    if a.idle <= 0 or a.at_once < 0 or not any('{port}' in w for w in a.command):
+        p.error('--idle must be above 0, --at-once not below 0, and the command must contain {port}')
+    backend = Backend(a.command, a.idle, a.state, at_once=a.at_once)
     server = Server(('127.0.0.1', a.port), type('Bound', (Handler,), {'backend': backend}))
 
     def quit_(*_):
