@@ -2,11 +2,13 @@
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +37,7 @@ class UninstallTests(unittest.TestCase):
                 str(old): digest(b'new launcher bytes'), str(new): digest(b'brand new command')}))
             env = {k: v for k, v in os.environ.items() if not k.startswith(('AGENTIC_', 'CODEX_HOME', 'GROK_HOME'))}
             env['HOME'] = str(home)
-            out = subprocess.run([sys.executable, str(ROOT / 'bin/uninstall.py')], env=env,
+            out = subprocess.run([sys.executable, str(ROOT / 'bin/uninstall.py'), '--json'], env=env,
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stderr)
             summary = json.loads(out.stdout)
@@ -58,17 +60,72 @@ class UninstallTests(unittest.TestCase):
                 {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'mine'}]}]}}))
             env = {k: v for k, v in os.environ.items() if not k.startswith(('AGENTIC_', 'CODEX_HOME', 'GROK_HOME'))}
             env['HOME'] = str(home)
-            out = subprocess.run([sys.executable, str(ROOT / 'bin/uninstall.py')], env=env,
+            out = subprocess.run([sys.executable, str(ROOT / 'bin/uninstall.py'), '--json'], env=env,
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(json.loads(out.stdout)['read_guard'], 'removed')
             self.assertEqual(json.loads(settings.read_text()), {'theme': 'dark', 'hooks': {'PreToolUse': [
                 {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'mine'}]}]}})
 
+    def test_it_says_in_words_what_it_removed_and_what_it_kept(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            runtime, tool, mine = home / '.local/share/agentic-media', home / '.local/bin/agentic-run', home / '.local/bin/mine'
+            (runtime / '.venv').mkdir(parents=True)
+            (runtime / 'rendered').mkdir()
+            tool.parent.mkdir(parents=True)
+            tool.write_bytes(b'installed')
+            mine.write_bytes(b'edited since')
+            (runtime / 'installed-files.json').write_text(json.dumps({
+                str(tool): digest(b'installed'), str(mine): digest(b'as installed')}))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('AGENTIC_', 'CODEX_HOME', 'GROK_HOME'))}
+            env['HOME'] = str(home)
+
+            def setup(*args):
+                out = subprocess.run(['bash', str(ROOT / 'install.sh'), '--uninstall', *args], env=env,
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                return out.stdout
+            shown = setup('--dry-run')
+            self.assertEqual(shown.splitlines()[0], 'Would remove local-agent-tools: 2 files and 1 Python environment.')
+            self.assertIn('Nothing has changed yet.', shown)
+            self.assertTrue(tool.exists())
+            self.assertFalse(json.loads(setup('--dry-run', '--json'))['applied'])
+
+            shown = setup()
+            self.assertRegex(shown.splitlines()[0], r'^Removed local-agent-tools: 2 files and 1 Python environment\.'
+                             r' To install it again: \S+/install\.sh$')
+            self.assertIn('Kept, because you edited them: ~/.local/bin/mine\n', shown)
+            self.assertIn('Kept your own data: ~/.local/share/agentic-media/rendered\n', shown)
+            self.assertNotIn('{', shown)
+            self.assertNotIn(str(home), shown)
+            self.assertFalse(tool.exists())
+            self.assertEqual(setup().splitlines()[0], 'Nothing to remove: local-agent-tools is not installed here.')
+
+    def test_a_shared_rules_file_is_named_when_its_note_stays(self):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import uninstall
+        steps = {'delete': ['a'], 'journals': [], 'remove_dirs': [], 'keep_edited': [], 'keep_data': [], 'login_agent': None,
+                 'searxng': '/x', 'guard': {'action': 'removed'}, 'rules': [
+                     {'action': 'remove', 'file': '/r/one'}, {'action': 'preview-remove', 'file': '/r/two'},
+                     {'action': 'skip', 'file': '/r/three', 'reason': 'block edited by hand; remove it yourself'}]}
+        first, *rest = uninstall.sentences(steps, True)
+        self.assertIn('1 file, the note in 1 agent instructions file, the read guard and local web search.', first)
+        self.assertEqual(rest, ['Kept the note in /r/two, a shared file; --include-linked removes it there too.',
+                                'Kept the note in /r/three: block edited by hand; remove it yourself'])
+
+    def test_the_way_back_is_a_command_also_with_a_space_in_the_path(self):
+        sys.path.insert(0, str(ROOT / 'bin'))
+        import uninstall
+        steps = {'delete': ['a'], 'journals': [], 'remove_dirs': [], 'keep_edited': [], 'keep_data': [], 'login_agent': None,
+                 'searxng': None, 'guard': {'action': 'none'}, 'rules': []}
+        with tempfile.TemporaryDirectory(prefix='my tools ') as temp, patch.object(uninstall, 'ROOT', Path(temp)):
+            Path(temp, 'install.sh').touch()
+            [line] = uninstall.sentences(steps, True)
+            self.assertEqual(shlex.split(line.partition('install it again: ')[2]), [str(Path(temp, 'install.sh'))])
 
     def test_file_edited_after_planning_is_kept(self):
         import importlib.util
-        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
             runtime = home / '.local/share/agentic-media'

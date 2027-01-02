@@ -4,6 +4,7 @@ Stdlib only, so setup can use it before any package is installed.
 
     setup_ui.py style KIND TEXT        print TEXT as a header/ok/note/dim line
     setup_ui.py installed|preflight    summarize bin/install_runtime.py JSON
+    setup_ui.py memory GB              which models this much memory runs, in one sentence
     setup_ui.py receipt               check the installed launchers and offer a first task
     setup_ui.py rules                  summarize `agent_setup.py rules --json`
     setup_ui.py rules-count KIND       print how many files are pending (KIND: direct|linked)
@@ -12,6 +13,7 @@ Stdlib only, so setup can use it before any package is installed.
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -49,6 +51,42 @@ def read_json():
     return None
 
 
+def skills_seen(skills_dir):
+    """One line: which agents on this machine see the skills (setup copies them where an agent needs it)."""
+    import harnesses
+    home = Path.home()
+    folders = {Path(skills_dir), *harnesses.mirror_dirs(home, Path(skills_dir))}
+    seen, unknown = [], []
+    for entry in harnesses.present(home):
+        name, reads = AGENT_NAMES.get(entry['name'], entry['name']), harnesses.skill_dirs(entry, home)
+        if folders.intersection(reads):
+            seen.append(name)
+        elif not reads:
+            unknown.append(name)
+    if not seen and not unknown:
+        return 'Skills visible to: no agent yet. Run setup again after you add one.'
+    line = 'Skills visible to: ' + (', '.join(seen) or 'no agent we could confirm')
+    return line + (' (not confirmed for %s).' % ', '.join(unknown) if unknown else '.')
+
+
+def memory(gb):
+    """What this much memory means for on-device models, in one sentence."""
+    from llm_roster import load_roster, recommend
+    if not gb:
+        return 'This machine\'s memory could not be read; agentic-llm roster shows the models for each size.'
+    roster = load_roster()
+    if gb < 16:
+        return '%d GB of memory: too little for the on-device models (they start at 16 GB). The core tools need none.' % gb
+
+    def short(task):  # mlx-community/Qwen3-14B-4bit -> Qwen3-14B
+        name = recommend(gb, task, roster)['recommended'].split('/')[-1]
+        return re.sub(r'(-\d+B)-.*', r'\1', name)
+    text, agent = short('compact'), short('agent')
+    uses = 'text tasks and the UI agents use %s' % text if text == agent else \
+        'text tasks use %s, the UI agents %s' % (text, agent)
+    return '%d GB of memory: %s. Weights download only when you ask.' % (gb, uses)
+
+
 def runtime(kind):
     data = read_json()
     if not data:
@@ -59,10 +97,14 @@ def runtime(kind):
         print(paint('ok', 'Ready to install. Nothing on this Mac is in the way.'))
         print('   Commands go to %s, skills to %s.' % (tilde(data.get('bin_dir', Path.home() / '.local/bin')),
                                                        tilde(data.get('skills_dir', ''))))
+        if data.get('runtime'):
+            print('   Their Python environment goes to %s.' % tilde(data['runtime']))
     else:
         skills = data.get('skills') or []
         print(paint('ok', 'Tools installed: commands in %s, %d skills in %s.' % (
             tilde(Path(data.get('installed', '')).parent), len(skills), tilde(data.get('skills_dir', '')))))
+    if data.get('skills_dir'):
+        print('   ' + skills_seen(data['skills_dir']))
     print('   On-device text recognition (OCR): %s.' % ocr_text)
 
 
@@ -176,6 +218,8 @@ def main(argv):
         print(paint(argv[1], ' '.join(argv[2:])))
     elif command in ('installed', 'preflight'):
         runtime(command)
+    elif command == 'memory':
+        print(memory(int(argv[1])))
     elif command == 'rules':
         rules()
     elif command == 'receipt':

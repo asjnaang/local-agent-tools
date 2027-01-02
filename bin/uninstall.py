@@ -4,13 +4,14 @@
 Deletes only files listed in an installation manifest whose bytes are unchanged, removes the
 rules block from agents' rules files (unedited blocks only), and unloads the optional login
 agent. Caches, the state folder (retros, field reports) and anything you edited are kept and
-listed. --dry-run shows the plan without changing anything.
+listed. --dry-run shows the plan without changing anything; --json prints every detail.
 """
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -135,11 +136,58 @@ def apply(steps):
         Path(name).unlink(missing_ok=True)
 
 
+def tilde(path):
+    home, path = str(HOME), str(path)
+    return '~' + path[len(home):] if path.startswith(home + '/') else path
+
+
+def count(number, name):
+    return '%d %s%s' % (number, name, '' if number == 1 else 's')
+
+
+def sentences(steps, applied):
+    """One sentence on what was removed, then a line for each thing that is still there."""
+    files = len(steps['delete']) + len(steps['journals'])
+    notes = [i for i in steps['rules'] if i['action'] == 'remove']
+    parts = [count(files, 'file')] if files else []
+    if steps['remove_dirs']:
+        parts.append(count(len(steps['remove_dirs']), 'Python environment'))
+    if notes:
+        parts.append('the note in ' + count(len(notes), 'agent instructions file'))
+    if steps['guard']['action'] in ('remove', 'removed'):
+        parts.append('the read guard')
+    if steps['login_agent']:
+        parts.append('the login agent')
+    if steps['searxng']:
+        parts.append('local web search')
+    if parts:
+        what = ', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]
+        setup = ROOT / 'install.sh'
+        again = ' To install it again: %s' % (shlex.quote(str(setup)) if setup.is_file() else './install.sh in your clone')
+        yield ('Removed local-agent-tools: %s.' % what + again) if applied else 'Would remove local-agent-tools: %s.' % what
+    else:
+        yield 'Nothing to remove: local-agent-tools is not installed here.'
+    stay = 'Kept' if applied else 'Would keep'
+    if steps['keep_edited']:
+        yield '%s, because you edited them: %s' % (stay, ', '.join(map(tilde, steps['keep_edited'])))
+    for item in steps['rules']:
+        if item['action'].startswith('preview-'):
+            yield '%s the note in %s, a shared file; --include-linked removes it there too.' % (stay, tilde(item['file']))
+        elif item['action'] == 'skip':
+            yield '%s the note in %s: %s' % (stay, tilde(item['file']), item.get('reason'))
+    if steps['guard']['action'] == 'skip':
+        yield 'Not changed: %s: %s' % (tilde(steps['guard']['file']), steps['guard']['reason'])
+    data = [name for name in steps['keep_data'] if Path(name).exists()]
+    if data:
+        yield '%s your own data: %s' % (stay, ', '.join(map(tilde, data)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--include-linked', action='store_true',
                         help='also remove the block from symlinked rules files or files in git checkouts')
+    parser.add_argument('--json', action='store_true', help='print every detail as JSON instead of a sentence')
     args = parser.parse_args()
     if args.dry_run:
         steps = plan(args.include_linked)
@@ -152,6 +200,12 @@ def main():
         with install_lock.held(wait=30):
             steps = plan(args.include_linked)
             apply(steps)
+    if not args.json:
+        lines = list(sentences(steps, not args.dry_run))
+        print('\n'.join(lines))
+        if lines[0].startswith('Would'):
+            print('Nothing has changed yet. Run without --dry-run to uninstall.')
+        return 0
     summary = {'applied': not args.dry_run,
                'deleted_files': len(steps['delete']) + len(steps['journals']), 'removed_environments': steps['remove_dirs'],
                'kept_edited_files': steps['keep_edited'], 'kept_data': steps['keep_data'],

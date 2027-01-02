@@ -69,7 +69,8 @@ if [[ " $* " == *' --with-websearch '* ]]; then
     [[ ! -e "$T/.local/share/agentic-searxng/searxng.pid" ]] || fail "SearXNG still running after its idle time"
 fi
 
-"$ROOT/install.sh" --uninstall > "$T/uninstall.json" || fail "uninstall"
+"$ROOT/install.sh" --uninstall > "$T/uninstall.log" || fail "uninstall"
+grep -q '^Removed local-agent-tools: ' "$T/uninstall.log" || { cat "$T/uninstall.log"; fail "uninstall does not say what it removed"; }
 [[ ! -e "$T/.local/bin/agentic-media" ]] || fail "launcher left behind"
 [[ ! -e "$T/.agents/skills/local-agent-tools" ]] || fail "skill left behind"
 [[ ! -e "$T/.local/share/agentic-searxng" ]] || fail "web search left behind"
