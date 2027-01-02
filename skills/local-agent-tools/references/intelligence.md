@@ -4,7 +4,7 @@ For a source-backed question, any shell-capable agent can run
 `agentic-ask "Which test failed? Cite its assertion and file:line." build.log`.
 Pass `-` to read a bounded excerpt from stdin. Use a running local model.
 Files too long for one request are read in parts, at most 20 (`ASK_MAX_PARTS`); the
-output says so and names what was not read or answered. `--no-split` sends one
+output shows the answers by part and names what was not read or answered. `--no-split` sends one
 request, cut at 60000 bytes per source, and says so on stderr. Verify cited lines
 in the original, and use a focused excerpt for missing evidence.
 

@@ -166,8 +166,6 @@ class TransportTests(unittest.TestCase):
 
     @staticmethod
     def find_marker(prompt):
-        if 'Join them' in prompt:
-            return 'both: ' + ' '.join(re.findall(r'\S+ at \S+:\d+', prompt))
         found = []
         for name, text in re.findall(r'<file-\w+ name="([^"]+)">\n(.*?)\n</file-', prompt, re.S):
             found += [f'{m[1]} at {name}:{m[0]}' for m in re.findall(r'^(\d+)\| .*?(marker-\w+)', text, re.M)]
@@ -183,7 +181,7 @@ class TransportTests(unittest.TestCase):
         lines = [f'line {n} of the log' for n in range(1, 2001)]
         result, prompts = self.split({'a.log': '\n'.join(lines), 'empty.log': '', 'b.log': 'tail\n'}, lambda prompt: 'unknown')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), 'unknown: no part of the files answers this')
+        self.assertEqual(result.stdout.strip(), 'unknown: no part, read alone, answers this; an answer that needs lines from two parts is missed')
         self.assertEqual(self.lines_of(prompts), [*(('a.log', n, line) for n, line in enumerate(lines, 1)), ('b.log', 1, 'tail')])
         self.assertIn('empty.log is empty', result.stderr)
 
@@ -213,20 +211,23 @@ class TransportTests(unittest.TestCase):
         lines = ['nothing here'] * 3000
         lines[2499] = 'marker-one'
         reply = lambda p: self.find_marker(p).replace('Unknown.', '**Unknown**: this part names no marker')
-        result, prompts = self.split({'a.log': '\n'.join(lines)}, reply)
+        result, _ = self.split({'a.log': '\n'.join(lines)}, reply)
         self.assertEqual(result.stdout.strip(), 'marker-one at a.log:2500')
-        self.assertFalse([p for p in prompts if 'Join them' in p])
         about = lambda p: 'Unknown users are rejected.' if 'marker-one' in p else 'unknown'
         self.assertEqual(self.split({'a.log': '\n'.join(lines)}, about)[0].stdout.strip(), 'Unknown users are rejected.')
 
-    def test_split_shows_the_separate_answers_when_the_joined_one_is_not_whole(self):
+    def test_split_shows_each_answer_with_its_part_and_never_a_mix_of_them(self):
         lines = ['nothing here'] * 3000
-        lines[9], lines[2499] = 'marker-one', 'marker-two'
-        for joined in (('both: marker-one at a.log:10 and', 'length'), 'unknown', '', 500, 'breaks off', 'marker-one at a.log:11', 'only marker-one at a.log:10',
-                       'in two places'):
-            result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: joined if 'Join them' in p else self.find_marker(p))
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertRegex(result.stdout, r'(?s)^\[a.log:1-\d+\]\nmarker-one at a.log:10\n\n\[a.log:\d+-\d+\]\nmarker-two at a.log:2500\n?$')
+        lines[2499] = 'marker-one'
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, self.find_marker)
+        self.assertEqual(result.stdout.strip(), 'marker-one at a.log:2500')
+        self.assertIn(f'part 1 of {len(prompts)}: a.log:1-', result.stderr)
+        lines[9] = 'marker-two'
+        # A model that is asked about the answers gives each marker the line of the other one.
+        swapped = lambda p: self.find_marker(p) if 'This is part' in p else 'marker-one at a.log:10, marker-two at a.log:2500'
+        result, prompts = self.split({'a.log': '\n'.join(lines)}, swapped)
+        self.assertRegex(result.stdout, r'(?s)^\[a.log:1-\d+\]\nmarker-two at a.log:10\n\n\[a.log:\d+-\d+\]\nmarker-one at a.log:2500\n?$')
+        self.assertTrue(all('This is part' in p for p in prompts))
 
     def test_split_keeps_its_answers_when_the_server_fails(self):
         lines = ['nothing here'] * 3000
@@ -253,17 +254,6 @@ class TransportTests(unittest.TestCase):
         reply = lambda p: (self.find_marker(p), 'length') if 'marker-one' in p else 'unknown'
         result, _ = self.split({'a.log': '\n'.join(lines)}, reply)
         self.assertRegex(result.stdout, r'marker-one at a.log:10\n\nCut short \(raise ASK_MAX_TOKENS\): a.log:1-\d+')
-
-    def test_split_joins_the_answers_of_the_parts_that_have_one(self):
-        lines = ['nothing here'] * 3000
-        lines[2499] = 'marker-one'
-        result, prompts = self.split({'a.log': '\n'.join(lines)}, self.find_marker)
-        self.assertEqual(result.stdout.strip(), 'marker-one at a.log:2500')
-        self.assertFalse([p for p in prompts if 'Join them' in p], 'one answer needs no joining')
-        lines[9] = 'marker-two'
-        result, prompts = self.split({'a.log': '\n'.join(lines)}, self.find_marker)
-        self.assertEqual(result.stdout.strip(), 'both: marker-two at a.log:10 marker-one at a.log:2500')
-        self.assertIn(f'part 1 of {len(prompts) - 1}: a.log:1-', result.stderr)
 
     def test_split_names_a_part_without_an_answer(self):
         lines = ['nothing here'] * 3000
@@ -321,16 +311,6 @@ class TransportTests(unittest.TestCase):
         self.assertRegex(result.stdout, r'^marker-one at a.log:10\n\nNot read \(.*\): a.log:\d+-3000, b.log:1-1$')
         result, _ = self.split({'a.log': '\n'.join(lines)}, lambda p: 'unknown', ASK_MAX_PARTS='2')
         self.assertIn('unknown: nothing in the parts that were answered', result.stdout)
-
-    def test_answers_without_a_citation_are_shown_apart(self):
-        lines = ['nothing here'] * 3000
-        lines[9], lines[2499] = 'marker-one', 'marker-two'
-        for one, two in (('The retry limit is 3.', 'The timeout is 30 s.'), ('Set to 3 at 12:30.', 'marker-two at a.log:2500')):
-            reply = lambda p: 'It is 3.' if 'Join them' in p else one if 'marker-one' in p else two if 'marker-two' in p else 'unknown'
-            result, prompts = self.split({'a.log': '\n'.join(lines)}, reply)
-            self.assertIn(one, result.stdout)
-            self.assertIn(two, result.stdout)
-            self.assertFalse([p for p in prompts if 'Join them' in p], 'a joined answer could not be checked')
 
     def test_ask_accepts_flag_questions(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/ask-local.sh'
